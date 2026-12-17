@@ -1,0 +1,182 @@
+package com.bth0mp.fieldkit.mobile
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+val Violet = Color(0xffc4b7ff)
+val Ink = Color(0xff070709)
+private val Paper = Color.White
+val Quiet = Color(0xffadadb9)
+val Panel = Color(0xff151519)
+private val palette = darkColorScheme(
+    primary = Violet, onPrimary = Ink, background = Ink, onBackground = Paper,
+    surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel
+)
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<NotebookModel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = palette) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 22.dp)) {
+                        val note = model.selected
+                        val draft = model.draft
+                        val notes = model.notes
+                        when {
+                            draft != null -> Editor(model, draft)
+                            note != null -> Reader(model, note)
+                            notes != null -> Dashboard(model, notes)
+                            model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else -> Button(onClick = model::load) { Text("Retry") }
+                        }
+                    }
+                    model.error?.let {
+                        AlertDialog(onDismissRequest = model::dismissError, text = { Text(it) },
+                            confirmButton = { TextButton(onClick = model::dismissError) { Text("OK") } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, color = Violet, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp, fontSize = 12.sp)
+}
+
+@Composable
+fun ColumnScope.Library(model: NotebookModel, notes: List<Note>) {
+    val query = model.query
+    val results = remember(notes, query) {
+        notes.mapNotNull { note ->
+            val line = matchingLine(note.text, query)
+            if (line == null && query.isNotBlank()) null else note to line
+        }
+    }
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(vertical = 20.dp)) {
+        item {
+            Masthead()
+            Spacer(Modifier.height(22.dp))
+            Text("Notebook", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+        if (notes.isEmpty()) {
+            item {
+                Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Label("SAVED ON THIS PHONE")
+                        Spacer(Modifier.height(14.dp))
+                        Text("Keep a detail handy.", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Save a recipe, a repair tip or a line from a manual. Search brings you back to the exact line, even offline.", color = Quiet, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        } else {
+            item {
+                OutlinedTextField(query, { model.query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Search notes") }, shape = RoundedCornerShape(18.dp),
+                    trailingIcon = {
+                        if (query.isNotEmpty()) TextButton(onClick = { model.query = "" }) { Text("Clear") }
+                    })
+            }
+            if (results.isEmpty()) item { Text("No matching lines. Try a shorter phrase.", color = Quiet) }
+            items(results, key = { it.first.id }) { (note, line) ->
+                val lines = note.text.lineSequence()
+                Surface(onClick = { model.selected = note }, color = Panel, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Label(if (line == null) "NOTE  /  ${note.id}" else "NOTE  /  ${note.id}    LINE  $line")
+                        val title = lines.first { it.isNotBlank() }
+                        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val preview = if (line != null) lines.elementAt(line - 1) else lines.filter { it.isNotBlank() }.drop(1).firstOrNull()
+                        if (preview != null && preview != title) {
+                            Text(preview, color = if (line == null) Quiet else Violet, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (notes.size < 100) {
+        Button(onClick = { model.draft = "" }, modifier = Modifier.padding(vertical = 14.dp).fillMaxWidth().heightIn(min = 58.dp)) {
+            Text("New note", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+    } else Text("Notebook full. Delete a note to add another.", Modifier.padding(vertical = 16.dp))
+}
+
+@Composable
+private fun ColumnScope.Editor(model: NotebookModel, draft: String) {
+    var discard by remember { mutableStateOf(false) }
+    fun close() {
+        if (model.busy) return
+        if (draft.isEmpty()) model.draft = null else discard = true
+    }
+    BackHandler { close() }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = ::close) { Text("Cancel") }
+        Label("NEW NOTE")
+    }
+    OutlinedTextField(draft, { model.draft = it }, Modifier.fillMaxWidth().weight(1f),
+        readOnly = model.busy, label = { Text("Write or paste text") },
+        supportingText = { Text("${draft.length} / $MAX_LENGTH") }, isError = draft.length > MAX_LENGTH)
+    Button(onClick = model::save, enabled = canSave(draft) && !model.busy,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) { Text("Save note") }
+    if (discard) Confirm("Discard draft", { discard = false }) { model.draft = null }
+}
+
+@Composable
+private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
+    var deleting by remember { mutableStateOf(false) }
+    fun close() { if (!model.busy) model.selected = null }
+    BackHandler { close() }
+    val match = matchingLine(note.text, model.query)
+    val lines = remember(note) { note.text.lines() }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = ::close) { Text("Back") }
+        Text(if (match == null) "Note ${note.id}" else "Line $match", color = Violet)
+        TextButton(onClick = { deleting = true }, enabled = !model.busy) { Text("Delete") }
+    }
+    LazyColumn(Modifier.weight(1f), state = rememberLazyListState((match ?: 1) - 1),
+        contentPadding = PaddingValues(vertical = 16.dp)) {
+        itemsIndexed(lines) { index, text ->
+            val selected = index + 1 == match
+            Row(Modifier.fillMaxWidth().background(if (selected) Violet else Ink, RoundedCornerShape(10.dp)).padding(12.dp)) {
+                Text((index + 1).toString(), Modifier.widthIn(min = 36.dp), color = if (selected) Ink else Quiet)
+                Text(text, color = if (selected) Ink else Paper, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+    if (deleting) Confirm("Delete note", { deleting = false }) { deleting = false; model.delete() }
+}
+
+@Composable
+private fun Confirm(action: String, cancel: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = cancel, title = { Text("$action?") }, text = { Text("This cannot be undone.") },
+        confirmButton = { TextButton(onClick = confirm) { Text(action) } },
+        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
+}
