@@ -1,0 +1,182 @@
+package com.bth0mp.fieldkit.mobile
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+
+val Rule = Color(0xff29292f)
+val Soft = Color(0xff201f27)
+
+enum class Mark(val d: String) {
+    Photo("M6 3H18Q21 3 21 6V18Q21 21 18 21H6Q3 21 3 18V6Q3 3 6 3ZM3 17L9 11L13 15L16 12L21 17M16 7A1 1 0 1 0 16 9A1 1 0 1 0 16 7"),
+    Models("M12 3L22 8L12 13L2 8ZM2 12L12 17L22 12M2 16L12 21L22 16"),
+    Chats("M8 4H16Q21 4 21 9V13Q21 18 16 18H10L4 21L5 17Q3 16 3 13V9Q3 4 8 4ZM8 10H16M8 13.5H13"),
+    Library("M4 4V20M8 4V20M12 6V20M15 5L20 20"),
+    Tools("M4 8V5Q4 3 6 3H9Q11 3 11 5V8Q11 10 9 10H6Q4 10 4 8ZM15 7H21M18 4V10M4 17H10M7 14V20M14 17A3.5 3.5 0 1 0 21 17A3.5 3.5 0 1 0 14 17"),
+    History("M3 10A9 9 0 1 1 4 17M3 5V10H8M12 7V12L15 14"),
+    Compose("M13 4H6Q3 4 3 7V18Q3 21 6 21H17Q20 21 20 18V11M9 15L10 11L18 3Q19 2 20 3L21 4Q22 5 21 6L13 14Z"),
+    Down("M6 9L12 15L18 9"), Up("M12 20V4M5 11L12 4L19 11"),
+    Download("M12 3V15M7 10L12 15L17 10M4 16V19Q4 21 6 21H18Q20 21 20 19V16"),
+    Tick("M4 13L10 19L20 5"), Close("M6 6L18 18M6 18L18 6"),
+    Book("M12 6Q6 3 2 5V19Q6 17 12 20Q18 17 22 19V5Q18 3 12 6V20"),
+    Plus("M5 12H19M12 5V19"), Stop("M6 6H18V18H6Z"),
+    Search("M18 10.5A7.5 7.5 0 1 0 3 10.5A7.5 7.5 0 1 0 18 10.5M16 16L21 21"),
+    Back("M20 12H4M11 5L4 12L11 19")
+}
+
+@Composable
+fun Glyph(mark: Mark, tint: Color = LocalContentColor.current, size: Int = 23) {
+    val path = remember(mark) { PathParser().parsePathString(mark.d).toPath() }
+    Canvas(Modifier.size(size.dp)) {
+        scale(this.size.width / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            drawPath(path, tint, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@Composable
+fun Action(mark: Mark, desc: String, enabled: Boolean = true, act: () -> Unit) {
+    IconButton(act, Modifier.semantics { contentDescription = desc }, enabled = enabled) { Glyph(mark) }
+}
+
+@Composable
+fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+        buttons()
+    }
+}
+
+@Composable
+fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
+    val list = rememberLazyListState()
+    val turns = vm.thread.turns
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    Heading("Chats") {
+        Action(Mark.Photo, "Create image", !vm.busy, images)
+        Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
+        Action(Mark.Compose, "New chat", !vm.busy && (turns.isNotEmpty() || vm.source != null)) { vm.open() }
+    }
+    Surface(onClick = { vm.models = true }, color = Panel, enabled = !vm.busy,
+        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
+        Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
+            Spacer(Modifier.width(10.dp))
+            Text(if (vm.downloading != null) "Downloading  ${vm.percent}%" else vm.active?.name ?: "Choose model",
+                Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (vm.active != null) Text("Local", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
+            Glyph(Mark.Down, Quiet, 18)
+        }
+    }
+    if (turns.isEmpty() && !vm.busy) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Campfire()
+                Text("Fieldkit AI", fontWeight = FontWeight.SemiBold, fontSize = 25.sp, letterSpacing = (-.6).sp)
+                Spacer(Modifier.height(6.dp))
+                Text(if (vm.active == null) "Choose a model to chat offline." else "Your chats stay on this phone.", color = Quiet, fontSize = 15.sp)
+            }
+        }
+    } else {
+        LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy) {
+            if (vm.busy || turns.isNotEmpty()) list.scrollToItem(if (vm.busy) turns.size else turns.lastIndex, 100000)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
+            items(turns) { Exchange(it) }
+            if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty())) }
+        }
+    }
+    if (vm.source != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(Mark.Book, Violet, 18)
+            Text(vm.source!!.title, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Action(Mark.Close, "Detach passage", !vm.busy) { vm.source = null }
+        }
+    }
+    if (vm.rendering) TextButton(onClick = images) { Text("Creating image…") }
+    if (vm.draft.length > 1500) Text("Shorten your message to 1,500 characters.", color = Violet)
+    Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule), modifier = Modifier.padding(vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.Bottom) {
+            Action(Mark.Book, "Search library", !vm.busy, library)
+            androidx.compose.foundation.text.BasicTextField(vm.draft, { vm.draft = it }, Modifier.weight(1f).padding(vertical = 13.dp),
+                maxLines = 5, readOnly = vm.busy, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                cursorBrush = SolidColor(Violet), decorationBox = { inner ->
+                    Box { if (vm.draft.isEmpty()) Text("Message", color = Quiet); inner() }
+                })
+            val enabled = vm.busy || (!vm.rendering && vm.draft.isNotBlank() && vm.draft.length <= 1500 && vm.downloading == null)
+            IconButton(onClick = { if (vm.busy) vm.stop() else { focus.clearFocus(); vm.send() } }, enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = if (vm.busy) "Stop" else "Send" }) {
+                Box(Modifier.size(38.dp).background(if (enabled) Violet else Rule, CircleShape), contentAlignment = Alignment.Center) {
+                    Glyph(if (vm.busy) Mark.Stop else Mark.Up, if (enabled) Ink else Quiet, 21)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Exchange(turn: Turn) {
+    Column(Modifier.fillMaxWidth()) {
+        var reading by remember(turn) { mutableStateOf(false) }
+        if (turn.excerpt.isNotEmpty()) {
+            TextButton(onClick = { reading = true }, modifier = Modifier.align(Alignment.End)) {
+                Glyph(Mark.Book, Violet, 17)
+                Spacer(Modifier.width(8.dp))
+                Text(turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
+        if (reading) AlertDialog(onDismissRequest = { reading = false }, title = { Text("Source passage") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(turn.reference, color = Violet)
+                Spacer(Modifier.height(12.dp))
+                SelectionContainer { Text(turn.excerpt) }
+            } }, confirmButton = { TextButton(onClick = { reading = false }) { Text("Close") } })
+        SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question) }
+        Text(turn.model, Modifier.padding(top = 20.dp, bottom = 6.dp), color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge) }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatSheets(vm: ChatModel) {
+    if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = false; vm.recent = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
+            History(vm)
+        }
+    }
+    vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) },
+        confirmButton = { TextButton(onClick = { vm.error = null }) { Text("OK") } }) }
+}
+
+@Composable
+private fun History(vm: ChatModel) {
+    var remove by remember { mutableStateOf<ThreadLog?>(null) }
+    Text("Chat history", style = MaterialTheme.typography.headlineSmall)
+    if (vm.history.isEmpty()) Text("Conversations appear here after the first reply.", Modifier.padding(vertical = 18.dp), color = Quiet)
+    LazyColumn { items(vm.history, key = { it.id }) { log ->
+        Row(Modifier.fillMaxWidth().clickable { vm.open(log) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(log.turns.first().question, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Action(Mark.Close, "Delete chat") { remove = log }
+        }
+    } }
+    remove?.let { AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete chat?") },
+        confirmButton = { TextButton(onClick = { vm.forget(it); remove = null }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
+}

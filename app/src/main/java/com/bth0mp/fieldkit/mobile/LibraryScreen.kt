@@ -1,0 +1,102 @@
+package com.bth0mp.fieldkit.mobile
+
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import java.io.File
+
+@Composable
+private fun Find(value: String, label: String, set: (String) -> Unit) {
+    OutlinedTextField(value, set, Modifier.fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
+        placeholder = { Text(label) }, leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
+        shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
+}
+
+@Composable
+fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
+    val current = vm.passage
+    val archive = vm.archive
+    var remove by remember { mutableStateOf<File?>(null) }
+    BackHandler(current != null || archive != null) { if (!vm.busy) vm.close() }
+    if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) }, confirmButton = {
+        TextButton(onClick = { vm.error = null }) { Text("OK") }
+    }) }
+    if (current != null || archive != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Action(Mark.Back, "Back", !vm.busy) { vm.close() }
+            Text(current?.title ?: vm.book?.name.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (current != null) {
+        val chunks = remember(current) { current.body.chunked(950) }
+        var term by remember(current) { mutableStateOf("") }
+        Find(term, "Find in text") { term = it }
+        val matches = remember(term, chunks) { chunks.indices.filter { chunks[it].contains(term, true) } }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
+            items(matches) { i ->
+                SelectionContainer { Text(chunks[i], style = MaterialTheme.typography.bodyLarge) }
+                TextButton(enabled = !chat.busy, onClick = {
+                    chat.source = Passage("${current.title} · ${i+1}", chunks[i]); vm.page = Page.Chats
+                }) { Text("Ask about this passage") }
+                HorizontalDivider(color = Rule)
+            }
+        }
+    } else if (archive != null) {
+        Find(vm.articleQuery, "Search article titles") { vm.articleQuery = it }
+        val entries = remember(archive, vm.articleQuery) { archive.lookup(vm.articleQuery) }
+        Text(if (archive.partial) "First 30,000 entries only · Up to 80 results" else "Article titles · Up to 80 results", color = Quiet, fontSize = 13.sp)
+        LazyColumn(Modifier.weight(1f)) {
+            if (entries.isEmpty()) item { Text("No matching titles in the index.") }
+            items(entries) { entry ->
+                Text(entry.name, Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.article(entry) }.padding(vertical = 15.dp))
+                HorizontalDivider(color = Rule)
+            }
+        }
+    } else {
+        Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
+        Find(vm.query, "Search guides, files and notes") { vm.query = it }
+        val q = vm.query.trim()
+        val docs = vm.files.filter { it.name.contains(q, true) }
+        val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
+        val count = notes.count { it.text.contains(q, true) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (docs.isEmpty() && q.isEmpty()) item {
+                ToolLink("Add a file", "Kiwix (.zim), plain text or Markdown") { picker.launch(arrayOf("*/*")) }
+            }
+            items(docs) { file ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(file) }, verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Mark.Book, Violet)
+                    Text(file.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Action(Mark.Close, "Remove copy", !vm.busy) { remove = file }
+                }
+                HorizontalDivider(color = Rule)
+            }
+            if (q.isEmpty() || count > 0) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
+                vm.page = Page.Notes
+            } }
+            if (manuals.isNotEmpty()) item { Text("Guides", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            items(manuals) { guide ->
+                Text(guide.title, Modifier.fillMaxWidth().clickable { vm.passage = guide }.padding(vertical = 12.dp))
+                HorizontalDivider(color = Rule)
+            }
+            if (manuals.isEmpty() && count == 0 && docs.isEmpty()) item { Text("Nothing found. Open a Kiwix file to search its articles.", color = Quiet) }
+        }
+    }
+    remove?.let { file -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this copy?") },
+        text = { Text("The original file won’t change.") }, confirmButton = { TextButton(onClick = { vm.remove(file); remove = null }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
+}

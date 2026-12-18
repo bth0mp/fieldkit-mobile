@@ -1,8 +1,6 @@
 # Fieldkit AI
 
-A notebook for questions you want to answer on your own phone.
-
-Start with the words you saved. Find the original passage even without a model. When local inference arrives, you should be able to check an answer against that same passage.
+Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a passage into a conversation. No subscription or paid feature switches.
 
 ## Follow the build
 
@@ -12,21 +10,33 @@ Start with the words you saved. Find the original passage even without a model. 
 
 ## Android review build
 
-Use JDK 17, Android SDK 36 and `ANDROID_HOME`. From the repository root:
+Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. From the repository root:
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. This is a debug build, not a release.
+On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches two checksum-pinned source archives. This is an ARM64 debug build, not a release.
 
-**Try it:** Save two lines: `Workshop` and `Filter K42`. Relaunch, search for `k42`, and tap the result. Line 2 should be marked in the original. Try canceling deletion, then confirm it to remove the test note.
+**Chats** opens first. Choose a downloaded model or open **Models**. The composer sends to the local CPU only. Chat history retains completed turns in private app storage; the model receives a bounded recent context, not a complete replay. Stop cancels an in-progress turn. Local models can be wrong.
 
-This first version stores up to 100 notes (8,000 UTF-16 units each) in an app-private SQLite database. It has no Internet permission, no account and no model. Search is literal, case-insensitive and returns the first matching line per note. No editing, sync, recovery or app-level encryption yet. Drafts live in memory. Use test data only.
+**Models** lists downloads and suggested files. Submit a name or `owner/repository` to search Hugging Face for public LiteRT-LM files. Only explicit search, repository lookup and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
-**Field kit:** Choose Quick reference to spell words in a radio alphabet, or Unit converter for miles/kilometers, pounds/kilograms and Celsius/Fahrenheit. Swap reverses the direction, keeping the entered number. Results round to six decimal places. These tools work without a model.
+The displayed fit is a memory and disk estimate per file, not a benchmark. Capacity is refreshed before downloading or generating. “Ran here” is recorded by file digest only after a nonempty answer or nonuniform image, never on download. Current resource warnings override it. A model may still have unsupported operations or need more memory than predicted.
+
+**Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. The latest successful PNG stays in app storage; save a copy elsewhere before replacing it. No remote prompt submission, image-editing service or gallery.
+
+**Library** keeps local copies of selected UTF-8 text, Markdown and single-file ZIMs. Open an archive to search titles, then read the article as plain text or ask about one passage. The first 30,000 directory entries and up to 80 matching titles are considered; no full-text archive search. Supports ordinary v6 HTML/text entries and uncompressed or Zstandard clusters within reader limits. Single files up to 4 GB for ZIM or 1 MB for guides. Set `ZIM_SAMPLE` to a local WikiCiv English November 2025 archive for the real-file regression test.
+
+Notes use this app’s own private database. Chat/guide storage has no additional application encryption. Use test data only. Drafts are not persisted. See [Feature coverage](docs/coverage.md).
+
+**Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
 ## Build inputs
+
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml), MIT; exact revisions in `app/src/main/cpp/CMakeLists.txt`. Native notices and model licenses are in `app/src/main/assets/`. No weights bundled.
+
+- [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (Apache-2.0), [jsoup](https://jsoup.org/) (MIT) and [zstd-jni](https://github.com/luben/zstd-jni) (BSD-2-Clause). Model files are downloaded separately; check their publisher and terms. Archive support follows the [openZIM specification](https://www.openzim.org/wiki/ZIM_file_format).
 
 - [Gradle](https://gradle.org/) 8.13 (Apache-2.0); generated wrapper with a pinned distribution checksum. [Android Gradle plugin](https://developer.android.com/build) 8.13.0 (Apache-2.0).
 - [Kotlin](https://kotlinlang.org/) and the Compose compiler 2.2.0 (Apache-2.0); [AndroidX](https://developer.android.com/jetpack/androidx) Activity, Lifecycle and Compose Material 3 (Apache-2.0). Versions are in `app/build.gradle.kts`.

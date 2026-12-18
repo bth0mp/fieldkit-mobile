@@ -1,4 +1,7 @@
 .gradle/
+.cxx/
+*.litertlm
+*.zim
 .kotlin/
 .idea/
 **/build/

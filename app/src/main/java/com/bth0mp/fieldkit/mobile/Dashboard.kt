@@ -12,53 +12,65 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import androidx.compose.ui.semantics.*
 
-private enum class Page(val title: String) {
-    Home("Basecamp"), Kit("Field kit"), Codes("Quick reference"), Units("Unit converter")
+internal enum class Page(val title: String) {
+    Images("Images"), Chats("Chats"), Models("Models"), Library("Library"), Tools("Tools"), Notes("Notes"),
+    Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal")
 }
 
 @Composable
-fun Masthead() {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Fieldkit AI", fontSize = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-            Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM")), color = Quiet)
-        }
-        Campfire()
+fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel) {
+    LaunchedEffect(chat.models) {
+        if (chat.models) { books.page = Page.Models; chat.models = false }
     }
-}
-
-@Composable
-fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>) {
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
-    BackHandler(page != Page.Home) { page = if (page == Page.Kit) Page.Home else Page.Kit }
-    if (page == Page.Home) Library(model, notes)
-    else if (page == Page.Kit) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 22.dp)) {
-            item { Text("Field kit", fontSize = 32.sp, fontWeight = FontWeight.Bold) }
-            item { Text("Navigation and guides", color = Quiet) }
-            item { ToolLink(Page.Codes.title, "Spell a word over the radio") { page = Page.Codes } }
-            item { Text("Planning", color = Quiet) }
-            item { ToolLink(Page.Units.title, "Distance, weight and temperature") { page = Page.Units } }
-        }
-    } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { page = Page.Kit }) { Text("Back") }
-            Text(page.title, style = MaterialTheme.typography.titleLarge)
-        }
-        if (page == Page.Units) Converter() else Radio()
-        return
+    val page = books.page
+    fun go(target: Page) { books.page = target }
+    BackHandler(page != Page.Chats) {
+        go(when (page) {
+            Page.Notes -> Page.Library
+            Page.Codes, Page.Units, Page.Signal -> Page.Tools
+            else -> Page.Chats
+        })
     }
-    HorizontalDivider(color = Panel)
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (tab in listOf(Page.Home, Page.Kit)) {
-            Surface(onClick = { page = tab }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
-                color = if (page == tab) Panel else Ink) {
-                Box(Modifier.heightIn(min = 50.dp), contentAlignment = Alignment.Center) {
-                    Text(tab.title, color = if (page == tab) Violet else Quiet, fontWeight = FontWeight.Bold)
+    when (page) {
+        Page.Chats -> Chats(chat, { go(Page.Images) }) { go(Page.Library) }
+        Page.Images -> Images(chat, { go(Page.Chats) }, { go(Page.Models) })
+        Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
+        Page.Library -> LibraryScreen(books, notes, chat)
+        Page.Notes -> Notes(model, notes) { go(Page.Library) }
+        Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Heading("Tools") }
+            item { ToolLink("Unit converter", "Distance, weight and temperature") { go(Page.Units) } }
+            item { ToolLink("Radio alphabet", "Spell a word over the radio") { go(Page.Codes) } }
+            item { ToolLink("SOS signal", "Morse timing for light or sound") { go(Page.Signal) } }
+        }
+        else -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Action(Mark.Back, "Back") { go(Page.Tools) }
+                Text(page.title, style = MaterialTheme.typography.titleLarge)
+            }
+            when (page) {
+                Page.Units -> Converter()
+                Page.Codes -> Radio()
+                else -> {
+                    Text("···  ———  ···", Modifier.padding(vertical = 30.dp), fontSize = 32.sp, color = Violet)
+                    Text("Three short signals, three long, then three short. A long signal lasts three times as long as a short one. Keep a one-unit gap between signals.")
+                    Text("Reference only. This screen does not call for help or send a signal.", Modifier.padding(vertical = 16.dp), color = Quiet)
+                }
+            }
+            return
+        }
+    }
+    HorizontalDivider(color = Rule)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        for (tab in listOf(Page.Chats, Page.Models, Page.Library, Page.Tools)) {
+            val active = page == tab || (page == Page.Images && tab == Page.Chats) || (page == Page.Notes && tab == Page.Library)
+            val color = if (active) Violet else Quiet
+            Surface(onClick = { go(tab) }, modifier = Modifier.weight(1f).semantics { selected = active }, color = Ink) {
+                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Glyph(Mark.valueOf(tab.name), color, 24)
+                    Text(tab.title, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -66,7 +78,7 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>) {
 }
 
 @Composable
-private fun ToolLink(title: String, hint: String, open: () -> Unit) {
+fun ToolLink(title: String, hint: String, open: () -> Unit) {
     Surface(onClick = open, color = Panel, shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
