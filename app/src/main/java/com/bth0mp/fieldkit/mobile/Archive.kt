@@ -32,30 +32,49 @@ class Archive(private val open: () -> FileInputStream) {
         return ByteBuffer.wrap(ByteArray(length).also { DataInputStream(this).readFully(it) }).order(LITTLE_ENDIAN)
     }
 
-    private val index by lazy {
-        open().use { f ->
+    private val index by lazy { scanTitles("", 30000, {}, minOf(entries, 30000)) }
+
+    // Keep only a pointer page and a directory window, even for multi-GB files.
+    internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries): List<Article> {
+        return open().use { f ->
             require(f.block(0, 80) == header)
+            val length = f.channel.size()
             val mime = header.getLong(56)
-            require(mime in 80 until f.channel.size())
-            val formats = f.block(mime, minOf(8192L, f.channel.size()-mime).toInt()).array()
+            require(mime in 80 until length)
+            val formats = f.block(mime, minOf(8192L, length - mime).toInt()).array()
                 .decodeToString().substringBefore("\u0000\u0000").split('\u0000')
-            val pointers = f.block(paths, minOf(entries, 30000) * 8)
+            var base = -1L
+            var page = ByteBuffer.allocate(0)
             buildList {
-                while (pointers.hasRemaining()) {
-                    val pos = pointers.long
-                    require(pos in 80..f.channel.size()-16)
-                    val row = f.block(pos, minOf(1024L, f.channel.size()-pos).toInt())
-                    val type = formats.getOrNull(row.getShort(0).toInt()) ?: continue
-                    if (row[3].toInt().toChar() !in "AC" || type !in listOf("text/html", "text/plain")) continue
-                    val data = row.array()
-                    var end = 16
-                    while (end < data.size && data[end].toInt() != 0) end++
-                    val start = end + 1
-                    var last = start
-                    while (last < data.size && data[last].toInt() != 0) last++
-                    if (last >= data.size) continue
-                    val title = data.decodeToString(start, last).ifBlank { data.decodeToString(16, end).replace('_', ' ') }
-                    if (title.isNotBlank()) add(Article(title, row.getInt(8), row.getInt(12), type == "text/html"))
+                var i = 0
+                while (i < end && size < limit) {
+                    checkActive()
+                    val pointers = f.block(paths + i * 8L, minOf(end - i, 4096) * 8)
+                    while (pointers.hasRemaining() && size < limit) {
+                        if (i++ % 64 == 0) checkActive()
+                        val pos = pointers.long
+                        require(pos in 80..length - 16)
+                        val count = minOf(1024L, length - pos).toInt()
+                        if (pos < base || pos + count > base + page.capacity()) {
+                            base = pos
+                            page = f.block(pos, minOf(65536L, length - pos).toInt())
+                        }
+                        val offset = (pos - base).toInt()
+                        val type = formats.getOrNull(page.getShort(offset).toInt()) ?: continue
+                        if (page[offset + 3].toInt().toChar() !in "AC" || (type != "text/html" && type != "text/plain")) continue
+                        val data = page.array()
+                        val stop = offset + count
+                        var pathEnd = offset + 16
+                        while (pathEnd < stop && data[pathEnd].toInt() != 0) pathEnd++
+                        val start = pathEnd + 1
+                        var last = start
+                        while (last < stop && data[last].toInt() != 0) last++
+                        if (last >= stop) continue
+                        val title = data.decodeToString(start, last).ifBlank { data.decodeToString(offset + 16, pathEnd).replace('_', ' ') }
+                        if (title.isNotBlank() && title.contains(query, true)) {
+                            add(Article(title, page.getInt(offset + 8), page.getInt(offset + 12), type == "text/html"))
+                        }
+                    }
                 }
             }
         }

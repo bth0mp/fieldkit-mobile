@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.io.File
+import kotlinx.coroutines.*
 
 @Composable
 private fun Find(value: String, label: String, focus: Boolean = false, set: (String) -> Unit) {
@@ -93,6 +94,14 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         Find(vm.query, if (vm.attaching) "Search guides and files" else "Search guides, files and notes", vm.focusSearch) { vm.query = it }
         LaunchedEffect(Unit) { vm.focusSearch = false }
         val q = vm.query.trim()
+        val sources = remember(vm.files, vm.linked) { vm.sources() }
+        val searching = q.isNotEmpty() && sources.isNotEmpty()
+        val result = if (searching && q.length <= 950) key(q, sources) {
+            produceState<ShelfResult?>(null) {
+                delay(350)
+                value = withContext(Dispatchers.IO) { searchShelf(sources, q) { ensureActive() } }
+            }.value
+        } else null
         val docs = vm.files.filter { it.name.contains(q, true) }
         val linked = vm.linked.filter { it.name.contains(q, true) }
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
@@ -115,6 +124,31 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                             TextButton({ help = ResourcePage.Kiwix }, Modifier.weight(1f)) { Text("Get ZIM files") }
                             TextButton({ help = ResourcePage.Apps }, Modifier.weight(1f)) { Text("Offline apps") }
                         }
+                    }
+                }
+            }
+            if (searching) {
+                item {
+                    when {
+                        q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
+                        result == null -> {
+                            Text("Searching article titles and guide text…", color = Quiet)
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        else -> Text("Kiwix titles and first match in each text file", color = Quiet, fontSize = 13.sp)
+                    }
+                }
+                if (result != null) {
+                    if (result.unavailable.isNotEmpty()) item {
+                        Text("Couldn’t search: ${result.unavailable.joinToString(limit = 3)}. Check file access.", color = Violet)
+                    }
+                    if (result.limited) item { Text("Showing a selection. Try a more specific search.", color = Quiet) }
+                    items(result.hits) { hit ->
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 8.dp)) {
+                            Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(hit.book, color = Violet, fontSize = 13.sp)
+                        }
+                        HorizontalDivider(color = Rule)
                     }
                 }
             }
@@ -146,7 +180,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 Text(guide.title, Modifier.fillMaxWidth().clickable { vm.passage = guide }.padding(vertical = 12.dp))
                 HorizontalDivider(color = Rule)
             }
-            if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty()) item { Text("Nothing found. Open a Kiwix file to search its articles.", color = Quiet) }
+            if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
+                (!searching || (result != null && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
+                item { Text("No matches in searchable titles, files or guides.", color = Quiet) }
+            }
         }
     }
     help?.let { ResourceSheet(it) { help = null } }

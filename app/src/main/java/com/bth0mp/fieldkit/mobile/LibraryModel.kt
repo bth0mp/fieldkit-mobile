@@ -98,6 +98,15 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         listLinks()
     }) { linked = it }
 
+    internal fun sources() = files.map { file ->
+        if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) })
+        else ShelfSource(file.name, text = { file.readText() })
+    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }) }
+
+    internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
+        passage = it
+    }
+
     fun open(link: LinkedBook) = load("Can’t read this link. If the file moved, remove the link and select it again.", {
         reader(link.uri).also { it.lookup("") }
     }) { book = link.name; archive = it; articleQuery = "" }
