@@ -577,6 +577,20 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
         val model = active ?: run { models = ModelTab.Text; return }
         if (!canRun(model)) return
+        startReply(model)
+    }
+
+    internal fun sendWaiting(home: HomeComposer, model: LocalModel): Boolean = home.deliver(model, active) { text, guide ->
+        if (!engineIdle || organizing || importing || model !in installed || draft.isNotEmpty() || source != null ||
+            !canRun(model)) return@deliver false
+        open()
+        draft = text
+        source = guide
+        startReply(model)
+        true
+    }
+
+    private fun startReply(model: LocalModel) {
         val question = draft.trim()
         val ref = source
         val systemSaver = power.isPowerSaveMode

@@ -27,9 +27,34 @@ internal class HomeComposer {
     val attachment get() = if (mode == HomeMode.Chat) guide else null
     fun attach(passage: Passage?) { guide = passage }
     fun replacesNote(existing: String?) = !existing.isNullOrEmpty() && existing != input
+    // Bind only the destination. Keep one editable draft and no delayed send callback.
+    var waitingFor by mutableStateOf<LocalModel?>(null)
+        private set
+
+    fun waitFor(model: LocalModel): Boolean {
+        if (mode != HomeMode.Chat || !ready || waitingFor != null || model !in catalog) return false
+        waitingFor = model
+        return true
+    }
+
+    fun cancelWait() { waitingFor = null }
+
+    fun canRetry(model: LocalModel, capacity: Capacity, saved: Set<String>) =
+        mode == HomeMode.Chat && waitingFor == model && capacity.plan(listOf(model), saved).ready
+
+    fun deliver(expected: LocalModel, active: LocalModel?, start: (String, Passage?) -> Boolean): Boolean {
+        if (mode != HomeMode.Chat || !ready || waitingFor != expected || active != expected) return false
+        if (!start(input, attachment)) return false
+        consume()
+        return true
+    }
+
     fun consume() {
         drafts.remove(mode)
-        if (mode == HomeMode.Chat) guide = null
+        if (mode == HomeMode.Chat) {
+            guide = null
+            cancelWait()
+        }
         changed()
     }
 }
