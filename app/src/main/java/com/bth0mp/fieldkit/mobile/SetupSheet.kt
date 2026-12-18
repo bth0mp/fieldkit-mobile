@@ -28,16 +28,17 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
             Text("Offline setup", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 item {
-                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Dictation and images are optional.",
+                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Dictation, photo questions and image generation are optional.",
                         Modifier.padding(top = 8.dp), color = Quiet, fontSize = 14.sp)
                     if (options.isEmpty()) Text("All suggested models are saved.", Modifier.padding(vertical = 16.dp))
                     else Row {
-                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel || it == voiceModel } }) { Text("Select all that fit") }
+                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it !in catalog } }) { Text("Select all that fit") }
                         TextButton(onClick = { selection = emptyList() }) { Text("Clear") }
                     }
                 }
                 items(options, key = { it.sha }) { model ->
-                    val fit = vm.fit(model)
+                    val fit = if (model == visionModel) capacity.visionFit(saved) else vm.fit(model)
+                    val size = if (model == visionModel) capacity.visionLabel(saved) else capacity.downloadLabel(model)
                     val selected = model in selection
                     HorizontalDivider(color = Rule)
                     Row(Modifier.fillMaxWidth().toggleable(selected, enabled = fit.allowed || selected, role = Role.Checkbox,
@@ -48,7 +49,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                             RepoLink(model.repo, model.name)
                             Text(model.profile(), color = Violet, fontSize = 13.sp)
                             Text(model.advice(), color = Quiet, fontSize = 13.sp)
-                            Text("${capacity.downloadLabel(model)}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
+                            Text("$size  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
                         }
                         Checkbox(selected, null, enabled = fit.allowed || selected)
                     }
@@ -62,7 +63,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                 plan.files.isEmpty() -> "Choose files above"
                 plan.bytes + STORAGE_RESERVE >= capacity.disk -> "Not enough storage. Select fewer files."
                 !plan.ready -> "Check memory warnings above."
-                else -> "${plan.files.size} selected  ·  ${(plan.bytes + 999999) / 1000000} MB remaining"
+                else -> "${plan.files.size} files  ·  ${(plan.bytes + 999999) / 1000000} MB remaining"
             }
             Text(hint, Modifier.padding(vertical = 10.dp), fontSize = 14.sp)
             val resume = plan.files.any { capacity.savedBytes(it) > 0 }

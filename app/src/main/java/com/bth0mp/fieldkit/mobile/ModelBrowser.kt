@@ -139,6 +139,9 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                 Text(source, Modifier.padding(top = 5.dp), color = Quiet, style = MaterialTheme.typography.bodySmall)
             }
             if (!live && tab == ModelTab.Voice && query.isEmpty() && filter == BrowseFilter.All) item { SystemVoice() }
+            val showVision = !live && tab == ModelTab.Image && visionFiles.any { it.matchesModel(query) } &&
+                visionModel.accepts(filter, visionReady(vm.savedHashes), vm.photoFit)
+            if (showVision) item(key = "photo-questions") { VisionCard(vm, ranking) }
             val shelf = if (live) emptyList() else when (tab) {
                 ModelTab.Text -> vm.installed + vm.pausedModels.filterNot { it == pictureModel || it == voiceModel } + catalog
                 ModelTab.Image -> listOf(pictureModel)
@@ -180,7 +183,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                     }
                     HorizontalDivider(color = Rule)
                 }
-            } else if (shelf.isEmpty() && !vm.searching) item {
+            } else if (!showVision && shelf.isEmpty() && !vm.searching) item {
                 Text(if (filter != BrowseFilter.All) "No matches for this filter."
                     else if (live) "No public results on Hugging Face." else "No local matches. Try a different name or search online.",
                     Modifier.padding(vertical = 16.dp), color = Quiet)
@@ -288,4 +291,53 @@ private fun SystemVoice() {
             Toast.makeText(context, "Open Text-to-speech in Android settings to install a voice.", Toast.LENGTH_LONG).show()
         }
     }) { Text("Install Android voices ↗") }
+}
+@Composable
+private fun VisionCard(vm: ChatModel, ranking: Ranking) {
+    val saved = vm.savedHashes
+    val ready = visionReady(saved)
+    val size = vm.capacity.visionLabel(saved)
+    val plan = vm.capacity.plan(visionFiles, saved)
+    val started = visionFiles.any { vm.present(it) || vm.capacity.savedBytes(it) > 0 }
+    val fit = vm.photoFit
+    var ask by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    val action = when {
+        ready -> "Ask"
+        plan.bytes == 0L -> "Verify"
+        started -> "Resume"
+        else -> "Download"
+    }
+    Section("Photo questions")
+    RepoLink(visionModel.repo, visionModel.name)
+    Text(visionModel.profile(), color = Violet, fontSize = 13.sp)
+    Text(visionModel.advice(), color = Quiet, fontSize = 14.sp)
+    Text("~${ramLabel(visionModel.memoryBudget(), true)} RAM · ggml-org", color = Quiet, fontSize = 13.sp)
+    snapshots[visionModel.repo]?.let { Text(it.caption(ranking), color = Quiet, fontSize = 13.sp) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$size · ${fit.status}" + if (ready) " · Installed" else "", Modifier.weight(1f),
+            fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
+        TextButton({ if (ready) ask = true else confirm = true },
+            enabled = vm.engineIdle && (if (ready) fit.allowed else plan.ready)) { Text(action) }
+        if (started) Action(Mark.Close, "Remove SmolVLM files", vm.engineIdle) { remove = true }
+    }
+    HorizontalDivider(color = Rule)
+    if (ask) PhotoDialog(vm) { ask = false }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("$action SmolVLM?") },
+        text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            RepoLink(visionModel.repo, visionModel.repo)
+            Text("$size · ${fit.status}\n\nPhoto questions need both the model and visual encoder. Keep the app open until both files are verified. A server without resume support may restart a file.")
+        } }, confirmButton = { TextButton({ vm.downloadBatch(visionFiles); confirm = false }, enabled = vm.engineIdle && plan.ready) { Text(action) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
+    if (remove) AlertDialog(onDismissRequest = { remove = false }, title = { Text("Remove SmolVLM?") },
+        text = { Text("Remove the model, visual encoder and any partial downloads. Your photos won’t change.") },
+        confirmButton = { TextButton({
+            for (file in visionFiles) {
+                if (vm.present(file)) vm.uninstall(file)
+                vm.discardDownload(file)
+            }
+            remove = false
+        }, enabled = vm.engineIdle) { Text("Remove") } },
+        dismissButton = { TextButton({ remove = false }) { Text("Cancel") } })
 }

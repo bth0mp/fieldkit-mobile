@@ -77,11 +77,22 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var controls by remember { mutableStateOf(false) }
     var showMic by remember(vm.thread.id) { mutableStateOf(false) }
+    var imageMenu by remember { mutableStateOf(false) }
+    var photo by remember(vm.thread.id) { mutableStateOf(false) }
+    if (photo) PhotoDialog(vm) { photo = false }
     if (showMic) DictationDialog(vm) { showMic = false }
     if (controls) ReplyControls(vm) { controls = false }
     Heading("Chats") {
         Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
-        Action(Mark.Photo, "Create image", !vm.busy, images)
+        Box {
+            Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
+            DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
+                DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
+                    imageMenu = false; focus.clearFocus(); photo = true
+                })
+                DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
+            }
+        }
         Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
         Action(Mark.Compose, "New chat", !vm.busy && (turns.isNotEmpty() || vm.source != null)) { vm.open() }
     }
@@ -145,11 +156,11 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", color = Quiet); inner() }
                 })
-            Action(Mark.Mic, "Dictate", !vm.busy && !vm.rendering && vm.downloading == null && !vm.dictating) {
+            Action(Mark.Mic, "Dictate", vm.engineIdle) {
                 focus.clearFocus()
                 showMic = true
             }
-            val enabled = vm.busy || (!vm.dictating && !vm.rendering && vm.draft.isNotBlank() && vm.draft.length <= 1500 && vm.downloading == null)
+            val enabled = vm.busy || (vm.engineIdle && vm.draft.isNotBlank() && vm.draft.length <= 1500)
             IconButton(onClick = { if (vm.busy) vm.stop() else { focus.clearFocus(); vm.send() } }, enabled = enabled,
                 modifier = Modifier.semantics { contentDescription = if (vm.busy) "Stop" else "Send" }) {
                 Box(Modifier.size(38.dp).background(if (enabled) Violet else Rule, CircleShape), contentAlignment = Alignment.Center) {

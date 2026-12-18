@@ -71,6 +71,16 @@ The table lists download sizes, not RAM requirements. Fieldkit checks the file b
 
 Audio is processed in memory, not saved to a file or uploaded. Cancel or leave the foreground to discard the clip; a transcription already running may finish computing, but its result is ignored. You can type normally without microphone access. Read aloud is a separate Android feature.
 
+## Ask about a photo
+
+1. Over Wi-Fi, open **Models → Image → Photo questions** and download [SmolVLM 256M Q8](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF). One choice includes both files (279 MB total). It’s optional in **Offline setup**. Resume or remove the pair on the Image tab.
+2. Tap **Ask** there, or open **Chats → picture icon → Ask about a photo**. This works without a chat model. **Create image** is a separate tool.
+3. Choose a local JPEG, PNG or WebP up to 12 MB, check the preview and ask a short question in English. For example, “What color is the backpack?” Try a closer crop if an object is hard to see.
+
+Fieldkit requests a local file from Android’s picker. It doesn’t use the camera, retain access, upload the photo or add this exchange to your history. Each question is independent. Close the dialog to clear the preview and answer. Cancel stops at an inference checkpoint, not necessarily immediately.
+
+Images are sampled to at most 512 pixels per side. Dimensions over 8192 pixels or aspect ratios over 6:1 are rejected. Replies stop at 96 tokens. This small model can misread text or invent details. Don’t rely on it for identification or safety decisions. Try it offline with a familiar photo before leaving Wi-Fi. The Home readiness check tests your active chat file, not vision.
+
 ## Choosing a model
 
 In **Models → Text**, tap **Which model?** to see available RAM, the suggested chat model and a smaller alternative. **Smart** puts the recommendation and likely fits first in the local catalog. Try **Fits now**, **Low RAM**, **On this phone** or **Multilingual** to narrow your options. RAM estimates include working space. A small download can still need a lot of memory. **Ran here** means the file produced output on this phone before, not that it will always fit.
@@ -79,9 +89,9 @@ In **Models → Text**, tap **Which model?** to see available RAM, the suggested
 
 Pick a sort, then use **Browse online** for current listings or **Search online** for a specific term. **Check files** shows the available text files and their individual estimates. Switching sort returns to the offline catalog. Language and capability tags help with discovery; check the publisher’s model card for supported languages and limitations.
 
-**Models → Offline setup** offers 19 chat files from SmolLM2 135M through Phi-4 Mini, plus optional dictation and image downloads. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
+**Models → Offline setup** offers 19 chat files from SmolLM2 135M through Phi-4 Mini, plus optional dictation, photo questions and image generation. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
 
-**Models → Text / Voice / Image** keeps search above the list. Typing filters locally. Tap the search icon or submit to search Hugging Face. Tap a name marked ↗ to open its publisher page. Use the separate button to download or select a model. **Text** supports the five listed GGUF chat files, public LiteRT-LM files and `owner/repository` lookup. **Voice** offers Whisper Tiny for dictation and links to Android’s voice installer for offline read-aloud. Other speech, transcription, vision and image search results are for browsing only. **Image** supports local generation with the listed Stable Diffusion model, not camera input. Low, Medium and High describe estimated memory demand (under 1.6 GB, under 3 GB, or at least 3 GB), not intelligence. Online browsing, model searches, repository lookups and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
+**Models → Text / Voice / Image** keeps search above the list. Typing filters locally. Tap the search icon or submit to search Hugging Face. Tap a name marked ↗ to open its publisher page. Use the separate button to download or select a model. **Text** supports the five listed GGUF chat files, public LiteRT-LM files and `owner/repository` lookup. **Voice** offers Whisper Tiny for dictation and links to Android’s voice installer for offline read-aloud. Other speech, transcription, vision and image search results are for browsing only. **Image** supports SmolVLM photo questions and Stable Diffusion generation, not camera capture. Low, Medium and High describe estimated memory demand (under 1.6 GB, under 3 GB, or at least 3 GB), not intelligence. Online browsing, model searches, repository lookups and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
 The [Qwen3 0.6B builds](https://huggingface.co/litert-community/Qwen3-0.6B) use float KV caches and need more working memory than their downloads suggest. Budget at least 2.5 GB of available memory for them.
 
@@ -119,9 +129,18 @@ java -Xcheck:jni -Djava.library.path="$BUILD" -cp "$BUILD" com.bth0mp.fieldkit.m
 
 For multi-configuration generators use the `Release` subdirectory for `java.library.path`. Repeat for all five chat files. This checks a factual prompt, context overflow, stopping generation and speech transcription, not device speed or Android capture. On a test phone, separately check permission denial, cancellation, backgrounding, draft preservation, offline use and model removal.
 
+For the vision smoke test, set `VISION` and `PROJECTOR` to the two files in `Vision.kt`, verify their hashes, then run:
+
+```sh
+javac -d "$BUILD" engines/src/main/java/com/bth0mp/fieldkit/mobile/NativeCpu.java engines/test/VisionSmoke.java
+java -Xcheck:jni -Djava.library.path="$BUILD" -cp "$BUILD" com.bth0mp.fieldkit.mobile.VisionSmoke "$VISION" "$PROJECTOR"
+```
+
+The same prompt should identify red and blue from different RGB buffers. The Kotlin `VisionTest` also checks green and a damaged encoder when `FIELDKIT_VISION_FIXTURES` points to the original filenames and the host library is on the test JVM’s `java.library.path`. This is a wiring check, not a photo accuracy benchmark. Check Android picker cancellation, EXIF rotation, removing a partial pair, low-memory use and offline restart on real hardware separately.
+
 ## Build inputs
 
-- [llama.cpp](https://github.com/ggml-org/llama.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) share a CPU-only ggml build isolated from image generation. Revisions and hashes: `engines/CMakeLists.txt`; notices: `app/src/main/assets/cpu-notices.txt`.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT, including llama.cpp’s mtmd vision support) share a CPU-only ggml build isolated from image generation. Revisions and hashes: `engines/CMakeLists.txt`; notices: `app/src/main/assets/cpu-notices.txt`.
 
 - [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml), MIT; exact revisions in `app/src/main/cpp/CMakeLists.txt`. Native notices and model licenses are in `app/src/main/assets/`. No weights bundled.
 

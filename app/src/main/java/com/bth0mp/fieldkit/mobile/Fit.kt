@@ -12,6 +12,7 @@ val pictureModel = LocalModel("Stable Diffusion 1.5 · LCM", "mpastusiak/sd-1.5-
     "84dcd46827cf0d82efe6a440e635603c2482da47adcca8ebf563e33f0c7d524f")
 
 fun LocalModel.advice() = when (this) {
+    in visionFiles -> "Ask about a photo • English • two files"
     voiceModel -> "Offline dictation • up to 30 seconds"
     pictureModel -> "Offline images • 384 × 384"
     else -> when (name) {
@@ -41,7 +42,8 @@ fun LocalModel.advice() = when (this) {
 data class DownloadPlan(val files: List<LocalModel>, val ready: Boolean, val bytes: Long)
 
 fun Capacity.plan(chosen: List<LocalModel>, installed: Set<String>): DownloadPlan {
-    val files = chosen.distinctBy { it.sha }.filterNot { it.sha in installed }
+    val files = chosen.flatMap { if (it in visionFiles) visionFiles else listOf(it) }
+        .distinctBy { it.sha }.filterNot { it.sha in installed }
     val bytes = files.sumOf { it.size - savedBytes(it) }
     val ready = files.isNotEmpty() && files.all { fit(it).allowed } && bytes + STORAGE_RESERVE < disk
     return DownloadPlan(files, ready, bytes)
@@ -54,7 +56,7 @@ fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNu
 }
 
 fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel + voiceModel)
-    .filterNot { it.sha in saved }.sortedByDescending { it == pick }
+    .filterNot { it.sha in saved }.sortedByDescending { it == pick } + listOfNotNull(visionModel.takeUnless { visionReady(saved) })
 
 fun Capacity.bundle(installed: Set<String>): List<LocalModel> = buildList {
     for (model in catalog) {
@@ -78,7 +80,7 @@ data class Capacity(val total: Long, val available: Long, val disk: Long, val lo
     }
     fun fit(model: LocalModel, installed: Boolean = false, ran: Boolean = false): Fit {
         val image = model == pictureModel
-        if (!image && model != voiceModel && !model.isGgufChat() && !safeModelPath(model.repo, model.file)) return Fit("Unsupported", false)
+        if (!image && model !in visionFiles && model != voiceModel && !model.isGgufChat() && !safeModelPath(model.repo, model.file)) return Fit("Unsupported", false)
         if (model.size !in 1..4_000_000_000L) return Fit("Unknown", false)
         if (!installed && disk <= model.size - savedBytes(model) + STORAGE_RESERVE) return Fit("Not enough storage", false)
         if (low) return Fit("Low memory now", false)
@@ -104,6 +106,7 @@ fun Application.capacity(): Capacity {
 
 // Estimate weights, working memory and headroom, not response quality or a runtime guarantee.
 internal fun LocalModel.memoryBudget(): Long {
+    if (this in visionFiles) return 1_500_000_000L // Both weights, buffers and context
     val estimate = size + if (this == pictureModel) 1_400_000_000L else 700_000_000L + size / 3
     // Both Qwen3 0.6B exports have a float KV cache (~2 GiB CPU peak).
     return if (repo == "litert-community/Qwen3-0.6B") maxOf(estimate, 2_500_000_000L) else estimate

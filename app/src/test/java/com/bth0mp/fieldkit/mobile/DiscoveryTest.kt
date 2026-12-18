@@ -31,7 +31,7 @@ class DiscoveryTest {
     }
 
     @Test fun publisherCountsCoverTheOfflineShelfAndOnlyKnownLanguagesAreMarked() {
-        val listed = (catalog + pictureModel + voiceModel).map { it.repo } + exploreModels.map { it.repo }
+        val listed = (catalog + pictureModel + voiceModel + visionFiles).map { it.repo } + exploreModels.map { it.repo }
         assertEquals(listed.toSet(), snapshots.keys)
         assertTrue(snapshots.values.all { it.downloads!! >= 0 && it.likes!! >= 0 && it.trend!! >= 0 })
         assertFalse(multipleLanguages(listOf("en", "en", "text-to-image", "arxiv:123")))

@@ -39,13 +39,13 @@ Turn a spare Android phone into a local assistant and a searchable library. Pick
 
 ## Explore further
 
-- [Android handbook](docs/android.md) — model choices, battery mode, local image generation and private notes.
+- [Android handbook](docs/android.md) — model choices, battery mode, [offline photo questions](docs/android.md#ask-about-a-photo), local image generation and private notes.
 - [Desktop reader and browser extension](companions/README.md) — save a selection or search text files on a computer.
 - [Progress and limitations](docs/coverage.md) · [Merged changes](https://github.com/bth0mp/fieldkit-mobile/pulls?q=is%3Apr+is%3Amerged)
 
 ## Credits
 
-[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run local chat. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles dictation. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See [libraries and licenses](docs/android.md#build-inputs) for the full build list.
+[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run local chat. SmolVLM uses llama.cpp’s vision support. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles dictation. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See [libraries and licenses](docs/android.md#build-inputs) for the full build list.
 
 <p align="center">
   <strong>Built by PowerWaifuTechSolutions</strong><br><br>
