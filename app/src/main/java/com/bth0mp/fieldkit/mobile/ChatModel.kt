@@ -286,6 +286,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { clearInterruptedImport(root) }
+            refresh()
             try {
                 bitmap = withContext(Dispatchers.IO) { gallery.readLatest()?.let { decodeGalleryImage(it, 1) } }
             } catch (e: CancellationException) { throw e }
@@ -397,6 +399,51 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (model.discardPartial(root)) rememberTransfer(model, false)
         else error = "Couldn’t discard the partial download."
         refresh()
+    }
+
+    internal var importing by mutableStateOf(false)
+        private set
+
+    internal fun importModel(model: LocalModel, uri: android.net.Uri) {
+        refresh()
+        if (uri.scheme != "content" || !model.isGgufChat() || !engineIdle || present(model) ||
+            capacity.savedBytes(model) > 0 || !fit(model).allowed) {
+            error = "Can’t import now. Check the selected file, running tasks, memory and storage."
+            return
+        }
+        downloading = model
+        importing = true
+        progressLabel = "Importing · "
+        percent = 0
+        transfer = viewModelScope.launch {
+            var committed = false
+            try {
+                withContext(Dispatchers.IO) {
+                    // Count only available blocks; don't ask Android to evict other apps' caches.
+                    model.importGguf(root, {
+                        checkNotNull(getApplication<Application>().contentResolver.openInputStream(uri))
+                    }, { android.os.StatFs(root.absolutePath).availableBytes }) { count ->
+                        ensureActive()
+                        percent = (count * 100 / model.size).toInt()
+                    }
+                    committed = true
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                error = "Couldn’t import ${model.file}. Check the exact version, access and free space. Existing files weren’t replaced."
+            } finally {
+                if (committed && !present(model)) {
+                    installed = installed + model
+                    if (active == null) select(model)
+                    android.widget.Toast.makeText(getApplication<Application>(), "Model imported and verified.",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+                importing = false
+                downloading = null
+                progressLabel = ""
+                refresh()
+            }
+        }
     }
 
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
