@@ -28,7 +28,7 @@ val Ink = Color(0xff070709)
 private val Paper = Color.White
 val Quiet = Color(0xffadadb9)
 val Panel = Color(0xff151519)
-private val palette = darkColorScheme(
+internal val palette = darkColorScheme(
     primary = Violet, onPrimary = Ink, background = Ink, onBackground = Paper,
     surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel
 )
