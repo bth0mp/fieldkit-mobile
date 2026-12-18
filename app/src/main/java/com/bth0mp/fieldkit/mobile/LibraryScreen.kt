@@ -143,13 +143,14 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             key(current, term) { GuideResults(vm, current, term, label, enabled, ask) }
             return
         }
-        val chunks = remember(current) { current.body.chunked(950) }
-        val matches = remember(term, chunks) { chunks.indices.filter { chunks[it].contains(term, true) } }
+        val chunks = remember(current) { current.body.readerRanges() }
+        val matches = remember(term, chunks) { chunks.indices.filter { term.isEmpty() || current.body.substring(chunks[it]).contains(term, true) } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
             items(matches) { i ->
-                SelectionContainer { Text(chunks[i], style = MaterialTheme.typography.bodyLarge) }
-                val item = Passage("${current.title} · ${i+1}", chunks[i])
+                val range = chunks[i]
+                val item = current.slice("${current.title} · ${i+1}", range.first, range.last + 1)
+                SelectionContainer { Text(item.body, style = MaterialTheme.typography.bodyLarge) }
                 TextButton(enabled = enabled, onClick = { ask(item) }) { Text(label) }
                 Bookmark(vm, item)
                 HorizontalDivider(color = Rule)

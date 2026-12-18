@@ -23,7 +23,7 @@ internal fun Turn.sourceNotice(): String? {
 internal data class Evidence(val matches: List<Passage>, val unavailable: Int, val limited: Boolean)
 
 internal fun localSources(notes: List<Note>, includeNotes: Boolean) = buildList {
-    if (includeNotes) for (note in notes) add(ShelfSource("Note ${note.id}", text = { note.text }))
+    if (includeNotes) for (note in notes) add(ShelfSource("Note ${note.id}", text = { note.text }, identity = "note:${note.id}"))
 }
 
 private data class Candidate(val passage: Passage, val score: Int)
@@ -42,7 +42,9 @@ private fun stem(word: String): String = when {
 
 // Find a tight span of all question terms, even across reader page boundaries.
 // Keep one contiguous, inspectable excerpt; never splice together unrelated lines.
-private fun excerpt(title: String, body: String, terms: Set<String>, checkActive: () -> Unit, budget: Int = 950): Candidate? {
+private fun excerpt(document: Passage, terms: Set<String>, checkActive: () -> Unit, budget: Int = 950): Candidate? {
+    val title = document.title
+    val body = document.body
     val last = mutableMapOf<String, Int>()
     var best = Int.MAX_VALUE
     var from = 0
@@ -78,7 +80,7 @@ private fun excerpt(title: String, body: String, terms: Set<String>, checkActive
         budget < 950 -> "$title · excerpt +$start"
         else -> "$title · from character ${start + 1}"
     }
-    return Candidate(Passage(label, body.substring(start, end)), 950 - best)
+    return Candidate(document.slice(label, start, end), 950 - best)
 }
 
 internal fun sourcePrompt(source: Passage?, question: String): String {
@@ -100,11 +102,11 @@ internal fun chooseSources(question: String, matches: List<Passage>, selected: S
     if (terms.isEmpty()) return null
     val budget = (950 - (picks.size * 4 + (picks.size - 1) * 2)) / picks.size
     val parts = picks.map { p ->
-        excerpt(p.title, p.body, terms, {}, budget)?.passage ?: return null
+        excerpt(p, terms, {}, budget)?.passage ?: return null
     }
     fun numbered(separator: String, field: (Passage) -> String) =
         parts.mapIndexed { i, p -> "[${i + 1}] ${field(p)}" }.joinToString(separator)
-    return Passage(numbered("\n") { it.title }, numbered("\n\n") { it.body }, picks.size)
+    return Passage(numbered("\n") { it.title }, numbered("\n\n") { it.body }, picks.size, parts.flatMap { it.links })
 }
 
 internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive: () -> Unit = {}): Evidence {
@@ -113,8 +115,8 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     var unavailable = 0
     var limited = false
     val best = mutableListOf<Candidate>()
-    fun consider(title: String, body: String, bonus: Int = 0) {
-        val candidate = excerpt(title, body, terms, checkActive) ?: return
+    fun consider(document: Passage, bonus: Int = 0) {
+        val candidate = excerpt(document, terms, checkActive) ?: return
         best.add(candidate.copy(score = candidate.score + bonus))
         best.sortByDescending { it.score }
         if (best.size > 3) { best.removeAt(3); limited = true }
@@ -124,7 +126,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
         try {
             val archive = source.archive?.invoke()
             if (archive == null) {
-                consider(source.name, requireNotNull(source.text).invoke())
+                consider(source.document(source.name, requireNotNull(source.text).invoke()))
                 continue
             }
             val indexed = try { source.findBodies?.invoke(archive, terms) }
@@ -136,7 +138,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
                     checkActive()
                     try {
                         val bonus = if (item.name.lowercase() in terms) 100 else 0
-                        consider("${item.name} · ${source.name}", archive.read(item), bonus)
+                        consider(source.document("${item.name} · ${source.name}", archive.read(item), archive, item), bonus)
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { unavailable++ }
                 }
@@ -159,7 +161,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
                 if (indexed != null && item in indexed.articles) continue
                 try {
                     val bonus = if (item.name.lowercase() in terms) 100 else 0
-                    consider("${item.name} · ${source.name}", archive.read(item), bonus)
+                    consider(source.document("${item.name} · ${source.name}", archive.read(item), archive, item), bonus)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { unavailable++ }
             }
