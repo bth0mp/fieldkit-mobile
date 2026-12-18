@@ -53,7 +53,7 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
             item { Heading("Tools") }
             item { ToolLink(Page.Sensors.title, "Magnetic heading, level and air pressure") { go(Page.Sensors) } }
             item { ToolLink(Page.Distance.title, "Measure between two coordinates offline") { go(Page.Distance) } }
-            item { ToolLink("Unit converter", "Distance, weight and temperature") { go(Page.Units) } }
+            item { ToolLink(Page.Units.title, "Length, mass, volume, pressure and temperature") { go(Page.Units) } }
             item { ToolLink("Radio alphabet", "Spell a word over the radio") { go(Page.Codes) } }
             item { ToolLink("SOS signal", "Morse timing for light or sound") { go(Page.Signal) } }
         }
@@ -100,34 +100,6 @@ fun ToolLink(title: String, hint: String, open: () -> Unit) {
                 Text(hint, color = Quiet)
             }
             Text("›", fontSize = 28.sp, color = Violet)
-        }
-    }
-}
-
-@Composable
-private fun Converter() {
-    var pair by remember { mutableStateOf(Pairing.Miles) }
-    var reverse by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
-    val from = if (reverse) pair.to else pair.from
-    val to = if (reverse) pair.from else pair.to
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (unit in Pairing.entries) {
-                    FilterChip(selected = pair == unit, onClick = { pair = unit; reverse = false },
-                        label = { Text("${unit.from} / ${unit.to}") })
-                }
-            }
-        }
-        item { OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Value in $from") }) }
-        item { TextButton(onClick = { reverse = !reverse }) { Text("Swap units  ⇄") } }
-        item {
-            val answer = pair.convert(input, reverse)
-            if (answer != null) Text("$answer $to", fontSize = 32.sp, color = Violet)
-            else Text(if (input.isEmpty()) "Enter a value to convert." else "Use up to 18 characters with a decimal point, no commas.", color = Quiet)
-            Text("Rounded to six decimal places", color = Quiet, fontSize = 12.sp)
         }
     }
 }

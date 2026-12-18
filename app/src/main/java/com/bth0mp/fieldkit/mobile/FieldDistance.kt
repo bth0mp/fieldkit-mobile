@@ -49,7 +49,7 @@ internal data class FieldDistance(val km: Double, val trueDegrees: Double?) {
         km == 0.0 -> "0 m"
         km < 0.001 -> "<1 m"
         km < 1.0 -> "${(km * 1000).roundToInt()} m"
-        else -> String.format(java.util.Locale.US, "%.2f km · %.2f mi", km, km / Pairing.Miles.factor.toDouble())
+        else -> String.format(java.util.Locale.US, "%.2f km · %.2f mi", km, km / FieldUnit.Mile.scale.toDouble())
     }
     val bearingLabel: String get() = when {
         trueDegrees != null -> "${trueDegrees.roundToInt() % 360}° true"
