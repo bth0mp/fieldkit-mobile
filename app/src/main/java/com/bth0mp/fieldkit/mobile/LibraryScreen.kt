@@ -92,6 +92,7 @@ private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
 
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+    if (vm.showDownloads) DownloadGuidesSheet(vm)
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
     vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
@@ -215,6 +216,18 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             if (q.isEmpty()) item {
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                            vm.guideResults.clear()
+                            vm.showDownloads = true
+                        }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Mark.Download, Violet)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("Download guides", fontWeight = FontWeight.SemiBold)
+                                Text("Hiking, camping and weather safety", color = Quiet, fontSize = 13.sp)
+                            }
+                            Glyph(Mark.Next, Violet)
+                        }
+                        HorizontalDivider(color = Rule)
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
                             packPicker.launch(arrayOf("text/*", "application/octet-stream"))
                         }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
