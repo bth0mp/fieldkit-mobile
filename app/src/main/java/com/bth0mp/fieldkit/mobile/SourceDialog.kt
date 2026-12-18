@@ -22,12 +22,34 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
     val citations = remember(turn) { turn.citations() }
     var selected by remember(turn) { mutableIntStateOf(-1) }
     val citation = citations.getOrNull(selected)
-    fun back() { if (citation == null) close() else selected = -1 }
+    val check = remember(turn) { turn.claimCheck() }
+    var comparing by remember(turn) { mutableStateOf(false) }
+    fun back() {
+        when {
+            citation != null -> selected = -1
+            comparing -> comparing = false
+            else -> close()
+        }
+    }
     AlertDialog(onDismissRequest = ::back, containerColor = Panel,
-        title = { Text(if (citation == null) "Saved evidence" else "Original [${selected + 1}]") },
+        title = { Text(when {
+            citation != null -> "Original [${selected + 1}]"
+            comparing -> "Compare answer"
+            else -> "Saved evidence"
+        }) },
         text = {
-            if (citation == null) {
+            if (comparing && check != null) AnswerComparison(check)
+            else if (citation == null) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (check != null) {
+                        OutlinedButton({ comparing = true }, Modifier.fillMaxWidth()) { Text("Compare answer") }
+                        if (check.missingWords.isNotEmpty()) Text("Question words not found in saved text: ${check.missingWords.joinToString()}. Check for other wording or missing evidence.")
+                        val uncited = check.parts.count { it.cited.isEmpty() }
+                        val invalid = check.parts.count { it.badMarker }
+                        val missing = check.parts.count { it.absent.isNotEmpty() }
+                        if (uncited + invalid + missing > 0) Text("Answer parts: $uncited without a valid citation · " +
+                            "$invalid with unclear brackets · $missing with numbers not found in cited text")
+                    } else Text("Compare manually. This answer is empty, exceeds comparison limits or lacks usable passage boundaries.", color = Quiet)
                     Text(turn.reference, color = Violet)
                     citations.indices.forEach { i ->
                         OutlinedButton({ selected = i }, Modifier.fillMaxWidth()) { Text("Open original [${i + 1}]") }
@@ -53,7 +75,35 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                     }
                 }
             }
-        }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null) "Close" else "Back to saved text") } })
+        }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
+}
+
+@Composable
+private fun AnswerComparison(check: ClaimCheck) {
+    var index by remember(check) { mutableIntStateOf(0) }
+    val part = check.parts[index]
+    key(index) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Answer part ${index + 1} of ${check.parts.size}", color = Violet)
+            if (check.parts.size > 1) Row(Modifier.fillMaxWidth()) {
+                TextButton({ index = (index - 1).coerceAtLeast(0) }, Modifier.weight(1f), enabled = index > 0) { Text("Previous") }
+                TextButton({ index = (index + 1).coerceAtMost(check.parts.lastIndex) }, Modifier.weight(1f), enabled = index < check.parts.lastIndex) { Text("Next") }
+            }
+            SelectionContainer { Text(part.text) }
+            if (part.badMarker) Text("Unclear brackets or unavailable source number. Check the reference.")
+            if (part.cited.isEmpty()) Text("No valid citation in this part. Don’t assume it came from the library.")
+            if (part.absent.isNotEmpty()) Text("Not found in any cited passage: ${part.absent.joinToString()}")
+            Text("Split by punctuation and line breaks. Only literal numbers are compared. Check units, meaning and possible disagreements yourself.", color = Quiet)
+            check.passages.forEachIndexed { i, passage ->
+                val number = i + 1
+                HorizontalDivider(color = Rule)
+                Text(if (number in part.cited) "[$number] Cited here" else "[$number] Not cited here", color = Violet)
+                val missing = part.missingFrom(number)
+                if (missing.isNotEmpty()) Text("Numbers absent here: ${missing.joinToString()}")
+                SelectionContainer { Text(passage) }
+            }
+        }
+    }
 }
 
 @Composable
