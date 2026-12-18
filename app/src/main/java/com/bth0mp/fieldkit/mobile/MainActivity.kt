@@ -82,6 +82,9 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
         item {
             Heading("Notes") { TextButton(onClick = back) { Text("Library") } }
         }
+        model.checkpoint?.let { saved ->
+            item { DraftReview(model, notes, saved) }
+        }
         if (notes.isEmpty()) {
             item {
                 Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
@@ -152,7 +155,7 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
     BackHandler { close() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = ::close) { Text("Cancel") }
+        TextButton(onClick = ::close) { Text("Close") }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Label(if (note == null) "NEW NOTE" else "EDIT NOTE ${note.id}")
         }
@@ -202,7 +205,72 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) {
         Text(if (note == null) "Save note" else "Save changes")
     }
-    if (discard) Confirm("Discard draft", { discard = false }) { model.draft = null }
+    if (discard) {
+        val saved = model.checkpoint
+        AlertDialog(onDismissRequest = { discard = false }, title = { Text("Leave editor?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Keep one draft in the private, unencrypted notebook. Review it in Notes after restart. Discard edits loses only this session’s changes.")
+                    if (saved != null) {
+                        Text("Keeping this draft will replace the saved draft below. This cannot be undone.", color = Violet)
+                        Text(saved.body)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ discard = false; model.park(note, draft, saved) }, enabled = valid && !model.busy) {
+                    Text(if (saved == null) "Keep draft" else "Replace saved draft")
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton({ discard = false }) { Text("Keep editing") }
+                    TextButton({ model.draft = null }, enabled = !model.busy) { Text("Discard edits") }
+                }
+            })
+    }
+}
+
+@Composable
+private fun DraftReview(model: NotebookModel, notes: List<Note>, saved: EditorDraft) {
+    var open by remember(saved) { mutableStateOf(false) }
+    var deleting by remember(saved) { mutableStateOf(false) }
+    OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !model.busy) {
+        Text("Review saved draft")
+    }
+    if (!open) return
+    if (deleting) {
+        Confirm("Discard saved draft", { deleting = false }) {
+            deleting = false
+            model.discard(saved)
+        }
+        return
+    }
+    val copy = saved.noteId != null && saved.resume(notes, null) == null
+    val edit = saved.resume(notes, null, asCopy = copy)
+    fun close() { if (!model.busy) open = false }
+    AlertDialog(onDismissRequest = ::close,
+        title = { Text(saved.noteId?.let { "Draft for note $it" } ?: "New note draft") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Opening or saving a note keeps this separate draft until you discard or replace it.", color = Quiet)
+                if (copy) Text("Original changed or missing. Open as a new note only.", color = Violet)
+                if (edit == null) Text(if (notes.size >= 100) "Notebook full. Make room first." else "Invalid draft.")
+                Text(saved.body)
+                edit?.target?.let { Label("SAVED NOTE"); Text(it.text) }
+            }
+        },
+        confirmButton = {
+            TextButton({ model.resume(saved, copy) }, enabled = !model.busy && edit != null) {
+                Text(if (copy) "Open as new" else "Resume editing")
+            }
+        },
+        dismissButton = {
+            Column {
+                TextButton(::close, enabled = !model.busy) { Text("Close") }
+                TextButton({ deleting = true }, enabled = !model.busy) { Text("Discard saved draft") }
+            }
+        })
 }
 
 @Composable
