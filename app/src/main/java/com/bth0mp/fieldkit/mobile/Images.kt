@@ -42,16 +42,62 @@ fun ColumnScope.Images(vm: ChatModel, back: () -> Unit, models: () -> Unit) {
                 Glyph(Mark.Down, Quiet, 18)
             }
         }
-        OutlinedTextField(vm.description, { vm.description = it.take(360) }, Modifier.fillMaxWidth(),
+        var menu by remember { mutableStateOf(false) }
+        var overflow by remember { mutableStateOf(false) }
+        val style = vm.imageStyle
+        val preview = style.preview(vm.description)
+        val fit = vm.fit(pictureModel)
+        OutlinedTextField(vm.description, {
+            overflow = it.length > HomeMode.Image.limit
+            if (!overflow) vm.description = it
+        }, Modifier.fillMaxWidth(),
             placeholder = { Text("Describe an image…") }, readOnly = vm.rendering, minLines = 3, maxLines = 5,
+            supportingText = { Text(if (overflow) "Edit not applied. Limit: ${HomeMode.Image.limit}." else
+                "${vm.description.trim().length} / ${style.room} with this style") },
+            isError = overflow || (preview == null && vm.description.isNotBlank()),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule), shape = RoundedCornerShape(18.dp))
-        Button(onClick = { focus.clearFocus(); vm.createPicture() }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            enabled = vm.pictureReady && !vm.busy && ready && vm.downloading == null && vm.description.isNotBlank()) {
-            Text(if (vm.rendering) "Creating on this phone…" else "Generate image")
+        if (overflow) TextButton({ overflow = false }) { Text("Use unchanged description") }
+        Box {
+            OutlinedButton({ focus.clearFocus(); menu = true }, enabled = !vm.rendering,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Style: ${style.label}")
+                Glyph(Mark.Down, Violet, 18)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                ImageStyle.entries.forEach { option ->
+                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                        if (!vm.rendering) vm.imageStyle = option
+                        menu = false
+                    })
+                }
+            }
+        }
+        if (preview != null) {
+            Text("Local prompt · ${preview.length} / ${HomeMode.Image.limit}", color = Violet)
+            Text(preview)
+        } else if (vm.description.isNotBlank()) {
+            Text(if (vm.description.trim().length > style.room) "Shorten the description or choose No style. Nothing was cut."
+                else "Remove invalid characters from the description.", color = MaterialTheme.colorScheme.error)
+        }
+        Text("${fit.status} · 384 × 384 · Four CPU steps may take minutes. Keep the latest image first or a new result will replace it.",
+            color = Quiet, fontSize = 14.sp)
+        if (!fit.allowed) OutlinedButton(vm::refresh) { Text("Check again") }
+        val render = vm.imageRender
+        if (render == null) {
+            Button(onClick = { focus.clearFocus(); preview?.let(vm::createPicture) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                enabled = vm.pictureReady && vm.engineIdle && ready && fit.allowed && preview != null && !overflow) {
+                Text("Generate image")
+            }
+        } else when (render.phase) {
+            RenderPhase.Drawing -> {
+                Text("Creating locally. Discard prevents saving but won’t stop the CPU work.")
+                OutlinedButton(render::discard, modifier = Modifier.fillMaxWidth()) { Text("Discard this result") }
+            }
+            RenderPhase.Discarding -> Text("Result won’t be saved. Waiting for the engine to finish…")
+            RenderPhase.Saving -> Text("Saving image…")
         }
         if (vm.rendering || vm.imageWorking) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text("384 × 384  ·  Runs locally and can take a few minutes. Generating replaces the latest image. Keep it first if you want it in your gallery.",
-            color = Quiet, fontSize = 14.sp)
         vm.bitmap?.let { image ->
             Image(image.asImageBitmap(), "Latest generated image", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)))
             Button(onClick = { vm.keepLatest(image) }, modifier = Modifier.fillMaxWidth(),
