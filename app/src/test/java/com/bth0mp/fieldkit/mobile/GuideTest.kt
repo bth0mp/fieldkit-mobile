@@ -9,7 +9,7 @@ class GuideTest {
         assertTrue(guideSites.isNotEmpty())
     }
     @Test fun toolsKeepOnlyFieldUtilities() {
-        assertEquals(setOf(Page.Codes, Page.Signal, Page.Units),
+        assertEquals(setOf(Page.Codes, Page.Signal, Page.Units, Page.Sensors),
             Page.entries.filter { it.backTo(Page.Home) == Page.Tools }.toSet())
     }
 }

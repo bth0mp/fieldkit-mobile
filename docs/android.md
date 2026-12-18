@@ -187,6 +187,10 @@ Compare **Original** and **Suggestion** carefully. Small models can omit details
 
 **Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
+**Tools → Compass & sensors** starts local readings while the page is resumed. Pause readings, switch apps or go Back to stop and discard them. No location or network is needed. Hold the phone still, nearly flat and face up. The top of the display points along the magnetic heading (not true north). For calibration, move clear of metal and magnets and slowly trace a figure eight with the phone. Compare with a known bearing; never navigate by this alone. The level shows signed edge elevations relative to horizontal; a case or camera bump can skew them. Pressure is local hPa, not corrected for altitude.
+
+Each instrument reports device accuracy or a reason it cannot show a value. A heading needs both acceleration and magnetic field; pressure is independent. Readings older than two seconds are hidden at the next refresh. No sensor history, true-north correction or automatic calibration. Check all orientations, interference, pause/resume and missing sensors on real hardware before relying on the readings.
+
 ## Native smoke test
 
 Use JDK 17 and a C++17 toolchain. From the repo root, build the same bridge on a development machine. Use a scratch directory outside the checkout for `BUILD`, set `CHAT` to any pinned Q4 file in `Models.kt`, and `VOICE` to `ggml-tiny-q5_1.bin` in `Fit.kt`. Verify both files against the SHA-256 values in those entries before running. Use whisper.cpp’s sample speech, not a phone recording.
