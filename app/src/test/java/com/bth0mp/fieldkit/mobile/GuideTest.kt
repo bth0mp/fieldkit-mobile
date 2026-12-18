@@ -6,7 +6,7 @@ import org.junit.Test
 class GuideTest {
     @Test fun newShelfHasNoSampleAnswers() {
         assertTrue(localSources(emptyList(), false).isEmpty())
-        assertTrue(fieldGuides.isNotEmpty())
+        assertTrue(guideSites.isNotEmpty())
     }
     @Test fun toolsKeepOnlyFieldUtilities() {
         assertEquals(setOf(Page.Codes, Page.Signal, Page.Units),
