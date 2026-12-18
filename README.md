@@ -34,7 +34,9 @@ On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-deb
 
 Use the edit or retry icons below an answer to start a separate conversation from that point with the same saved passage. Editing lets you review first; retry uses the current model. The copy button places the answer on the system clipboard. Only copy text you are comfortable sharing outside the app.
 
-**Chat history** searches saved questions, answers, source titles and attached excerpts on the phone. Use a word or exact phrase, then tap a result to jump to that exchange. Each matching turn appears once. Clear the search to see conversations or delete a thread. This does not search the rest of an archive, contact a server or require a loaded model.
+**Chat history** → pencil lets you rename a conversation, pin it or group it under a project. Leave the name blank to use the first question. Pick a project to filter the list and search within it. Names and projects are local labels, not model instructions or shared context.
+
+**Chat history** searches custom names, saved questions, answers, source titles and attached excerpts on the phone. Use a word or exact phrase, then tap a result to jump to that exchange. Each matching turn appears once. Clear the search to see conversations or delete a thread. This does not search the rest of an archive, contact a server or require a loaded model.
 
 **Models → Offline setup** offers nine chat files from SmolLM2 135M through Qwen3 4B, plus an optional image download. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. A partially downloaded file restarts from zero. This build requires 64-bit ARM Android 8 or later, including on older phones.
 

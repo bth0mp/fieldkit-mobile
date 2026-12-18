@@ -6,7 +6,7 @@ This is an engineering backlog, not a release announcement. The Android review b
 
 | Area | In the review build | Still needed |
 | --- | --- | --- |
-| Chat | Local CPU generation, streaming, stop control, more than one saved thread, history search with jumps to matching turns and saved sources, model selection, edit and retry in new chats, copy, bounded history, response style, default instructions, reply limit, elapsed time | Share/export, pin, rename, exact token budgeting and per-model presets |
+| Chat | Pin, rename and filter chats by project, local CPU generation, streaming, stop control, more than one saved thread, history search with jumps to matching turns and saved sources, model selection, edit and retry in new chats, copy, bounded history, response style, default instructions, reply limit, elapsed time | Share/export, exact token budgeting and per-model presets |
 | Models | Dedicated tab, public Hugging Face search, owner/repository lookup, file size and SHA-256 check, per-file phone estimates, foreground batch setup, local selection and removal | Local model import, GGUF chat models, runtime benchmarks, GPU and NPU paths, pause/resume, background downloads, model cards, multimodal models |
 | Reference | Read-only persistent ZIM links, copy imports, setup guide and companion apps. Included planning guides and keyword suggestions, cross-archive title search, optional on-device article indexing with pause, discard and restart recovery for search and questions, text and Markdown body matches, local notes. Browse titles, read and search an article, attach one passage | Large-file performance, split archives, aliases, XZ, background indexing and large-edition benchmarks, PDF pages, OCR, manual multi-file attachment and better navigation |
 | Evidence | Ask library from Home with optional notes, ranked keyword matches, explicit passage review and a no-match stop. Select up to three ranked passages, share a bounded input, reopen numbered excerpts from history | Check claim support, link back to the live original and distinguish missing or changed files. A source is not proof the answer is correct. |
@@ -17,7 +17,7 @@ This is an engineering backlog, not a release announcement. The Android review b
 
 | Area | Scope to implement and verify |
 | --- | --- |
-| Projects | Separate folders, chats, sources, instructions and retrieval boundaries; portable exports |
+| Projects | Chat grouping is available. Still needed: project sources, instructions and retrieval boundaries; portable exports |
 | Writing | Editable notes with version recovery, local rewriting, tone controls, Android text selection/share actions |
 | Voice | Local dictation, speech playback, interruption and hands-free conversation with explicit microphone controls |
 | Vision | User-selected photos, camera, text recognition, charts and document questions |

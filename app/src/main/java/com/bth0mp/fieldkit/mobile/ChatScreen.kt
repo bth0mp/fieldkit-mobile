@@ -211,6 +211,17 @@ fun ChatSheets(vm: ChatModel) {
 
 @Composable
 private fun History(vm: ChatModel) {
+    var editing by remember { mutableStateOf<ThreadLog?>(null) }
+    var project by remember { mutableStateOf<String?>(null) }
+    val projects = remember(vm.history) { vm.history.projects() }
+    val selected = project?.takeIf { it in projects }
+    val logs = remember(vm.history, selected) { vm.history.inProject(selected).pinnedFirst() }
+    editing?.let { log ->
+        OrganizeChat(vm, log, projects, { editing = null }) { folder ->
+            if (selected != null) project = folder.ifEmpty { null }
+            editing = null
+        }
+    }
     var remove by remember { mutableStateOf<ThreadLog?>(null) }
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf<Pair<ThreadLog, Int?>?>(null) }
@@ -233,16 +244,22 @@ private fun History(vm: ChatModel) {
             leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
             trailingIcon = { if (query.isNotEmpty()) Action(Mark.Close, "Clear search") { query = "" } },
             shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
+        if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {
-            LazyColumn { items(vm.history, key = { it.id }) { log ->
+            LazyColumn { items(logs, key = { it.id }) { log ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(log.turns.firstOrNull()?.question ?: "Empty chat", Modifier.weight(1f).clickable { choose(log, null) }
-                        .heightIn(min = 48.dp).padding(vertical = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Action(Mark.Close, "Delete chat") { remove = log }
+                    Column(Modifier.weight(1f).clickable { choose(log, null) }.heightIn(min = 48.dp).padding(vertical = 8.dp)) {
+                        val tags = listOfNotNull("Pinned".takeIf { log.pinned }, log.project.takeIf { it.isNotEmpty() })
+                        if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), color = Violet, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(log.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Action(Mark.Compose, "Organize chat", !vm.organizing) { editing = log }
+                    Action(Mark.Close, "Delete chat", !vm.organizing) { remove = log }
                 }
             } }
-        } else key(query, vm.history) {
-            HistoryMatches(vm.history, query) { choose(it.log, it.index) }
+        } else key(query, logs) {
+            HistoryMatches(logs, query) { choose(it.log, it.index) }
         }
     }
     remove?.let { AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete chat?") },
@@ -271,7 +288,7 @@ private fun HistoryMatches(logs: List<ThreadLog>, query: String, open: (HistoryH
                     Text("${hit.field}  ·  Turn ${hit.index + 1}  ·  ${hit.log.turns[hit.index].model}",
                         color = Violet, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(hit.preview, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    if (hit.index != 0 || hit.field != "Question") Text(hit.log.turns.first().question,
+                    if (hit.index != 0 || hit.field != "Question") Text(hit.log.label,
                         color = Quiet, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 HorizontalDivider(color = Rule)
