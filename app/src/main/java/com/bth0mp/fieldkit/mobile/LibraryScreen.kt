@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -27,6 +29,45 @@ internal fun Find(value: String, label: String, focus: Boolean = false, set: (St
     OutlinedTextField(value, set, Modifier.focusRequester(requester).fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
         placeholder = { Text(label) }, leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
         shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
+}
+
+@Composable
+private fun ColumnScope.GuideResults(guide: Passage, term: String, label: String, enabled: Boolean, ask: (Passage) -> Unit) {
+    if (term.length > FIND_LIMIT) {
+        Text("Use $FIND_LIMIT characters or fewer.")
+        return
+    }
+    val hits = produceState<GuideHits?>(null) {
+        delay(180)
+        value = withContext(Dispatchers.Default) { findGuide(guide, term) { ensureActive() } }
+    }.value
+    if (hits == null || hits.count == 0) {
+        Text(if (hits == null) "Finding…" else "No matches.", color = Quiet)
+        return
+    }
+    var index by remember { mutableIntStateOf(0) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ index = (index + hits.count - 1) % hits.count }) { Text("Previous") }
+        Text("${index + 1} of ${hits.count}" + if (hits.limited) "+" else "")
+        TextButton({ index = (index + 1) % hits.count }) { Text("Next") }
+    }
+    key(index) {
+        val match = remember { hits.at(index) }
+        val scroll = remember { ScrollState(0) }
+        var top by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(top) { if (top >= 0) scroll.scrollTo(top) }
+        Column(Modifier.weight(1f).verticalScroll(scroll)) {
+            val colors = MaterialTheme.colorScheme
+            val mark = SpanStyle(color = colors.onPrimary, background = colors.primary)
+            SelectionContainer {
+                Text(AnnotatedString(match.passage.body, listOf(AnnotatedString.Range(mark, match.highlight.first, match.highlight.last + 1))),
+                    style = MaterialTheme.typography.bodyLarge, onTextLayout = {
+                        top = it.getLineTop(it.getLineForOffset(match.highlight.first)).toInt()
+                    })
+            }
+            TextButton({ ask(match.passage) }, enabled = enabled) { Text(label) }
+        }
+    }
 }
 
 private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
@@ -65,25 +106,31 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
     }
     if (current != null) {
-        val chunks = remember(current) { current.body.chunked(950) }
         var term by remember(current) { mutableStateOf("") }
-        Find(term, "Find in text") { term = it }
+        Find(term, if (vm.fullGuide) "Find in guide" else "Find in text") { term = it }
+        val ask: (Passage) -> Unit = { excerpt ->
+            if (vm.attaching) {
+                vm.home.attach(excerpt)
+                vm.attaching = false
+                vm.page = Page.Home
+            } else {
+                chat.source = excerpt
+                vm.page = Page.Chats
+            }
+        }
+        val label = if (vm.attaching) "Attach passage" else "Ask about this passage"
+        val enabled = vm.attaching || !chat.busy
+        if (vm.fullGuide && term.isNotEmpty()) {
+            key(current, term) { GuideResults(current, term, label, enabled, ask) }
+            return
+        }
+        val chunks = remember(current) { current.body.chunked(950) }
         val matches = remember(term, chunks) { chunks.indices.filter { chunks[it].contains(term, true) } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
             items(matches) { i ->
                 SelectionContainer { Text(chunks[i], style = MaterialTheme.typography.bodyLarge) }
-                TextButton(enabled = vm.attaching || !chat.busy, onClick = {
-                    val excerpt = Passage("${current.title} · ${i+1}", chunks[i])
-                    if (vm.attaching) {
-                        vm.home.attach(excerpt)
-                        vm.attaching = false
-                        vm.page = Page.Home
-                    } else {
-                        chat.source = excerpt
-                        vm.page = Page.Chats
-                    }
-                }) { Text(if (vm.attaching) "Attach passage" else "Ask about this passage") }
+                TextButton(enabled = enabled, onClick = { ask(Passage("${current.title} · ${i+1}", chunks[i])) }) { Text(label) }
                 HorizontalDivider(color = Rule)
             }
         }
@@ -109,7 +156,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (suggestion != null) item {
-                Surface(onClick = { vm.passage = suggestion }, shape = RoundedCornerShape(18.dp), color = Panel) {
+                Surface(onClick = { vm.openGuide(suggestion) }, shape = RoundedCornerShape(18.dp), color = Panel) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Suggested for your question", color = Violet, fontSize = 13.sp)
@@ -201,7 +248,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             } }
             if (manuals.isNotEmpty()) item { Text("Guides", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
             items(manuals.filterNot { it == suggestion }) { guide ->
-                Text(guide.title, Modifier.fillMaxWidth().clickable { vm.passage = guide }.padding(vertical = 12.dp))
+                Text(guide.title, Modifier.fillMaxWidth().clickable { vm.openGuide(guide) }.padding(vertical = 12.dp))
                 HorizontalDivider(color = Rule)
             }
             if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
