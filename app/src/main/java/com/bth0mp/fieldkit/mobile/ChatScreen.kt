@@ -162,6 +162,16 @@ private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
         SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question) }
         Text(turn.model, Modifier.padding(top = 20.dp, bottom = 6.dp), color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge) }
+        remember(turn) { turn.sourceNotice() }?.let { notice ->
+            Surface(onClick = { reading = true }, shape = RoundedCornerShape(14.dp), color = Soft,
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Mark.Book, Violet, 18)
+                    Text(notice, Modifier.weight(1f).padding(horizontal = 10.dp), fontSize = 13.sp, lineHeight = 18.sp)
+                    Glyph(Mark.Next, Quiet, 16)
+                }
+            }
+        }
         actions()
         Spacer(Modifier.height(14.dp))
     }
