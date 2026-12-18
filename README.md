@@ -31,6 +31,8 @@ Turn a spare Android phone into a local assistant and a searchable library. Pick
 2. **Add something you want to read.** In **Library**, import text or Markdown guides, or use **Link ZIM folder** for [Kiwix archives](https://library.kiwix.org/). Index article text while the phone is plugged in.
 3. **Test before you go.** Run **Home → Offline readiness**. Turn on airplane mode, switch Wi-Fi off and reopen Fieldkit. Find a passage, tap **Ask about this passage**, then compare the reply with the source.
 
+**Will it feel fast enough?** On an installed GGUF chat model, tap **Test speed** to time a short reply without using your chat history.
+
 **Prefer to speak?** Download Whisper Tiny in **Models → Voice**. Tap the microphone in **Chats** to dictate up to 30 seconds. Edit the draft before sending. [See the offline voice and chat guide](docs/android.md#offline-voice-and-gguf-chat).
 
 **What stays on the phone?** Chat runs locally, and searching your saved files needs no connection. Online model searches and downloads contact Hugging Face. Guide links open external sites. If you use **Read aloud**, the installed Android voice engine receives the answer.

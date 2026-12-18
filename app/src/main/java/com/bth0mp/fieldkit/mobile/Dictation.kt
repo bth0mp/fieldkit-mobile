@@ -89,7 +89,7 @@ internal fun DictationDialog(vm: ChatModel, dismiss: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer); job?.cancel() }
     }
     fun start() {
-        if (vm.dictating || vm.busy || vm.rendering || vm.downloading != null || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        if (!vm.engineIdle || lifecycle.currentState != Lifecycle.State.RESUMED) return
         if (ContextCompat.checkSelfPermission(context, MIC) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(MIC)
             return

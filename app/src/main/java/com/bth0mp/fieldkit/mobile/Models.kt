@@ -57,7 +57,16 @@ internal val ggufChat = listOf(
         "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"),
     LocalModel("Qwen 2.5 0.5B · GGUF Q4", "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
         "9217f5db79a29953eb74d5343926648285ec7e67", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 491400032L,
-        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db")
+        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"),
+    LocalModel("SmolLM2 360M · GGUF Q4", "bartowski/SmolLM2-360M-Instruct-GGUF",
+        "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec", "SmolLM2-360M-Instruct-Q4_K_M.gguf", 270590880L,
+        "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2"),
+    LocalModel("Qwen 2.5 1.5B · GGUF Q4", "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        "91cad51170dc346986eccefdc2dd33a9da36ead9", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1117320736L,
+        "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"),
+    LocalModel("Qwen 2.5 Coder 0.5B · GGUF Q4", "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+        "ebb2015119c907b064c512bf053e945850b5875f", "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf", 491400064L,
+        "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32")
 )
 
 internal fun LocalModel.isGgufChat() = this in ggufChat
