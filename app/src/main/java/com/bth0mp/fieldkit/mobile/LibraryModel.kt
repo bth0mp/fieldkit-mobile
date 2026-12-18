@@ -12,11 +12,6 @@ import androidx.lifecycle.*
 import kotlinx.coroutines.*
 import java.io.File
 
-val guides = listOf(
-    Passage("Save a guide for offline use", "Open Library and tap the plus sign. Select a plain text file, Markdown guide or Kiwix archive stored on your phone. Fieldkit saves a private copy.\n\nOpen the copy once before leaving coverage. Search for a familiar term and read a passage to check that the file works. A Kiwix search matches article titles, not every word in the archive."),
-    Passage("Check an answer against a source", "Open a guide or article. Tap the question button below a passage, then ask a specific question about that text.\n\nCompare names, dates and units in the reply with the original passage. A language model can invent details even when given a source.")
-)
-
 data class LinkedBook(val uri: Uri, val name: String)
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
