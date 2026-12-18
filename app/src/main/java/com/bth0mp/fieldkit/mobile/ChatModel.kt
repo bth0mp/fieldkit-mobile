@@ -42,7 +42,24 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal var measuring by mutableStateOf(false)
         private set
     internal val measurements = mutableStateMapOf<String, PhoneResult>()
-    internal val engineIdle get() = !busy && !rendering && !dictating && !measuring && !answeringPhoto && downloading == null
+    private var writing by mutableStateOf(false)
+    internal val engineIdle get() = !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null
+
+    internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction): WritingEdit {
+        refresh()
+        check(engineIdle && model.canMeasure(present(model), fit(model)))
+        val limited = power.isPowerSaveMode || options.battery == BatteryMode.On
+        writing = true
+        try {
+            val result = withContext(Dispatchers.Default) { model.writeNote(root, request, action, limited) }
+            currentCoroutineContext().ensureActive()
+            success(model)
+            return result
+        } finally {
+            writing = false
+            refresh()
+        }
+    }
 
     internal suspend fun measure(model: LocalModel) {
         refresh()
@@ -129,7 +146,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private val exports = GalleryExport<android.graphics.Bitmap>()
 
     fun createPicture() {
-        if (answeringPhoto || measuring || dictating || imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
+        if (!engineIdle || imageWorking || !pictureReady || description.isBlank() || !canRun(pictureModel)) return
         val prompt = description.trim()
         rendering = true
         viewModelScope.launch {
@@ -370,7 +387,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
     fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
-        if (answeringPhoto || measuring || dictating || downloading != null || busy || rendering) return
+        if (!engineIdle) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
@@ -420,7 +437,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun uninstall(model: LocalModel) {
-        if (answeringPhoto || measuring || dictating || busy || rendering || downloading != null || !present(model)) return
+        if (!engineIdle || !present(model)) return
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
         refresh()
         if (model in visionFiles) { visionParts = visionParts - model; return }
@@ -494,9 +511,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send() {
-        if (answeringPhoto || measuring || dictating || busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
+        if (!engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
         val model = active ?: run { models = ModelTab.Text; return }
-        if (rendering || !canRun(model)) return
+        if (!canRun(model)) return
         val question = draft.trim()
         val ref = source
         val prompt = sourcePrompt(ref, question)

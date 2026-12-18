@@ -39,7 +39,7 @@ Phase 2 reader: open a TXT, Markdown or previously saved guide directly and type
 | Area | Scope to implement and verify |
 | --- | --- |
 | Projects | Group chats and optionally set, edit or remove a local instruction in Chats → Reply settings. Up to 500 UTF-16 units replace the default for future replies in that exact case-sensitive project; the chat shows when active. Rules persist by name even after the last chat leaves. Unassigned chats use defaults. Phone inference still needs testing. Still needed: project sources and retrieval boundaries; portable exports |
-| Writing | Edit saved notes and preview or restore one previous saved version. Still needed: phone recovery checks, note organization, local rewriting, tone controls, Android text selection/share actions |
+| Writing | Edit notes and restore one previous saved version. Offline GGUF writing help on the draft or a selection: correction, shortening, summary, rewrite and tone, preview before applying, one-step draft undo. Still needed: phone editing, inference and recovery checks, note organization, Android selection/share actions outside the app |
 | Voice | Local Whisper Tiny dictation to an editable draft (up to 30 seconds), opt-in system speech playback and Stop controls. Still needed: on-device capture and engine testing, interruption and hands-free conversation with explicit microphone controls |
 | Vision | Camera capture, text recognition, charts and document questions |
 | Media | Short-video creation; review model rights and product scope before distribution |
