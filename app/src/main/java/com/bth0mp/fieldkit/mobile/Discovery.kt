@@ -6,6 +6,7 @@ import java.util.Locale
 internal const val snapshotDate = "2026-12-18"
 internal data class Popularity(val downloads: Long?, val likes: Long?, val trend: Long?, val created: String)
 internal val snapshots = mapOf(
+    "ggml-org/SmolVLM-256M-Instruct-GGUF" to Popularity(62045, 21, 0, "2025-04-21"),
     "bartowski/SmolLM2-360M-Instruct-GGUF" to Popularity(42167, 8, 0, "2024-10-31"),
     "Qwen/Qwen2.5-1.5B-Instruct-GGUF" to Popularity(1281782, 234, 2, "2024-09-17"),
     "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF" to Popularity(67958, 40, 0, "2024-11-09"),
