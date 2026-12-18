@@ -25,6 +25,27 @@ class ClaimCheckTest {
         assertEquals("[1] $first\n\n[2] $second", bundle.excerpt)
     }
 
+    @Test fun distinguishPartialMatchesFromSharedMissingAndUncitedValues() {
+        val texts = listOf("🧭 [8] 8 km, 8 km. -5%", "18 km. -5%", "42 km. 8 km.")
+        val turn = bundle.copy(answer = "-5% and 8 or 42, 8 [2][1][1]. 8 [3]. 8",
+            excerpt = texts.mapIndexed { i, text -> "[${i + 1}] $text" }.joinToString("\n\n"), sourceCount = 3,
+            links = texts.map { SourceLink("a", fingerprint(it), 0, it.length) })
+        val check = requireNotNull(turn.claimCheck())
+        val (mixed, single, uncited) = check.parts
+        assertEquals(setOf("42"), mixed.absent)
+        assertEquals(listOf("8", "-5%"), mixed.matches.map { it.value })
+        assertTrue(mixed.hasPartial)
+        val eight = mixed.matches.first()
+        assertEquals(setOf(1), eight.locations.keys)
+        assertEquals(listOf(7..7, 13..13), eight.locations[1])
+        assertEquals(setOf(1, 2), mixed.matches.last().locations.keys)
+        assertFalse(single.hasPartial)
+        assertEquals(setOf(3), single.matches.single().locations.keys)
+        assertTrue(uncited.matches.isEmpty())
+        assertFalse(uncited.hasPartial)
+        assertEquals(texts, check.passages)
+    }
+
     @Test fun singleSavedTextNeedsNoLinkAndBracketNumbersAreNotValues() {
         val turn = Turn("?", "2, 12, 5, 20 and -7 [1]. 20% [1]. 12.5", "local",
             excerpt = "[2] 12.5 km, 20% and 7.")
@@ -33,6 +54,20 @@ class ClaimCheckTest {
         assertTrue(b.absent.isEmpty())
         assertTrue(c.cited.isEmpty())
         assertTrue(c.absent.isEmpty())
+    }
+
+    @Test fun reopeningDenseEvidenceRecomputesOnlyExactSignedMatchesWithoutWritingHistory() {
+        val excerpt = "−7% [7] +7 7.0 17 7".repeat(40)
+        val turn = Turn("?", "−7% ".repeat(1900) + "[1]", "local", excerpt = excerpt)
+        val original = turn.copy()
+        repeat(2) {
+            val part = requireNotNull(turn.claimCheck()).parts.single()
+            val hits = part.matches.single().locations.getValue(1)
+            assertEquals(40, hits.size)
+            assertTrue(hits.all { excerpt.substring(it) == "−7%" })
+            assertFalse(part.hasPartial)
+            assertEquals(original, turn)
+        }
     }
 
     @Test fun noGuessForLegacyBundlesOrTruncatedOrExcessiveInputs() {
