@@ -2,6 +2,24 @@ package com.bth0mp.fieldkit.mobile
 
 import java.util.concurrent.CancellationException
 
+// Check only the [n] format requested in the prompt, never infer factual support.
+private val sourceMarker = Regex("""\[([0-9]+)]""")
+
+internal fun Turn.sourceNotice(): String? {
+    if (excerpt.isBlank()) return null
+    var marked = false
+    for (marker in sourceMarker.findAll(answer)) {
+        val number = marker.groupValues[1].toIntOrNull() ?: 0
+        if (number !in 1..sourceCount) return "This answer refers to an unavailable source number. Check the saved text."
+        marked = true
+    }
+    return when {
+        sourceCount == 1 -> "Compare this answer with the saved passage."
+        marked -> "Source numbers aren’t proof. Compare with the saved passages."
+        else -> "No source numbers in this answer. Check ${if (sourceCount == 2) "both" else "all three"} passages."
+    }
+}
+
 internal data class Evidence(val matches: List<Passage>, val unavailable: Int, val limited: Boolean)
 
 internal fun localSources(notes: List<Note>, includeNotes: Boolean) = buildList {
