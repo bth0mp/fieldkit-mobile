@@ -28,11 +28,11 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
             Text("Offline setup", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 item {
-                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Images are optional.",
+                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Dictation and images are optional.",
                         Modifier.padding(top = 8.dp), color = Quiet, fontSize = 14.sp)
                     if (options.isEmpty()) Text("All suggested models are saved.", Modifier.padding(vertical = 16.dp))
                     else Row {
-                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel } }) { Text("Select all that fit") }
+                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel || it == voiceModel } }) { Text("Select all that fit") }
                         TextButton(onClick = { selection = emptyList() }) { Text("Clear") }
                     }
                 }

@@ -40,6 +40,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     fun choose(model: LocalModel) {
         val local = vm.installed.find { it.sha == model.sha }
         if (vm.busy || vm.rendering) { vm.error = "Wait for the current reply to finish."; return }
+        if (model == voiceModel && vm.voiceReady) { reset(); chat(); return }
         if (model == pictureModel && vm.pictureReady) { images(); return }
         if (local != null) { vm.select(local); reset(); chat() }
         else download = model
@@ -53,7 +54,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     val live = repos != null
     fun find() {
         focus.clearFocus()
-        if (filter in listOf(BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Light)) filter = BrowseFilter.All
+        if (filter in listOf(BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Gguf, BrowseFilter.Light)) filter = BrowseFilter.All
         vm.findModels(order = ranking)
     }
     if (guide) ModelAdvice(vm.capacity, pick) { guide = false }
@@ -61,7 +62,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     BackHandler(repos != null || vm.searching || vm.keywords.isNotEmpty()) { back() }
     Heading("Models") {
         if (vm.keywords.isNotEmpty() || live || vm.searching) TextButton(onClick = ::reset) { Text("Clear") }
-        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.downloading == null && !vm.busy && !vm.rendering) {
+        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.downloading == null && !vm.busy && !vm.rendering && !vm.dictating) {
             Text("Offline setup")
         }
     }
@@ -108,7 +109,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                 }
                 hit?.stats?.let { Text(it.caption(ranking), color = Quiet, fontSize = 13.sp) }
             }
-            if (!vm.searching && vm.choices.isEmpty()) item { Text("No public LiteRT-LM files under 4 GB with a checksum.", color = Quiet) }
+            if (!vm.searching && vm.choices.isEmpty()) item { Text("No supported files. Try the GGUF catalog or a public LiteRT-LM file under 4 GB.", color = Quiet) }
             items(vm.choices) { model -> ModelRow(vm, model, model.file, { choose(model) }) }
         } else {
             item {
@@ -137,9 +138,9 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             }
             if (!live && tab == ModelTab.Voice && query.isEmpty() && filter == BrowseFilter.All) item { SystemVoice() }
             val shelf = if (live) emptyList() else when (tab) {
-                ModelTab.Text -> vm.installed + vm.pausedModels.filterNot { it == pictureModel } + catalog
+                ModelTab.Text -> vm.installed + vm.pausedModels.filterNot { it == pictureModel || it == voiceModel } + catalog
                 ModelTab.Image -> listOf(pictureModel)
-                ModelTab.Voice -> emptyList()
+                ModelTab.Voice -> listOf(voiceModel)
             }.distinctBy { it.sha }.filter { it.matchesModel(query) && it.accepts(filter, vm.present(it), vm.fit(it)) }
             val (local, missing) = shelf.partition(vm::present)
             val (paused, options) = missing.partition { vm.capacity.savedBytes(it) > 0 }
@@ -239,8 +240,9 @@ internal fun RepoLink(repo: String, title: String) {
 private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null, order: Ranking = Ranking.Smart) {
     val local = vm.present(model)
     val fit = vm.fit(model)
-    val enabled = vm.downloading == null && !vm.busy && !vm.rendering
+    val enabled = vm.downloading == null && !vm.busy && !vm.rendering && !vm.dictating
     val action = when {
+        local && model == voiceModel -> "Chats"
         local -> if (model == pictureModel) "Create" else "Use"
         vm.capacity.savedBytes(model) == model.size -> "Verify"
         vm.capacity.savedBytes(model) > 0 -> "Resume"
@@ -268,7 +270,7 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
 private fun SystemVoice() {
     val context = LocalContext.current
     Section("Read aloud")
-    Text("Chats uses your Android voice engine. Install an offline voice for your language, then tap Read aloud under an answer.",
+    Text("Read aloud uses your Android voice engine. Install an offline voice for your language, then tap Read aloud under an answer.",
         color = Quiet, fontSize = 14.sp)
     TextButton({
         try { context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }

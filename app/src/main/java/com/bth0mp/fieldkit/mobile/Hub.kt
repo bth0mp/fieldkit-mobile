@@ -52,6 +52,7 @@ internal fun searchHub(query: String, tab: ModelTab, order: Ranking = Ranking.Sm
 
 fun modelFiles(repo: String): List<LocalModel> {
     require(safeRepo(repo))
+    ggufChat.find { it.repo.equals(repo, true) }?.let { return listOf(it) }
     val result = JSONObject(api("/$repo?blobs=true"))
     val rev = result.getString("sha")
     require(result.getString("id").equals(repo, true) && rev.matches(Regex("[0-9a-f]{40}")))

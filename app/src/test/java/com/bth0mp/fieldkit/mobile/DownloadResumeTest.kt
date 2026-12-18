@@ -10,7 +10,7 @@ import org.junit.rules.TemporaryFolder
 
 class DownloadResumeTest {
     @get:Rule val folder = TemporaryFolder()
-    private val model = catalog.first().copy(size = 3L,
+    private val model = catalog.first { it.file.endsWith(".litertlm") }.copy(size = 3L,
         sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     private val root get() = folder.root
     private val part get() = model.partial(root)

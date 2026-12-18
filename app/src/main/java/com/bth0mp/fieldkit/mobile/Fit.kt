@@ -3,11 +3,18 @@ package com.bth0mp.fieldkit.mobile
 import android.app.ActivityManager
 import android.app.Application
 
+internal val voiceModel = LocalModel("Whisper Tiny · Q5", "ggerganov/whisper.cpp",
+    "5359861c739e955e79d9a303bcbc70fb988958b1", "ggml-tiny-q5_1.bin", 32152673L,
+    "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7")
+
 val pictureModel = LocalModel("Stable Diffusion 1.5 · LCM", "mpastusiak/sd-1.5-lcm-merged-gguf",
     "51eb5bc23f22957f6aa2f4b821972500024f316b", "sd-1.5-lcm-merged-q8_0.gguf", 1801604880,
     "84dcd46827cf0d82efe6a440e635603c2482da47adcca8ebf563e33f0c7d524f")
 
 fun LocalModel.advice() = when (this) {
+    ggufChat.first() -> "Smallest chat download • simple prompts"
+    ggufChat.last() -> "Multilingual chat • compact CPU model"
+    voiceModel -> "Offline dictation • up to 30 seconds"
     pictureModel -> "Offline images • 384 × 384"
     else -> when (name) {
         "LFM2.5 350M" -> "Short answers and extracting facts"
@@ -15,7 +22,7 @@ fun LocalModel.advice() = when (this) {
         "Qwen2 0.5B" -> "Everyday chat on older phones"
         "LFM2.5 1.2B" -> "Follow instructions and summarize notes"
         "Phi-4 Mini" -> "Reasoning and writing • high-memory phones"
-        "SmolLM2 135M" -> "Smallest download • simple prompts"
+        "SmolLM2 135M" -> "Simple prompts • LiteRT-LM"
         "SmolLM2 360M" -> "Quick chats and short passages"
         "Qwen 2.5 1.5B" -> "For longer answers and writing"
         "Qwen3 0.6B · Q4" -> "Small download • needs extra RAM"
@@ -42,7 +49,7 @@ fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNu
     !it.name.startsWith("DeepSeek") && it.name != "Phi-4 Mini" && fit(it, it.sha in installed).status == "Likely fits"
 }
 
-fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel)
+fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel + voiceModel)
     .filterNot { it.sha in saved }.sortedByDescending { it == pick }
 
 fun Capacity.bundle(installed: Set<String>): List<LocalModel> = buildList {
@@ -67,7 +74,7 @@ data class Capacity(val total: Long, val available: Long, val disk: Long, val lo
     }
     fun fit(model: LocalModel, installed: Boolean = false, ran: Boolean = false): Fit {
         val image = model == pictureModel
-        if (!image && !safeModelPath(model.repo, model.file)) return Fit("Unsupported", false)
+        if (!image && model != voiceModel && !model.isGgufChat() && !safeModelPath(model.repo, model.file)) return Fit("Unsupported", false)
         if (model.size !in 1..4_000_000_000L) return Fit("Unknown", false)
         if (!installed && disk <= model.size - savedBytes(model) + STORAGE_RESERVE) return Fit("Not enough storage", false)
         if (low) return Fit("Low memory now", false)
@@ -86,7 +93,7 @@ fun Application.capacity(): Capacity {
     val info = ActivityManager.MemoryInfo()
     getSystemService(ActivityManager::class.java).getMemoryInfo(info)
     val parts = noBackupFilesDir.listFiles().orEmpty().filter {
-        it.name.endsWith(".litertlm.part") || it.name.endsWith(".gguf.part")
+        it.name.endsWith(".litertlm.part") || it.name.endsWith(".gguf.part") || it.name.endsWith(".bin.part")
     }.associate { it.name.removeSuffix(".part") to it.length() }
     return Capacity(info.totalMem, info.availMem, noBackupFilesDir.usableSpace, info.lowMemory, parts)
 }

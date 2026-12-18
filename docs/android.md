@@ -28,10 +28,10 @@ Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a
 Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. From the repository root:
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :engines:lintDebug :app:assembleDebug
 ```
 
-On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches two checksum-pinned source archives. This is an ARM64 debug build, not a release.
+On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches four checksum-pinned source archives. This is an ARM64 debug build, not a release.
 
 **Home** opens first. The fire-pit banner shows the phone’s date. Tap its search button to search the library. Use **Chat** to ask a new question directly or **Attach a guide** to pick a passage first. **Library** searches saved material. **Image** and **Note** open the prompt or editor for review before generating or saving. Switching modes keeps each draft separate in memory. Tap a model tile to manage chat models or open the image workspace. Counts reflect what is stored on this phone.
 
@@ -51,6 +51,14 @@ In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up t
 
 **Chat history** searches custom names, saved questions, answers, source titles and attached excerpts on the phone. Use a word or exact phrase, then tap a result to jump to that exchange. Each matching turn appears once. Clear the search to see conversations or delete a thread. This does not search the rest of an archive, contact a server or require a loaded model.
 
+## Offline voice and GGUF chat
+
+**For a small download**, open **Models → Text → Filter → GGUF**. Try [SmolLM2 135M Q4](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) (106 MB) for simple prompts or [Qwen 2.5 0.5B Q4](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (492 MB) for multilingual chat. These are download sizes, not RAM requirements. Fieldkit checks the file before loading, then runs on the CPU. The 4,096-token window includes instructions, prior turns, sources and the reply. If a prompt is too long, reduce chat memory or shorten the question. Other GGUF files and templates are not supported.
+
+**To dictate**, download [Whisper Tiny Q5](https://huggingface.co/ggerganov/whisper.cpp) (33 MB) from **Models → Voice**. It does not replace your chat model. In **Chats**, tap the microphone, then **Start**. If Android asks for access, grant it only if you want to record and tap **Start** again. Tap **Finish** or wait up to 30 seconds. Speech recognition runs locally with automatic language detection. Check the draft, particularly names and numbers. It is not sent automatically.
+
+Audio is processed in memory, not saved to a file or uploaded. Cancel or leave the foreground to discard the clip; a transcription already running may finish computing, but its result is ignored. You can type normally without microphone access. Read aloud is a separate Android feature.
+
 ## Choosing a model
 
 In **Models → Text**, tap **Which model?** to see available RAM, the suggested chat model and a smaller alternative. **Smart** puts the recommendation and likely fits first in the local catalog. Try **Fits now**, **Low RAM**, **On this phone** or **Multilingual** to narrow your options. RAM estimates include working space. A small download can still need a lot of memory. **Ran here** means the file produced output on this phone before, not that it will always fit.
@@ -59,9 +67,9 @@ In **Models → Text**, tap **Which model?** to see available RAM, the suggested
 
 Pick a sort, then use **Browse online** for current listings or **Search online** for a specific term. **Check files** shows the available text files and their individual estimates. Switching sort returns to the offline catalog. Language and capability tags help with discovery; check the publisher’s model card for supported languages and limitations.
 
-**Models → Offline setup** offers 14 chat files from SmolLM2 135M through Phi-4 Mini, plus an optional image download. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
+**Models → Offline setup** offers 16 chat files from SmolLM2 135M through Phi-4 Mini, plus optional dictation and image downloads. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
 
-**Models → Text / Voice / Image** keeps search above the list. Typing filters locally. Tap the search icon or submit to search Hugging Face. Tap a name marked ↗ to open its publisher page. Use the separate button to download or select a model. **Text** supports public LiteRT-LM files and `owner/repository` lookup. **Voice** links to Android’s voice installer for offline read-aloud. Hugging Face speech, transcription, vision and additional image results are for browsing, not installed runtimes. **Image** supports local generation with the listed Stable Diffusion model, not camera input. Low, Medium and High describe estimated memory demand (under 1.6 GB, under 3 GB, or at least 3 GB), not intelligence. Online browsing, model searches, repository lookups and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
+**Models → Text / Voice / Image** keeps search above the list. Typing filters locally. Tap the search icon or submit to search Hugging Face. Tap a name marked ↗ to open its publisher page. Use the separate button to download or select a model. **Text** supports the two listed GGUF chat files, public LiteRT-LM files and `owner/repository` lookup. **Voice** offers Whisper Tiny for dictation and links to Android’s voice installer for offline read-aloud. Other speech, transcription, vision and image search results are for browsing only. **Image** supports local generation with the listed Stable Diffusion model, not camera input. Low, Medium and High describe estimated memory demand (under 1.6 GB, under 3 GB, or at least 3 GB), not intelligence. Online browsing, model searches, repository lookups and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
 The [Qwen3 0.6B builds](https://huggingface.co/litert-community/Qwen3-0.6B) use float KV caches and need more working memory than their downloads suggest. Budget at least 2.5 GB of available memory for them.
 
@@ -85,7 +93,23 @@ Try a whole-word phrase like `simple arithmetic` to find **Abacus** in WikiCiv. 
 
 **Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
+## Native smoke test
+
+Use JDK 17 and a C++17 toolchain. From the repo root, build the same bridge on a development machine. Use a scratch directory outside the checkout for `BUILD`, set `CHAT` to either pinned Q4 file in `Models.kt`, and `VOICE` to `ggml-tiny-q5_1.bin` in `Fit.kt`. Verify both files against the SHA-256 values in those entries before running. Use whisper.cpp’s sample speech, not a phone recording.
+
+```sh
+cmake -S engines -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$BUILD" --config Release --target fieldkit_cpu
+javac -d "$BUILD" engines/src/main/java/com/bth0mp/fieldkit/mobile/NativeCpu.java engines/test/EngineSmoke.java
+ffmpeg -i "$BUILD/_deps/voice_engine-src/samples/jfk.wav" -ac 1 -ar 16000 -f s16le "$BUILD/jfk.pcm"
+java -Xcheck:jni -Djava.library.path="$BUILD" -cp "$BUILD" com.bth0mp.fieldkit.mobile.EngineSmoke "$CHAT" "$VOICE" "$BUILD/jfk.pcm"
+```
+
+For multi-configuration generators use the `Release` subdirectory for `java.library.path`. Repeat for both chat files. This checks a factual prompt, context overflow, stopping generation and speech transcription, not device speed or Android capture. On a test phone, separately check permission denial, cancellation, backgrounding, draft preservation, offline use and model removal.
+
 ## Build inputs
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) share a CPU-only ggml build isolated from image generation. Revisions and hashes: `engines/CMakeLists.txt`; notices: `app/src/main/assets/cpu-notices.txt`.
 
 - [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml), MIT; exact revisions in `app/src/main/cpp/CMakeLists.txt`. Native notices and model licenses are in `app/src/main/assets/`. No weights bundled.
 

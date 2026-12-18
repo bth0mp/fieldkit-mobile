@@ -12,6 +12,7 @@ local.properties
 *.apk
 *.aab
 *.gguf
+ggml-*.bin
 *.safetensors
 *.db*
 .env*

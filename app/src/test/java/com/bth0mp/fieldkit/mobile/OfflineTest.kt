@@ -7,13 +7,13 @@ class OfflineTest {
     private val small = Capacity(2_000_000_000L, 960_000_000L, 480_000_000L, false)
     private val large = Capacity(12_000_000_000L, 6_000_000_000L, 20_000_000_000L, false)
     @Test fun recommendWithinBudget() {
-        assertEquals(catalog.first(), small.recommended())
+        assertEquals("SmolLM2 135M", small.recommended()?.name)
         assertNull(small.copy(low = true).recommended())
         assertNull(small.copy(disk = 200_000_000L).recommended())
         assertTrue(large.recommended()!!.size > 2_000_000_000L)
         assertTrue(catalog.size >= 8)
         assertEquals(catalog.size, catalog.distinctBy { it.sha }.size)
-        assertTrue(catalog.all { safeModelPath(it.repo, it.file) && it.advice() != "Community file • features may vary" })
+        assertTrue(catalog.all { (it.isGgufChat() || safeModelPath(it.repo, it.file)) && it.advice() != "Community file • features may vary" })
     }
     @Test fun queueReservesSpaceAndSkipsExistingFiles() {
         val two = catalog.take(2)
@@ -27,8 +27,8 @@ class OfflineTest {
     }
 
     @Test fun selectAllAvoidsTightMemoryAndReservesSharedSpace() {
-        assertEquals(listOf(catalog.first()), small.bundle(emptySet()))
-        assertTrue(small.bundle(setOf(catalog.first().sha)).isEmpty())
+        assertEquals(catalog.take(2), small.bundle(emptySet()))
+        assertTrue(small.bundle(catalog.take(2).map { it.sha }.toSet()).isEmpty())
         val phone = large.copy(disk = 700_000_000)
         assertTrue(phone.plan(phone.bundle(emptySet()), emptySet()).ready)
         assertEquals(catalog.toSet(), large.bundle(emptySet()).toSet())
@@ -39,7 +39,7 @@ class OfflineTest {
         val pick = large.recommended()!!
         assertEquals(pick, setupOptions(pick, emptySet()).first())
         assertFalse(pick in setupOptions(pick, setOf(pick.sha)))
-        assertEquals("143 MB", catalog.first().label)
+        assertEquals("106 MB", catalog.first().label)
         assertEquals("2660 MB", pick.label)
     }
 
