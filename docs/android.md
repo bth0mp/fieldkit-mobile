@@ -129,6 +129,10 @@ The displayed fit is a memory and disk estimate per file, not a benchmark. Capac
 
 **Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. Tap **Keep in gallery** before generating again to preserve up to 24 images in the app. Tap a thumbnail to view, save a copy or remove that gallery item. No remote prompt submission or image-editing service.
 
+In **Images → Style**, choose Trail ink, Rain wash, Paper layers or Ember light. These add words to the local prompt, not filters on existing pictures. **No style** removes the added words. The description stays editable and separate; the style is remembered only for this session. Check the full prompt (360 UTF-16 units including style), phone fit and replacement warning before tapping **Generate image**. If the combination is too long, shorten it or remove the style. Results vary and the model may ignore details.
+
+**Discard this result** during drawing keeps the previous image. It does not interrupt native CPU work; wait for it to finish. Once saving begins you can no longer discard. Leaving the screen is not cancellation.
+
 ## Using your library
 
 **Compare passages**: open Library directly, read a TXT/MD guide or ZIM article and tap **Add to comparison** under a passage. For PDF text on Android 15+, open **Review page passages** or **Review first match** first. Go back and add a second or third passage, even from another file. Open **Review comparison** at the top. Longer excerpts start centered; move each slider to check earlier or later text. The numbered excerpts share 950 UTF-16 units and may start or end mid-word. Removing a passage redistributes the space, so check the preview again.

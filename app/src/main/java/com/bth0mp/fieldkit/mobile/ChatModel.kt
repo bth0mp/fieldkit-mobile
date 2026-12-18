@@ -104,8 +104,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var pictureReady by mutableStateOf(pictureModel.location(root).length() == pictureModel.size)
         private set
-    var rendering by mutableStateOf(false)
+    internal var imageRender by mutableStateOf<ImageRender?>(null)
         private set
+    val rendering get() = imageRender != null
+    internal var imageStyle by mutableStateOf(ImageStyle.Plain)
     var description by mutableStateOf("")
     var bitmap by mutableStateOf<android.graphics.Bitmap?>(null)
         private set
@@ -147,21 +149,25 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     private val exports = GalleryExport<android.graphics.Bitmap>()
 
-    fun createPicture() {
-        if (!engineIdle || imageWorking || !pictureReady || description.isBlank() || !canRun(pictureModel)) return
-        val prompt = description.trim()
-        rendering = true
+    internal fun createPicture(expected: String) {
+        if (!engineIdle || imageWorking || !pictureReady) return
+        refresh()
+        val render = ImageRender.start(imageStyle, description, expected, fit(pictureModel)) ?: return
+        imageRender = render
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.Default) { Picture.generate(pictureModel.location(root), prompt) }
-                withContext(Dispatchers.IO) { gallery.saveLatest(result::writePng) }
+                val result = render.run(draw = { prompt ->
+                    withContext(Dispatchers.Default) { Picture.generate(pictureModel.location(root), prompt) }
+                }, save = { image ->
+                    withContext(Dispatchers.IO) { gallery.saveLatest(image::writePng) }
+                }) ?: return@launch
                 bitmap = result
                 keptLatest = null
                 success(pictureModel)
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { error = "The image engine isn’t available on this device." }
             catch (_: Exception) { error = "Couldn’t finish or save the image. Check storage and memory." }
-            finally { rendering = false; refresh() }
+            finally { imageRender = null; refresh() }
         }
     }
     private fun imageAction(failure: String, action: suspend () -> Unit) {
