@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldkit • Offline reader</title>
+  <link rel="stylesheet" href="reader.css">
+  <script defer src="library.js"></script>
+  <script defer src="reader.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><strong>Fieldkit</strong><h1>Offline reader</h1></div>
+      <button id="clear" disabled>Clear</button>
+      <button id="open" class="primary">Open files</button>
+      <input hidden id="files" type="file" multiple accept=".txt,.md,.markdown" autocomplete="off">
+    </header>
+    <section aria-label="Reading controls">
+      <select id="book" aria-label="Current file" disabled></select>
+      <input id="query" type="search" placeholder="Search all open files" aria-label="Search all open files" autocomplete="off" spellcheck="false" maxlength="128" disabled>
+      <button id="prev" aria-label="Previous match" title="Previous (Shift + Enter)" disabled>↑</button>
+      <button id="next" aria-label="Next match" title="Next (Enter)" disabled>↓</button>
+      <div id="summary" role="status"></div>
+      <div id="position" role="status"></div>
+    </section>
+    <div class="paper">
+      <div id="welcome">
+        <div class="pages" aria-hidden="true"></div>
+        <h2>Open a guide to start reading</h2>
+        <p>Select text or Markdown files together to search across them. Your files stay on this computer.</p>
+        <p>UTF-8 · Up to 20 files · 1 MB each · 4 MB total</p>
+      </div>
+      <article id="page" aria-label="Guide text" tabindex="0" hidden></article>
+    </div>
+    <footer>In search: <kbd>Enter</kbd> next passage &nbsp; <kbd>Shift + Enter</kbd> previous &nbsp; · &nbsp; Clear search to browse</footer>
+  </main>
+</body>
+</html>
