@@ -11,7 +11,57 @@ import java.nio.ByteOrder.LITTLE_ENDIAN
 // Read only ordinary text entries. Never execute a page, follow links or load external media.
 class Archive(private val open: () -> FileInputStream) {
     constructor(file: File) : this({ file.inputStream() })
-    data class Article(val name: String, val cluster: Int, val blob: Int, val html: Boolean)
+    data class Article(val name: String, val cluster: Int, val blob: Int, val html: Boolean, val alias: String? = null) {
+        val label get() = alias?.let { "$it → $name" } ?: name
+    }
+
+    private data class Entry(val title: String, val article: Article?, val target: Int)
+
+    private fun directoryEntry(page: ByteBuffer, offset: Int, count: Int, formats: List<String>,
+                               aliases: Boolean, query: String): Entry? {
+        if (page[offset + 3].toInt().toChar() !in "AC") return null
+        val code = page.getShort(offset).toInt()
+        val redirect = code == -1
+        val type = formats.getOrNull(code)
+        if (redirect) {
+            if (!aliases) return null
+        } else if (type != "text/html" && type != "text/plain") return null
+        val data = page.array()
+        val stop = offset + count
+        val path = offset + if (redirect) 12 else 16
+        var pathEnd = path
+        while (pathEnd < stop && data[pathEnd].toInt() != 0) pathEnd++
+        val start = pathEnd + 1
+        var last = start
+        while (last < stop && data[last].toInt() != 0) last++
+        if (last >= stop) return null
+        val title = data.decodeToString(start, last).ifBlank { data.decodeToString(path, pathEnd).replace('_', ' ') }
+        if (title.isBlank() || !title.contains(query, true)) return null
+        val number = page.getInt(offset + 8)
+        if (redirect) return Entry(title, null, number)
+        return Entry(title, Article(title, number, page.getInt(offset + 12), type == "text/html"), -1)
+    }
+
+    // Redirects are local directory indices, never paths to open. Leave the sequential scan window intact.
+    private fun resolve(f: FileInputStream, length: Long, formats: List<String>, index: Int, alias: Entry,
+                        checkActive: () -> Unit, shown: MutableSet<Int>): Article? {
+        val seen = mutableSetOf(index)
+        var target = alias.target
+        repeat(8) {
+            checkActive()
+            if (target !in 0 until entries || !seen.add(target)) return null
+            val pos = f.block(paths + target * 8L, 8).long
+            if (pos !in 80..length - 14) return null
+            val count = minOf(1024L, length - pos).toInt()
+            val entry = directoryEntry(f.block(pos, count), 0, count, formats, true, "") ?: return null
+            entry.article?.let {
+                if (it.cluster !in 0 until clusters || it.blob < 0 || !shown.add(target)) return null
+                return it.copy(alias = alias.title)
+            }
+            target = entry.target
+        }
+        return null
+    }
     private val header = open().use { it.block(0, 80) }
     private val entries = header.getInt(24)
     private val clusters = header.getInt(28)
@@ -43,7 +93,8 @@ class Archive(private val open: () -> FileInputStream) {
         require(expected == null || expected == edition)
         val end = first + minOf(entries - first, 50000)
         var through = first
-        val hits = scanTitles(query.trim(), 80, checkActive, end, first, scanned = { through = it })
+        val hits = scanTitles(query.trim(), 80, checkActive, end, first, scanned = { through = it },
+            aliases = query.isNotBlank())
         checkActive()
         require(stamp() == edition)
         return TitlePage(first, through, entries, edition, hits)
@@ -54,7 +105,8 @@ class Archive(private val open: () -> FileInputStream) {
 
     // Keep only a pointer page and a directory window, even for multi-GB files.
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
-                            first: Int = 0, scanned: (Int) -> Unit = {}, visit: ((Article, Int) -> Unit)? = null): List<Article> {
+                            first: Int = 0, scanned: (Int) -> Unit = {}, aliases: Boolean = false,
+                            aliasesLimited: (() -> Unit)? = null, visit: ((Article, Int) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
@@ -67,34 +119,34 @@ class Archive(private val open: () -> FileInputStream) {
             buildList {
                 require(first in 0..end && end <= entries)
                 var i = first
-                while (i < end && size < limit) {
+                var remaining = 128
+                val shown = mutableSetOf<Int>()
+                scan@ while (i < end && size < limit) {
                     checkActive()
                     val pointers = f.block(paths + i * 8L, minOf(end - i, 4096) * 8)
                     while (pointers.hasRemaining() && size < limit) {
+                        // Paged search resumes here. Shelf search still checks later direct titles.
+                        if (remaining == 0 && aliasesLimited == null) break@scan
                         if (i++ % 64 == 0) checkActive()
                         val pos = pointers.long
-                        require(pos in 80..length - 16)
+                        require(pos in 80..length - 14)
                         val count = minOf(1024L, length - pos).toInt()
                         if (pos < base || pos + count > base + page.capacity()) {
                             base = pos
                             page = f.block(pos, minOf(65536L, length - pos).toInt())
                         }
                         val offset = (pos - base).toInt()
-                        val type = formats.getOrNull(page.getShort(offset).toInt()) ?: continue
-                        if (page[offset + 3].toInt().toChar() !in "AC" || (type != "text/html" && type != "text/plain")) continue
-                        val data = page.array()
-                        val stop = offset + count
-                        var pathEnd = offset + 16
-                        while (pathEnd < stop && data[pathEnd].toInt() != 0) pathEnd++
-                        val start = pathEnd + 1
-                        var last = start
-                        while (last < stop && data[last].toInt() != 0) last++
-                        if (last >= stop) continue
-                        val title = data.decodeToString(start, last).ifBlank { data.decodeToString(offset + 16, pathEnd).replace('_', ' ') }
-                        if (title.isNotBlank() && title.contains(query, true)) {
-                            val item = Article(title, page.getInt(offset + 8), page.getInt(offset + 12), type == "text/html")
-                            if (visit == null) add(item) else visit(item, i)
+                        val entry = directoryEntry(page, offset, count, formats, aliases, query) ?: continue
+                        val item = if (entry.article != null) entry.article else {
+                            if (remaining == 0) {
+                                aliasesLimited?.invoke()
+                                continue
+                            }
+                            remaining--
+                            resolve(f, length, formats, i - 1, entry, checkActive, shown) ?: continue
                         }
+                        if (visit != null) visit(item, i)
+                        else if (!aliases || item.alias != null || shown.add(i - 1)) add(item)
                     }
                 }
                 scanned(i)

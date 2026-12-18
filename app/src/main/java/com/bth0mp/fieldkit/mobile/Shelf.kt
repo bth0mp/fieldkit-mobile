@@ -65,10 +65,11 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
             } else {
                 val room = minOf(12, 60 - hits.size)
                 val ceiling = hits.size + room
-                val articles = archive.scanTitles(term, room + 1, checkActive)
+                val articles = archive.scanTitles(term, room + 1, checkActive, aliases = true,
+                    aliasesLimited = { limited = true })
                 if (articles.size > room) limited = true
                 for (item in articles.take(room)) {
-                    hits.add(ShelfHit(source, item.name) {
+                    hits.add(ShelfHit(source, item.label) {
                         source.document("${item.name} · $book", archive.read(item).also { require(it.isNotBlank()) }, archive, item)
                     })
                 }
@@ -76,7 +77,7 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
                 if (indexed.limited) limited = true
                 for (item in indexed.articles) {
                     checkActive()
-                    if (item in articles) continue
+                    if (articles.any { it.copy(alias = null) == item }) continue
                     if (hits.size >= ceiling) { limited = true; break }
                     val title = "${item.name} · $book"
                     val preview = guideMatch(Passage(title, archive.read(item)), term, source, whole = true)?.label ?: continue
