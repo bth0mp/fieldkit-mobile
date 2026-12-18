@@ -106,7 +106,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     internal fun sources() = files.map { file ->
         if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) }, findBodies = index(file.name)::search)
-        else ShelfSource(file.name, text = { file.readText() })
+        else importedText(file)
     } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search) }
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
@@ -158,6 +158,29 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         findBodies = requireNotNull(currentIndex)::search)
 
     fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString()) { reader(link.uri) }
+
+    internal var guidePack by mutableStateOf<GuidePack?>(null)
+        private set
+
+    internal fun reviewGuides(uris: List<Uri>) {
+        if (uris.isEmpty() || guidePack != null) return
+        load("Couldn’t preview these guides. Choose local text files.", {
+            previewGuides(root, uris, ::displayName) { requireNotNull(resolver.openInputStream(it)) }
+        }) { guidePack = it }
+    }
+
+    internal fun dismissGuides() { if (!busy) guidePack = null }
+
+    internal fun importGuides() {
+        val pack = guidePack ?: return
+        if (pack.finished || pack.count == 0) return
+        load("Couldn’t finish the import. Check available storage.", {
+            pack.confirm(root) to listFiles()
+        }) { (result, updated) ->
+            files = updated
+            guidePack = result
+        }
+    }
 
     fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
         val name = displayName(uri)

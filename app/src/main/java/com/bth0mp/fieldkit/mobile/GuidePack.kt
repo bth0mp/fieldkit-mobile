@@ -1,0 +1,102 @@
+package com.bth0mp.fieldkit.mobile
+
+import java.io.File
+import java.io.InputStream
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.util.concurrent.CancellationException
+
+private const val MAX_FILES = 20
+private const val FILE_BYTES = 1_000_000
+private const val PACK_BYTES = 5_000_000
+private const val RESERVE = 100_000_000L
+
+internal fun importedText(file: File) = ShelfSource(file.name, text = { file.readText() })
+
+internal class GuideRow(val name: String, val status: String, val content: ByteArray? = null, val saved: Int = 0) {
+    val size = content?.size ?: saved
+}
+
+internal class GuidePack(val rows: List<GuideRow>, val omitted: Int, val finished: Boolean = false) {
+    val count = rows.count { it.size > 0 }
+    val bytes = rows.sumOf { it.size }
+
+    fun confirm(root: File): GuidePack {
+        val results = rows.map { row ->
+            val data = row.content ?: return@map row
+            val name = row.name
+            try {
+                check(root.isDirectory || root.mkdirs())
+                val target = File(root, name)
+                require(target.canonicalFile.parentFile == root.canonicalFile)
+                when {
+                    root.list()?.any { it.equals(name, true) } != false -> GuideRow(name, "Already in Library")
+                    root.usableSpace < RESERVE + data.size -> GuideRow(name, "Not enough free space")
+                    else -> {
+                        val tmp = File.createTempFile("guide-", ".part", root)
+                        try {
+                            tmp.writeBytes(data)
+                            // Publish the complete copy atomically. Unlike renameTo, link cannot replace a racing writer.
+                            Files.createLink(target.toPath(), tmp.toPath())
+                        } finally { tmp.delete() }
+                        GuideRow(name, "Imported", saved = data.size)
+                    }
+                }
+            } catch (_: FileAlreadyExistsException) {
+                GuideRow(name, "Already in Library")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { GuideRow(name, "Couldn’t save copy") }
+        }
+        return GuidePack(results, omitted, finished = true)
+    }
+}
+
+private fun safeGuideName(name: String) = name.length in 1..180 && name == name.trim() &&
+    !name.startsWith('.') && name.substringBeforeLast('.').isNotBlank() && name.toByteArray().size <= 255 &&
+    name.none { it in "/\\:" || it.isISOControl() || it.category == CharCategory.FORMAT || it in "\u2028\u2029" }
+
+// Keep only validated snapshots, not URI grants. Preview never writes to the library.
+internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -> String, open: (T) -> InputStream): GuidePack {
+    val existing = root.list().orEmpty()
+    val ready = mutableListOf<String>()
+    val buffer = ByteArray(FILE_BYTES + 1)
+    var remaining = PACK_BYTES
+    val rows = selected.take(MAX_FILES).mapIndexed { index, source ->
+        val fallback = "File ${index + 1}"
+        var label = fallback
+        try {
+            val name = displayName(source)
+            if (!safeGuideName(name)) return@mapIndexed GuideRow(fallback, "Unsafe filename")
+            label = name
+            when {
+                name.substringAfterLast('.', "").lowercase() !in setOf("txt", "md") -> GuideRow(name, "Choose .txt or .md")
+                existing.any { it.equals(name, true) } -> GuideRow(name, "Already in Library")
+                ready.any { it.equals(name, true) } -> GuideRow(name, "Duplicate name in selection")
+                remaining == 0 -> GuideRow(name, "Pack limit reached")
+                else -> {
+                    val limit = minOf(FILE_BYTES, remaining)
+                    var size = 0
+                    open(source).use { input ->
+                        while (size <= limit) {
+                            val n = input.read(buffer, size, limit + 1 - size)
+                            if (n < 0) break
+                            check(n > 0)
+                            size += n
+                        }
+                    }
+                    if (size > limit) return@mapIndexed GuideRow(name, if (limit == FILE_BYTES) "Over 1 MB" else "Exceeds 5 MB total")
+                    val text = buffer.decodeToString(0, size, throwOnInvalidSequence = true)
+                    if (text.removePrefix("\uFEFF").isBlank() || text.any { it.isISOControl() && it !in "\r\n\t" }) {
+                        return@mapIndexed GuideRow(name, "Empty or not plain text")
+                    }
+                    remaining -= size
+                    ready.add(name)
+                    GuideRow(name, "Ready", buffer.copyOf(size))
+                }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: java.nio.charset.CharacterCodingException) { GuideRow(label, "Not UTF-8 text") }
+        catch (_: Exception) { GuideRow(label, "Couldn’t read file") }
+    }
+    return GuidePack(rows, selected.size - rows.size)
+}

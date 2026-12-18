@@ -1,5 +1,7 @@
 package com.bth0mp.fieldkit.mobile
 
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -27,8 +29,15 @@ internal fun Find(value: String, label: String, focus: Boolean = false, set: (St
         shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
 }
 
+private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+    val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
+    vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
     val linker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         if (it.isNotEmpty()) vm.link(it)
@@ -113,6 +122,17 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             if (q.isEmpty()) item {
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                            packPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                        }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Mark.Library, Violet)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("Import guide pack", fontWeight = FontWeight.SemiBold)
+                                Text("Select up to 20 local .txt or .md files to search offline", color = Quiet, fontSize = 13.sp)
+                            }
+                            Glyph(Mark.Plus, Violet)
+                        }
+                        HorizontalDivider(color = Rule)
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { linker.launch(arrayOf("*/*")) }
                             .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(Mark.Book, Violet)
