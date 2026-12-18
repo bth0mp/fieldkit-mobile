@@ -2,17 +2,41 @@ package com.bth0mp.fieldkit.mobile
 
 import java.util.concurrent.CancellationException
 
-internal class ShelfSource(val name: String, val text: (() -> String)? = null, val archive: (() -> Archive)? = null)
-internal class ShelfHit(val book: String, val label: String, val read: () -> Passage)
+internal data class BodyMatches(val articles: List<Archive.Article>, val limited: Boolean)
+internal class ShelfSource(val name: String, val text: (() -> String)? = null, val archive: (() -> Archive)? = null,
+                           val findBodies: ((Archive, Set<String>) -> BodyMatches?)? = null)
+internal class ShelfHit(val book: String, val label: String, val preview: String? = null, val read: () -> Passage)
 internal class ShelfResult(val hits: List<ShelfHit>, val unavailable: List<String>, val limited: Boolean)
 
-private fun guideMatch(book: String, body: String, term: String): ShelfHit? {
-    val at = body.indexOf(term, ignoreCase = true)
+// The index folds plurals, but a literal search must still match the complete words.
+internal fun articleOffset(body: String, term: String): Int {
+    if (term.isEmpty()) return -1
+    val left = Character.isLetterOrDigit(term.codePointAt(0))
+    val right = Character.isLetterOrDigit(term.codePointBefore(term.length))
+    var at = body.indexOf(term, ignoreCase = true)
+    while (at >= 0) {
+        val end = at + term.length
+        if ((!left || at == 0 || !Character.isLetterOrDigit(body.codePointBefore(at))) &&
+            (!right || end == body.length || !Character.isLetterOrDigit(body.codePointAt(end)))) return at
+        at = body.indexOf(term, at + 1, ignoreCase = true)
+    }
+    return -1
+}
+
+private fun guideMatch(book: String, body: String, term: String, whole: Boolean = false): ShelfHit? {
+    val at = if (whole) articleOffset(body, term) else body.indexOf(term, ignoreCase = true)
     if (at < 0) return null
     // Center the match rather than splitting a search term at a reader page boundary.
     val start = (at - (950 - term.length) / 2).coerceIn(0, (body.length - 950).coerceAtLeast(0))
-    val excerpt = Passage("$book · from character ${start + 1}", body.substring(start, minOf(body.length, start + 950)))
-    val preview = body.substring((at - 24).coerceAtLeast(0), minOf(body.length, at + term.length + 55))
+    val title = if (body.length <= 950) book else "$book · from character ${start + 1}"
+    val excerpt = Passage(title, body.substring(start, minOf(body.length, start + 950)))
+    // Prefer the matching line; trim long context at spaces, not mid-word.
+    val end = at + term.length
+    val before = body.substring(maxOf(0, at - 56), at).substringAfterLast('\n')
+    val after = body.substring(end, minOf(body.length, end + 72)).substringBefore('\n')
+    val left = if (before.length == 56 && at > 56) "… " + before.substringAfter(' ', "") else before
+    val right = if (after.length == 72 && end + 72 < body.length) after.substringBeforeLast(' ', "") + "…" else after
+    val preview = left + body.substring(at, end) + right
     return ShelfHit(book, preview.trim().replace(Regex("\\s+"), " ")) { excerpt }
 }
 
@@ -32,11 +56,24 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
                 guideMatch(book, requireNotNull(source.text).invoke(), term)?.let { hits.add(it) }
             } else {
                 val room = minOf(12, 60 - hits.size)
+                val ceiling = hits.size + room
                 val articles = archive.scanTitles(term, room + 1, checkActive)
                 if (articles.size > room) limited = true
                 for (item in articles.take(room)) {
                     hits.add(ShelfHit(book, item.name) {
                         Passage("${item.name} · $book", archive.read(item).also { require(it.isNotBlank()) })
+                    })
+                }
+                val indexed = source.findBodies?.invoke(archive, indexWords(term).toSet()) ?: continue
+                if (indexed.limited) limited = true
+                for (item in indexed.articles) {
+                    checkActive()
+                    if (item in articles) continue
+                    if (hits.size >= ceiling) { limited = true; break }
+                    val title = "${item.name} · $book"
+                    val preview = guideMatch(title, archive.read(item), term, whole = true)?.label ?: continue
+                    hits.add(ShelfHit(book, item.name, preview) {
+                        requireNotNull(guideMatch(title, archive.read(item), term, whole = true)).read()
                     })
                 }
             }

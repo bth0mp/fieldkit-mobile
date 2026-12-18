@@ -14,8 +14,18 @@ import java.io.File
 
 data class LinkedBook(val uri: Uri, val name: String)
 
+internal suspend fun finishIndex(readStatus: () -> String, done: (String) -> Unit) {
+    // Protect the return to the UI dispatcher too, not just the filesystem read.
+    withContext(NonCancellable) {
+        val state = withContext(Dispatchers.IO) { readStatus() }
+        done(state)
+    }
+}
+
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val root = File(app.noBackupFilesDir, "library")
+    private val indexes = File(app.noBackupFilesDir, "article-search")
+    private fun index(key: String) = ArticleIndex(indexes, key)
     private val resolver = app.contentResolver
     private val links = app.getSharedPreferences("linked-zims", 0)
     var linked by mutableStateOf(listLinks())
@@ -87,6 +97,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun unlink(book: LinkedBook) = load("Couldn’t remove the link.", {
         require(book in linked)
+        index(book.uri.toString()).remove()
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         links.edit { remove(book.uri.toString()) }
@@ -94,17 +105,58 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }) { linked = it }
 
     internal fun sources() = files.map { file ->
-        if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) })
+        if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) }, findBodies = index(file.name)::search)
         else ShelfSource(file.name, text = { file.readText() })
-    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }) }
+    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search) }
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
         passage = it
     }
 
-    fun open(link: LinkedBook) = load("Can’t read this link. If the file moved, remove the link and select it again.", {
-        reader(link.uri).also { it.lookup("") }
-    }) { book = link.name; archive = it; articleQuery = "" }
+    private var currentIndex: ArticleIndex? = null
+    internal var status by mutableStateOf("")
+        private set
+    internal var indexing by mutableStateOf<Int?>(null)
+        private set
+    private var task: Job? = null
+    internal fun cancelIndex() { task?.cancel() }
+
+    internal fun updateIndex(remove: Boolean) {
+        val selected = archive ?: return
+        val target = currentIndex ?: return
+        if (busy) return
+        busy = true
+        if (!remove) indexing = 0
+        task = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (remove) target.remove() else target.build(selected, { ensureActive() }, { indexing = it })
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Couldn’t update the index. Check storage space and access to the archive." }
+            finally {
+                finishIndex({ target.status(selected) }) { state ->
+                    status = state; indexing = null; busy = false; task = null
+                }
+            }
+        }
+    }
+
+    private fun openArchive(name: String, key: String, reader: () -> Archive) {
+        val target = index(key)
+        load("Can’t read this archive. Check its format, location and access.", {
+            val source = reader().also { it.lookup("") }
+            source to target.status(source)
+        }) { (source, state) ->
+            currentIndex = target; status = state
+            book = name; archive = source; articleQuery = ""
+        }
+    }
+
+    internal fun activeSource() = ShelfSource(requireNotNull(book), archive = requireNotNull(archive).let { source -> { source } },
+        findBodies = requireNotNull(currentIndex)::search)
+
+    fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString()) { reader(link.uri) }
 
     fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
         val name = displayName(uri)
@@ -135,14 +187,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }) { files = it; query = "" }
 
     fun remove(file: File) = load("Could not remove this copy.", {
-        require(file in files && file.delete()); listFiles()
+        require(file in files)
+        if (file.extension.equals("zim", true)) index(file.name).remove()
+        require(file.delete()); listFiles()
     }) { files = it }
 
     fun open(file: File) {
         if (file.extension.equals("zim", true)) {
-            load("This archive cannot be indexed. Try a single modern Kiwix text archive.", {
-                Archive(file).also { it.lookup("") }
-            }) { book = file.name; archive = it; articleQuery = "" }
+            openArchive(file.name, file.name) { Archive(file) }
         } else load("Could not read this text file.", { file.readText() }) { passage = Passage(file.name, it) }
     }
 

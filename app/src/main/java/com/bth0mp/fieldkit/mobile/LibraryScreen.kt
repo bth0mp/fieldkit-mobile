@@ -19,7 +19,7 @@ import java.io.File
 import kotlinx.coroutines.*
 
 @Composable
-private fun Find(value: String, label: String, focus: Boolean = false, set: (String) -> Unit) {
+internal fun Find(value: String, label: String, focus: Boolean = false, set: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(focus) { if (focus) requester.requestFocus() }
     OutlinedTextField(value, set, Modifier.focusRequester(requester).fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
@@ -79,16 +79,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             }
         }
     } else if (archive != null) {
-        Find(vm.articleQuery, "Search article titles") { vm.articleQuery = it }
-        val entries = remember(archive, vm.articleQuery) { archive.lookup(vm.articleQuery) }
-        Text(if (archive.partial) "First 30,000 entries only · Up to 80 results" else "Article titles · Up to 80 results", color = Quiet, fontSize = 13.sp)
-        LazyColumn(Modifier.weight(1f)) {
-            if (entries.isEmpty()) item { Text("No matching titles in the index.") }
-            items(entries) { entry ->
-                Text(entry.name, Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.article(entry) }.padding(vertical = 15.dp))
-                HorizontalDivider(color = Rule)
-            }
-        }
+        ArchiveSearch(vm, archive)
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
         Find(vm.query, if (vm.attaching) "Search guides and files" else "Search guides, files and notes", vm.focusSearch) { vm.query = it }
@@ -144,21 +135,22 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                     when {
                         q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
                         result == null -> {
-                            Text("Searching article titles and guide text…", color = Quiet)
+                            Text("Searching your library…", color = Quiet)
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
-                        else -> Text("Kiwix titles and first match in each text file", color = Quiet, fontSize = 13.sp)
+                        else -> Text("Titles, indexed articles and text files", color = Quiet, fontSize = 13.sp)
                     }
                 }
                 if (result != null) {
                     if (result.unavailable.isNotEmpty()) item {
                         Text("Couldn’t search: ${result.unavailable.joinToString(limit = 3)}. Check file access.", color = Violet)
                     }
-                    if (result.limited) item { Text("Showing a selection. Try a more specific search.", color = Quiet) }
+                    if (result.limited) item { Text("Partial results. Try a more specific search.", color = Quiet) }
                     items(result.hits) { hit ->
                         Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 8.dp)) {
                             Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text(hit.book, color = Violet, fontSize = 13.sp)
+                            hit.preview?.let { Text(it, color = Quiet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                         }
                         HorizontalDivider(color = Rule)
                     }
@@ -193,17 +185,17 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 HorizontalDivider(color = Rule)
             }
             if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
-                (!searching || (result != null && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
+                (!searching || (result != null && !result.limited && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
                 item { Text("No matches in searchable titles, files or guides.", color = Quiet) }
             }
         }
     }
     help?.let { ResourceSheet(it) { help = null } }
     unlink?.let { link -> AlertDialog(onDismissRequest = { unlink = null }, title = { Text("Remove link?") },
-        text = { Text("${link.name} will stay in its original location.") },
+        text = { Text("${link.name} will stay in its original location. Its search index will be removed.") },
         confirmButton = { TextButton({ vm.unlink(link); unlink = null }) { Text("Unlink") } },
         dismissButton = { TextButton({ unlink = null }) { Text("Cancel") } }) }
     remove?.let { file -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this copy?") },
-        text = { Text("The original file won’t change.") }, confirmButton = { TextButton(onClick = { vm.remove(file); remove = null }) { Text("Remove") } },
+        text = { Text("Its search index will also be removed. The original file won’t change.") }, confirmButton = { TextButton(onClick = { vm.remove(file); remove = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
 }
