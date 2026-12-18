@@ -32,7 +32,21 @@ internal fun Find(value: String, label: String, focus: Boolean = false, set: (St
 }
 
 @Composable
-private fun ColumnScope.GuideResults(guide: Passage, term: String, label: String, enabled: Boolean, ask: (Passage) -> Unit) {
+private fun Bookmark(vm: LibraryModel, item: Passage) {
+    val saved = vm.saved
+    when {
+        item.body.isBlank() -> return
+        saved == null -> Text("Saved passages unavailable")
+        saved.any { it.body == item.body } -> Text("Saved in Library", color = Violet)
+        saved.size >= COPY_LIMIT -> Text("Saved passages full. Delete a copy in Library first.")
+        else -> TextButton({ vm.bookmark(item) }, enabled = !vm.busy) {
+            Text("Save private copy · stays after source removal")
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.GuideResults(vm: LibraryModel, guide: Passage, term: String, label: String, enabled: Boolean, ask: (Passage) -> Unit) {
     if (term.length > FIND_LIMIT) {
         Text("Use $FIND_LIMIT characters or fewer.")
         return
@@ -66,6 +80,7 @@ private fun ColumnScope.GuideResults(guide: Passage, term: String, label: String
                     })
             }
             TextButton({ ask(match.passage) }, enabled = enabled) { Text(label) }
+            Bookmark(vm, match.passage)
         }
     }
 }
@@ -121,7 +136,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val label = if (vm.attaching) "Attach passage" else "Ask about this passage"
         val enabled = vm.attaching || !chat.busy
         if (vm.fullGuide && term.isNotEmpty()) {
-            key(current, term) { GuideResults(current, term, label, enabled, ask) }
+            key(current, term) { GuideResults(vm, current, term, label, enabled, ask) }
             return
         }
         val chunks = remember(current) { current.body.chunked(950) }
@@ -130,7 +145,9 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
             items(matches) { i ->
                 SelectionContainer { Text(chunks[i], style = MaterialTheme.typography.bodyLarge) }
-                TextButton(enabled = enabled, onClick = { ask(Passage("${current.title} · ${i+1}", chunks[i])) }) { Text(label) }
+                val item = Passage("${current.title} · ${i+1}", chunks[i])
+                TextButton(enabled = enabled, onClick = { ask(item) }) { Text(label) }
+                Bookmark(vm, item)
                 HorizontalDivider(color = Rule)
             }
         }
@@ -154,7 +171,36 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val suggestion = if (vm.attaching && q.isEmpty()) suggestedGuide(vm.home.input) else null
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
         val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
+        var expanded by remember { mutableStateOf(false) }
+        var deleting by remember { mutableStateOf<Passage?>(null) }
+        deleting?.let { copy ->
+            AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved copy?") },
+                text = { Column {
+                    Text("The original and chat attachments won’t change.")
+                    Text(copy.body, Modifier.verticalScroll(rememberScrollState()))
+                } },
+                confirmButton = { TextButton({ vm.deleteBookmark(copy); deleting = null }, enabled = !vm.busy) { Text("Delete") } },
+                dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
+        }
+        val saved = vm.saved
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (q.isEmpty()) {
+                item {
+                    if (saved == null) Text("Saved passages unavailable") else {
+                        TextButton({ expanded = !expanded }) {
+                            Text(if (expanded) "Hide saved passages" else "Saved passages (${saved.size}/$COPY_LIMIT)")
+                        }
+                        if (expanded) Text("Private text copies stay here after removing a source. Tap a copy to read or ask.", color = Quiet)
+                    }
+                }
+                if (expanded) items(saved.orEmpty()) { copy ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(copy.body, Modifier.weight(1f).clickable(enabled = !vm.busy) { vm.openGuide(copy) }.padding(12.dp),
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        TextButton({ deleting = copy }, enabled = !vm.busy) { Text("Delete") }
+                    }
+                }
+            }
             if (suggestion != null) item {
                 Surface(onClick = { vm.openGuide(suggestion) }, shape = RoundedCornerShape(18.dp), color = Panel) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

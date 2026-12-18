@@ -56,6 +56,16 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
 
+    private val copies = SavedPassages(File(app.noBackupFilesDir, "saved-passages-v1"))
+    var saved by mutableStateOf(runCatching { copies.read() }.getOrNull())
+        private set
+
+    fun bookmark(item: Passage) = load("Could not save this passage. Check storage and saved passage limit.",
+        { copies.save(item) }) { saved = it }
+
+    fun deleteBookmark(item: Passage) = load("Could not delete this passage.",
+        { copies.deleteConfirmed(item) }) { saved = it }
+
     private fun listFiles() = root.listFiles().orEmpty().filter { it.extension.lowercase() in setOf("zim", "txt", "md") }.sortedBy { it.name }
 
     private fun <T> load(message: String, work: () -> T, done: (T) -> Unit) {
