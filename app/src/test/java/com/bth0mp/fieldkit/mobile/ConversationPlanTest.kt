@@ -19,4 +19,17 @@ class ConversationPlanTest {
         assertEquals(listOf(normal), ReplyOptions().history(listOf(normal), "Why"))
         assertTrue(ReplyOptions().history(turns + long, "why").isEmpty())
     }
+    @Test fun batteryModeAppliesOnlyToTheCurrentRequest() {
+        val normal = ReplyOptions(Recall.Longer, Style.Creative, Length.Medium, "Keep units", BatteryMode.Auto)
+        assertEquals(normal, normal.forPower(false))
+        val lighter = normal.forPower(true)
+        assertEquals(normal.copy(memory = Recall.Brief, length = Length.Short), lighter)
+        assertEquals(2, lighter.history(turns, "Hello").size)
+        assertEquals(128, lighter.length.tokens)
+        assertEquals(Length.Medium, normal.forPower(false).length)
+        assertEquals(Recall.Off, normal.copy(memory = Recall.Off).forPower(true).memory)
+        assertEquals(Recall.Brief, normal.copy(battery = BatteryMode.On).forPower(false).memory)
+        assertEquals(Recall.Longer, normal.copy(battery = BatteryMode.Off).forPower(true).memory)
+        assertFalse(ReplyOptions().battery.active(true))
+    }
 }

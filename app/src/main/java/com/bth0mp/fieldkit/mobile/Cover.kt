@@ -15,21 +15,23 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun Campfire() {
+fun Campfire(paused: Boolean) {
     val pit = ImageBitmap.imageResource(R.drawable.hearth_pit)
     val logs = ImageBitmap.imageResource(R.drawable.hearth_logs)
     val renderer = remember { HearthRenderer() }
-    val loop = rememberInfiniteTransition(label = "Campfire")
-    val clock by loop.animateFloat(0f, Hearth.PERIOD_MS.toFloat(), infiniteRepeatable(
-        animation = tween(Hearth.PERIOD_MS.toInt(), easing = LinearEasing),
-        repeatMode = RepeatMode.Restart
-    ), label = "Embers")
+    val clock = if (paused) null else {
+        val loop = rememberInfiniteTransition(label = "Campfire")
+        loop.animateFloat(0f, Hearth.PERIOD_MS.toFloat(), infiniteRepeatable(
+            animation = tween(Hearth.PERIOD_MS.toInt(), easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ), label = "Embers")
+    }
     Canvas(Modifier.size(124.dp)) {
         val scale = size.minDimension / 128f
         withTransform({
             translate((size.width - size.minDimension) / 2, (size.height - size.minDimension) / 2)
             scale(scale, scale, Offset.Zero)
-        }) { renderer.draw(this, clock.toLong(), pit, logs) }
+        }) { renderer.draw(this, clock?.value?.toLong() ?: 0L, pit, logs) }
     }
 }
 

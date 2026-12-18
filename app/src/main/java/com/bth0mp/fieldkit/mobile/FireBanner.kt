@@ -18,7 +18,7 @@ import kotlin.math.*
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun FireBanner(search: () -> Unit) {
+internal fun FireBanner(paused: Boolean, search: () -> Unit) {
     val day by produceState(LocalDate.now()) {
         while (true) { value = LocalDate.now(); delay(30000) }
     }
@@ -45,7 +45,7 @@ internal fun FireBanner(search: () -> Unit) {
                 Text(day.format(DateTimeFormatter.ofPattern("EEE d MMM")), color = Quiet, fontSize = 14.sp)
             }
             Box(if (compact) Modifier.size(82.dp) else Modifier) {
-                Campfire()
+                Campfire(paused)
             }
             Box(Modifier.background(Panel, CircleShape)) { Action(Mark.Search, "Search library", act = search) }
         }

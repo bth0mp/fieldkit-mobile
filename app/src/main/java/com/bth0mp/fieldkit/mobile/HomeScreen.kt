@@ -28,7 +28,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     val active = chat.active
     val transfer = chat.downloading
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { FireBanner { library(true) } }
+        item { FireBanner(chat.lightMode) { library(true) } }
         item { AskPanel(chat, books, notebook, go) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

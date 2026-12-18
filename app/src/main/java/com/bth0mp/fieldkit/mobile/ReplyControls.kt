@@ -30,6 +30,11 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp)) {
             Text("Reply settings", style = MaterialTheme.typography.headlineSmall)
             Text("Applies to future replies on this phone.", color = Quiet, fontSize = 14.sp)
+            Choices("Battery mode", BatteryMode.entries, draft.battery) { draft = draft.copy(battery = it) }
+            Text(if (draft.battery.active(vm.saver))
+                "Active when saved: still fire, up to 2 exchanges (none if memory is off) and 128 reply tokens. Your usual settings stay saved."
+            else "Auto follows Android Battery Saver. On pauses the fire and limits chat memory and reply length.",
+                color = Quiet, fontSize = 14.sp)
             Choices("Conversation memory", Recall.entries, draft.memory) { draft = draft.copy(memory = it) }
             Text(when (draft.memory) {
                 Recall.Off -> "Use only the new question, instructions and any passage you attach. History stays saved."

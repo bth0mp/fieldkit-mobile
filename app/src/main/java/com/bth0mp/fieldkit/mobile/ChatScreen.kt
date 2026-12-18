@@ -93,7 +93,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
     if (turns.isEmpty() && !vm.busy) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Campfire()
+                Campfire(vm.lightMode)
                 Text("Fieldkit AI", fontWeight = FontWeight.SemiBold, fontSize = 25.sp, letterSpacing = (-.6).sp)
                 Spacer(Modifier.height(6.dp))
                 Text(if (vm.active == null) "Choose a model to chat offline." else "Your chats stay on this phone.", color = Quiet, fontSize = 15.sp)
