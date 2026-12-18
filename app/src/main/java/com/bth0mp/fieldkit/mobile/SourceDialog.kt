@@ -50,8 +50,10 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                         val uncited = check.parts.count { it.cited.isEmpty() }
                         val invalid = check.parts.count { it.badMarker }
                         val missing = check.parts.count { it.absent.isNotEmpty() }
-                        if (uncited + invalid + missing > 0) Text("Answer parts: $uncited without a valid citation · " +
-                            "$invalid with unclear brackets · $missing with numbers not found in cited text")
+                        val partial = check.parts.count { it.hasPartial }
+                        if (uncited + invalid + missing + partial > 0) Text("Answer parts: $uncited without a valid citation · " +
+                            "$invalid with unclear brackets · $missing with numbers not found in cited text · " +
+                            "$partial with numbers found in only some cited passages")
                     } else Text("Compare manually. This answer is empty, exceeds comparison limits or lacks usable passage boundaries.", color = Quiet)
                     Text(turn.reference, color = Violet)
                     citations.indices.forEach { i ->
@@ -183,13 +185,36 @@ private fun AnswerComparison(check: ClaimCheck) {
             if (part.cited.isEmpty()) Text("No valid citation in this part. Don’t assume it came from the library.")
             if (part.absent.isNotEmpty()) Text("Not found in any cited passage: ${part.absent.joinToString()}")
             Text("Split by punctuation and line breaks. Only literal numbers are compared. Check units, meaning and possible disagreements yourself.", color = Quiet)
+            var focus by remember(part) { mutableIntStateOf(0) }
+            val match = part.matches.getOrNull(focus)
+            if (match != null) {
+                val sources = match.locations.keys.joinToString { "[$it]" }
+                val where = if (match.locations.size < part.cited.size) "Only some cited passages" else "Cited passages"
+                Text("Matched number ${focus + 1} of ${part.matches.size}: ${match.value}", color = Violet)
+                Text("$where contain ${match.value}: $sources")
+                if (part.matches.size > 1) Row(Modifier.fillMaxWidth()) {
+                    TextButton({ focus = (focus - 1).coerceAtLeast(0) }, Modifier.weight(1f), enabled = focus > 0) {
+                        Text("Previous number")
+                    }
+                    TextButton({ focus = (focus + 1).coerceAtMost(part.matches.lastIndex) }, Modifier.weight(1f),
+                        enabled = focus < part.matches.lastIndex) { Text("Next number") }
+                }
+            }
             check.passages.forEachIndexed { i, passage ->
                 val number = i + 1
                 HorizontalDivider(color = Rule)
                 Text(if (number in part.cited) "[$number] Cited here" else "[$number] Not cited here", color = Violet)
                 val missing = part.missingFrom(number)
                 if (missing.isNotEmpty()) Text("Numbers absent here: ${missing.joinToString()}")
-                SelectionContainer { Text(passage) }
+                val highlighted = remember(match, passage, number) {
+                    buildAnnotatedString {
+                        append(passage)
+                        match?.locations?.get(number)?.forEach { range ->
+                            addStyle(SpanStyle(color = Ink, background = Violet), range.first, range.last + 1)
+                        }
+                    }
+                }
+                SelectionContainer { Text(highlighted) }
             }
         }
     }
