@@ -75,12 +75,8 @@ private fun Label(text: String) {
 @Composable
 fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit) {
     val query = model.query
-    val results = remember(notes, query) {
-        notes.mapNotNull { note ->
-            val line = matchingLine(note.text, query)
-            if (line == null && query.isNotBlank()) null else note to line
-        }
-    }
+    val pinnedOnly = model.pinnedOnly
+    val results = remember(notes, query, pinnedOnly) { noteResults(notes, query, pinnedOnly) }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
@@ -106,12 +102,21 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
                         if (query.isNotEmpty()) TextButton(onClick = { model.query = "" }) { Text("Clear") }
                     })
             }
-            if (results.isEmpty()) item { Text("No matching lines. Try a shorter phrase.", color = Quiet) }
+            item {
+                FilterChip(selected = pinnedOnly, onClick = { model.pinnedOnly = !pinnedOnly },
+                    label = { Text("Pinned only (${notes.count { it.pinned }})") },
+                    modifier = Modifier.heightIn(min = 48.dp))
+            }
+            if (results.isEmpty()) item {
+                Text(if (pinnedOnly) "No pinned matches. Turn off Pinned only and open a note to pin it."
+                    else "No matching lines. Try a shorter phrase.", color = Quiet)
+            }
             items(results, key = { it.first.id }) { (note, line) ->
                 val lines = note.text.lineSequence()
                 Surface(onClick = { model.select(note) }, color = Panel, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Label(if (line == null) "NOTE  /  ${note.id}" else "NOTE  /  ${note.id}    LINE  $line")
+                        val heading = if (note.pinned) "PINNED" else "NOTE"
+                        Label("$heading  /  ${note.id}" + if (line == null) "" else "    LINE  $line")
                         val title = lines.first { it.isNotBlank() }
                         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val preview = if (line != null) lines.elementAt(line - 1) else lines.filter { it.isNotBlank() }.drop(1).firstOrNull()
@@ -216,6 +221,8 @@ private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
         }
         TextButton(onClick = { deleting = true }, enabled = !model.busy) { Text("Delete") }
     }
+    TextButton(onClick = { model.togglePin(note) }, enabled = !model.busy,
+        modifier = Modifier.heightIn(min = 48.dp)) { Text(if (note.pinned) "Unpin note" else "Pin note") }
     LazyColumn(Modifier.weight(1f), state = rememberLazyListState((match ?: 1) - 1),
         contentPadding = PaddingValues(vertical = 16.dp)) {
         itemsIndexed(lines) { index, text ->

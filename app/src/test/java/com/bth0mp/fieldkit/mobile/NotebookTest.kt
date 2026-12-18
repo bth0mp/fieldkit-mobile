@@ -4,6 +4,41 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotebookTest {
+    @Test fun pinsLeadWithoutChangingLibraryOrderOrLineNumbers() {
+        val newer = Note(4, "valve")
+        val other = Note(3, "hose", pinned = true)
+        val older = Note(2, "repair\r\n\nValve", pinned = true)
+        val notes = listOf(newer, other, older)
+        assertEquals(listOf(other, older, newer), noteResults(notes, " ", false).map { it.first })
+        assertEquals(listOf(older to 3, newer to 1), noteResults(notes, " valve ", false))
+        assertEquals(listOf(older to 3), noteResults(notes, "VALVE", true))
+        assertTrue(noteResults(listOf(newer), "", true).isEmpty())
+        assertEquals(listOf(newer, other, older), notes)
+    }
+
+    @Test fun pinSurvivesEditAndRestoreWithoutTakingARevision() {
+        val original = Note(7, "first", 1)
+        val pinned = original.togglePin { it == original }!!
+        assertEquals(original.copy(pinned = true), pinned)
+        val edited = pinned.revise("second") { _, revision, _ -> revision == 1L }!!
+        val restored = edited.revise(original.text) { _, revision, _ -> revision == 2L }!!
+        assertEquals(pinned.copy(revision = 3), restored)
+        assertEquals(original.copy(revision = 3), restored.togglePin { it == restored })
+    }
+
+    @Test fun cancelledStaleOrFailedPinCannotPublishANewState() {
+        val saved = Note(6, "current", 2)
+        assertNull(saved.togglePin { it.revision == 3L })
+        assertNull(saved.togglePin { it.pinned })
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            saved.togglePin { throw java.util.concurrent.CancellationException() }
+        }
+        assertThrows(java.io.IOException::class.java) {
+            saved.togglePin { throw java.io.IOException("full") }
+        }
+        assertEquals(Note(6, "current", 2), saved)
+    }
+
     @Test fun refusesBlankOrOversizedNotesRatherThanTruncating() {
         assertFalse(canSave(" \n "))
         assertTrue(canSave("x".repeat(8000)))
