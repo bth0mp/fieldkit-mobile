@@ -92,7 +92,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
             }
             // One directory pass. Keep only four articles per unindexed archive.
             val titles = mutableListOf<Pair<Archive.Article, Int>>()
-            archive.scanTitles("", Int.MAX_VALUE, checkActive) { item ->
+            archive.scanTitles("", Int.MAX_VALUE, checkActive) { item, _ ->
                 val tokens = words.findAll(item.name.lowercase()).map { stem(it.value) }.toSet()
                 val overlap = tokens.count { it in terms }
                 if (overlap > 0) {

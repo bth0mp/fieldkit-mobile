@@ -36,7 +36,7 @@ class Archive(private val open: () -> FileInputStream) {
 
     // Keep only a pointer page and a directory window, even for multi-GB files.
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
-                            visit: ((Article) -> Unit)? = null): List<Article> {
+                            first: Int = 0, visit: ((Article, Int) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
@@ -47,7 +47,8 @@ class Archive(private val open: () -> FileInputStream) {
             var base = -1L
             var page = ByteBuffer.allocate(0)
             buildList {
-                var i = 0
+                require(first in 0..end && end <= entries)
+                var i = first
                 while (i < end && size < limit) {
                     checkActive()
                     val pointers = f.block(paths + i * 8L, minOf(end - i, 4096) * 8)
@@ -74,7 +75,7 @@ class Archive(private val open: () -> FileInputStream) {
                         val title = data.decodeToString(start, last).ifBlank { data.decodeToString(offset + 16, pathEnd).replace('_', ' ') }
                         if (title.isNotBlank() && title.contains(query, true)) {
                             val item = Article(title, page.getInt(offset + 8), page.getInt(offset + 12), type == "text/html")
-                            if (visit == null) add(item) else visit(item)
+                            if (visit == null) add(item) else visit(item, i)
                         }
                     }
                 }
@@ -84,7 +85,12 @@ class Archive(private val open: () -> FileInputStream) {
 
     fun lookup(query: String) = index.asSequence().filter { it.name.contains(query.trim(), true) }.take(80).toList()
 
-    internal data class Coverage(val count: Int, val skipped: Int)
+    internal data class Coverage(val count: Int, val skipped: Int, val nextEntry: Int = 0)
+
+    internal fun validate(cursor: Coverage) {
+        require(cursor.nextEntry in 0..entries && cursor.count in 0..cursor.nextEntry &&
+            cursor.skipped in 0..cursor.nextEntry - cursor.count)
+    }
 
     // Bind derived data to this edition (v6 header including UUID, length and stored checksum).
     internal fun stamp(): String = open().use { f ->
@@ -99,13 +105,16 @@ class Archive(private val open: () -> FileInputStream) {
     }
 
     // Keep one cluster, not one stream or decompression buffer per article.
-    internal fun visitBodies(checkActive: () -> Unit, store: (Article, String) -> Unit): Coverage = open().use { f ->
+    internal fun visitBodies(checkActive: () -> Unit, resume: Coverage = Coverage(0, 0),
+                             checkpoint: (Coverage) -> Unit = {},
+                             store: (Article, String) -> Unit): Coverage = open().use { f ->
         require(f.block(0, 80) == header)
+        validate(resume)
         var current = -1
         var block: ByteBuffer? = null
-        var count = 0
-        var skipped = 0
-        scanTitles("", Int.MAX_VALUE, checkActive) { item ->
+        var count = resume.count
+        var skipped = resume.skipped
+        scanTitles("", Int.MAX_VALUE, checkActive, first = resume.nextEntry) { item, next ->
             checkActive()
             val body = try {
                 if (item.cluster != current) {
@@ -120,8 +129,9 @@ class Archive(private val open: () -> FileInputStream) {
                 store(item, body)
                 count++
             }
+            checkpoint(Coverage(count, skipped, next))
         }
-        Coverage(count, skipped)
+        Coverage(count, skipped, entries)
     }
 
     fun read(item: Article): String = open().use { f ->

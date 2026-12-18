@@ -1,14 +1,19 @@
 package com.bth0mp.fieldkit.mobile
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 import java.io.File
 import java.security.MessageDigest
 import java.math.BigInteger
+
+internal enum class IndexStage { Empty, Paused, Ready, Invalid }
+internal data class IndexStatus(val stage: IndexStage = IndexStage.Empty, val message: String = "Titles only", val saved: Int = 0)
 
 // Private, rebuildable search data. Never use a provider filename as a database path.
 internal class ArticleIndex(private val dir: File, key: String) {
     private val id = BigInteger(1, MessageDigest.getInstance("SHA-256").digest(key.toByteArray())).toString(16)
     private val file = File(dir, "$id.db")
+    private val tmp = File(dir, "$id.part")
     private val flags = SQLiteDatabase.NO_LOCALIZED_COLLATORS
 
     private fun read() = SQLiteDatabase.openDatabase(file.path, null, flags or SQLiteDatabase.OPEN_READONLY)
@@ -19,13 +24,28 @@ internal class ArticleIndex(private val dir: File, key: String) {
             Archive.Coverage(it.getInt(1), it.getInt(2))
         }
 
-    fun status(archive: Archive): String {
-        if (!file.isFile) return "Titles only"
+    private fun draft(db: SQLiteDatabase, archive: Archive): Archive.Coverage =
+        db.rawQuery("SELECT stamp, articles, skipped, nextEntry, (SELECT max(id) FROM articles) FROM edition", null).use {
+            check(it.moveToFirst() && it.getString(0) == archive.stamp() && it.getInt(1) == it.getInt(4))
+            Archive.Coverage(it.getInt(1), it.getInt(2), it.getInt(3))
+        }.also(archive::validate)
+
+    fun status(archive: Archive): IndexStatus {
         return try {
-            val stats = read().use { coverage(it, archive) }
-            val skipped = if (stats.skipped > 0) " · ${stats.skipped} skipped" else ""
-            "${stats.count} articles indexed$skipped · ${file.length() / 1024} KB"
-        } catch (_: Exception) { "Index unavailable · remove and rebuild" }
+            when {
+                file.isFile -> {
+                    val stats = read().use { coverage(it, archive) }
+                    val skipped = if (stats.skipped > 0) " · ${stats.skipped} skipped" else ""
+                    IndexStatus(IndexStage.Ready, "${stats.count} articles indexed$skipped · ${file.length() / 1024} KB")
+                }
+                tmp.isFile -> {
+                    // Open writable so SQLite can roll back an interrupted batch before reading its cursor.
+                    val saved = SQLiteDatabase.openDatabase(tmp.path, null, flags).use { draft(it, archive) }
+                    IndexStatus(IndexStage.Paused, "Paused · ${saved.count} articles saved", saved.count)
+                }
+                else -> IndexStatus()
+            }
+        } catch (_: Exception) { IndexStatus(IndexStage.Invalid, "Index unavailable · remove and rebuild") }
     }
 
     fun search(archive: Archive, terms: Set<String>): BodyMatches? {
@@ -46,51 +66,91 @@ internal class ArticleIndex(private val dir: File, key: String) {
         }
     }
 
-    fun remove() {
-        if (!dir.isDirectory) return
-        SQLiteDatabase.deleteDatabase(File(dir, "$id.part"))
-        if (file.exists()) check(SQLiteDatabase.deleteDatabase(file))
-        check(!file.exists())
+    fun remove() = synchronized(writer) {
+        if (dir.isDirectory) {
+            SQLiteDatabase.deleteDatabase(tmp)
+            SQLiteDatabase.deleteDatabase(file)
+            check(!tmp.exists() && !file.exists())
+        }
     }
 
-    fun build(archive: Archive, checkActive: () -> Unit, progress: (Int) -> Unit) {
-        check(dir.isDirectory || dir.mkdirs())
-        val stamp = archive.stamp()
-        val tmp = File(dir, "$id.part")
-        SQLiteDatabase.deleteDatabase(tmp)
-        check(!tmp.exists())
-        try {
-            check(dir.usableSpace > 150_000_000L)
-            SQLiteDatabase.openDatabase(tmp.path, null, flags or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
-                db.disableWriteAheadLogging()
-                db.rawQuery("PRAGMA journal_mode=DELETE", null).use {
-                    check(it.moveToFirst() && it.getString(0).equals("delete", true))
-                }
-                db.execSQL("CREATE TABLE edition(stamp TEXT, articles INTEGER, skipped INTEGER)")
-                db.execSQL("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, cluster INTEGER, blobnum INTEGER, html INTEGER)")
-                db.execSQL("CREATE VIRTUAL TABLE tokens USING fts4(body, content='', tokenize=unicode61)")
-                db.beginTransaction()
-                try {
-                    var id = 0
-                    val stats = archive.visitBodies(checkActive) { article, body ->
-                        if (id % 16 == 0) {
-                            check(dir.usableSpace > 150_000_000L)
-                            progress(id)
-                        }
-                        id++
-                        db.execSQL("INSERT INTO articles VALUES(?,?,?,?,?)", arrayOf<Any>(id, article.name, article.cluster, article.blob, if (article.html) 1 else 0))
-                        val normalized = indexWords(body).joinToString(" ")
-                        db.execSQL("INSERT INTO tokens(docid,body) VALUES(?,?)", arrayOf<Any>(id, normalized))
-                    }
-                    check(stats.count > 0 && archive.stamp() == stamp)
-                    db.execSQL("INSERT INTO edition VALUES(?,?,?)", arrayOf<Any>(stamp, stats.count, stats.skipped))
-                    checkActive()
-                    db.setTransactionSuccessful()
-                } finally { db.endTransaction() }
-            }
-            checkActive()
-            check(!File(tmp.path + "-wal").exists())
-            check(tmp.renameTo(file))
-        } finally { SQLiteDatabase.deleteDatabase(tmp) }
+    private fun initialize(db: SQLiteDatabase, stamp: String) {
+        db.transaction {
+            db.execSQL("CREATE TABLE edition(stamp TEXT, articles INTEGER, skipped INTEGER, nextEntry INTEGER)")
+            db.execSQL("INSERT INTO edition VALUES(?,0,0,0)", arrayOf(stamp))
+            db.execSQL("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, cluster INTEGER, blobnum INTEGER, html INTEGER)")
+            db.execSQL("CREATE VIRTUAL TABLE tokens USING fts4(body, content='', tokenize=unicode61)")
+        }
     }
+
+    // The article rows, FTS postings and next directory pointer commit together.
+    private fun writeBatches(db: SQLiteDatabase, archive: Archive, stamp: String, checkActive: () -> Unit,
+                             pause: () -> Boolean, progress: (Int) -> Unit): Boolean {
+        var cursor = draft(db, archive)
+        progress(cursor.count)
+        fun commit() {
+            db.execSQL("UPDATE edition SET articles=?, skipped=?, nextEntry=?",
+                arrayOf(cursor.count, cursor.skipped, cursor.nextEntry))
+            checkActive()
+            db.setTransactionSuccessful()
+            db.endTransaction()
+        }
+        db.beginTransaction()
+        try {
+            try {
+                cursor = archive.visitBodies(checkActive = {
+                    checkActive()
+                    if (pause()) throw PauseRequested()
+                }, resume = cursor, checkpoint = { next ->
+                    cursor = next
+                    val processed = next.count + next.skipped
+                    if (processed % 16 == 0) {
+                        check(dir.usableSpace > 150_000_000L)
+                        progress(next.count)
+                    }
+                    if (processed % 64 == 0) {
+                        commit()
+                        db.beginTransaction()
+                    }
+                }) { article, body ->
+                    val row = cursor.count + 1
+                    db.execSQL("INSERT INTO articles VALUES(?,?,?,?,?)",
+                        arrayOf<Any>(row, article.name, article.cluster, article.blob, if (article.html) 1 else 0))
+                    val normalized = indexWords(body).joinToString(" ")
+                    db.execSQL("INSERT INTO tokens(docid,body) VALUES(?,?)", arrayOf<Any>(row, normalized))
+                }
+            } catch (_: PauseRequested) {
+                commit()
+                return false
+            }
+            check(cursor.count > 0 && archive.stamp() == stamp)
+            commit()
+            return true
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+    }
+
+    fun build(archive: Archive, checkActive: () -> Unit, pause: () -> Boolean, progress: (Int) -> Unit) = synchronized(writer) {
+        checkActive()
+        check(!file.exists() && (dir.isDirectory || dir.mkdirs()))
+        check(dir.usableSpace > 150_000_000L)
+        val stamp = archive.stamp()
+        val fresh = !tmp.exists()
+        val complete = SQLiteDatabase.openDatabase(tmp.path, null, flags or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.disableWriteAheadLogging()
+            db.rawQuery("PRAGMA journal_mode=DELETE", null).use {
+                check(it.moveToFirst() && it.getString(0).equals("delete", true))
+            }
+            if (fresh) initialize(db, stamp)
+            writeBatches(db, archive, stamp, checkActive, pause, progress)
+        }
+        if (complete) {
+            checkActive()
+            check(!File(tmp.path + "-wal").exists() && tmp.renameTo(file))
+        }
+    }
+
+    private class PauseRequested : RuntimeException()
+    private companion object { val writer = Any() }
 }
