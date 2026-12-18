@@ -15,6 +15,8 @@ private val filler = ("a an the is was were be been are do does did i my its me 
     "of at from and to on for by in with about what how when where why who which this that it " +
     "give tell please explain use used using you your during if there").split(' ').toSet()
 
+internal fun indexWords(text: String) = words.findAll(text).map { stem(it.value.lowercase()) }
+
 private fun stem(word: String): String = when {
     word.length >= 6 && word.endsWith("sses") -> word.dropLast(2)
     word.length >= 5 && word.endsWith('s') && !word.endsWith("ss") && !word.endsWith("us") -> word.dropLast(1)
@@ -73,7 +75,22 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
                 consider(source.name, requireNotNull(source.text).invoke())
                 continue
             }
-            // One directory pass. Keep only four articles per archive for decompression.
+            val indexed = try { source.findBodies?.invoke(archive, terms) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { unavailable++; null }
+            if (indexed != null) {
+                if (indexed.limited) limited = true
+                for (item in indexed.articles) {
+                    checkActive()
+                    try {
+                        val bonus = if (item.name.lowercase() in terms) 100 else 0
+                        consider("${item.name} · ${source.name}", archive.read(item), bonus)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { unavailable++ }
+                }
+                if (!indexed.limited) continue
+            }
+            // One directory pass. Keep only four articles per unindexed archive.
             val titles = mutableListOf<Pair<Archive.Article, Int>>()
             archive.scanTitles("", Int.MAX_VALUE, checkActive) { item ->
                 val tokens = words.findAll(item.name.lowercase()).map { stem(it.value) }.toSet()
@@ -87,6 +104,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
             }
             for ((item, _) in titles) {
                 checkActive()
+                if (indexed != null && item in indexed.articles) continue
                 try {
                     val bonus = if (item.name.lowercase() in terms) 100 else 0
                     consider("${item.name} · ${source.name}", archive.read(item), bonus)

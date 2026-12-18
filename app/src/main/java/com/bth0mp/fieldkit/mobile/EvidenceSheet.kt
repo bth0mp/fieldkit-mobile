@@ -41,11 +41,11 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                     when {
                         found == null -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Searching guides, text files and Kiwix titles…")
+                            Text("Searching guides, files and Kiwix archives…")
                         }
                         selected == null -> {
                             Text("No matching passage", fontWeight = FontWeight.SemiBold)
-                            Text("Try a specific name or fewer words. Kiwix search starts with article titles. Nothing was sent to the model.")
+                            Text("Try fewer words or index article text in Library. Unindexed archives use titles first. Nothing was sent to the model.")
                         }
                         else -> {
                             Text("Check the match. Only the selected passage goes into your new chat and stays in its history.", color = Quiet)

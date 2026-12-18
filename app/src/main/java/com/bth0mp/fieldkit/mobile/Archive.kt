@@ -84,18 +84,62 @@ class Archive(private val open: () -> FileInputStream) {
 
     fun lookup(query: String) = index.asSequence().filter { it.name.contains(query.trim(), true) }.take(80).toList()
 
+    internal data class Coverage(val count: Int, val skipped: Int)
+
+    // Bind derived data to this edition (v6 header including UUID, length and stored checksum).
+    internal fun stamp(): String = open().use { f ->
+        require(f.block(0, 80) == header)
+        val size = f.channel.size()
+        val checksum = header.getLong(72)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update(header.array())
+        digest.update(size.toString().toByteArray())
+        if (checksum > 0) digest.update(f.block(checksum, 16).array())
+        java.math.BigInteger(1, digest.digest()).toString(16)
+    }
+
+    // Keep one cluster, not one stream or decompression buffer per article.
+    internal fun visitBodies(checkActive: () -> Unit, store: (Article, String) -> Unit): Coverage = open().use { f ->
+        require(f.block(0, 80) == header)
+        var current = -1
+        var block: ByteBuffer? = null
+        var count = 0
+        var skipped = 0
+        scanTitles("", Int.MAX_VALUE, checkActive) { item ->
+            checkActive()
+            val body = try {
+                if (item.cluster != current) {
+                    block = cluster(f, item.cluster)
+                    current = item.cluster
+                }
+                decode(item, requireNotNull(block))
+            } catch (e: java.util.concurrent.CancellationException) { throw e }
+            catch (e: java.io.IOException) { throw e }
+            catch (_: RuntimeException) { null }
+            if (body.isNullOrBlank()) skipped++ else {
+                store(item, body)
+                count++
+            }
+        }
+        Coverage(count, skipped)
+    }
+
     fun read(item: Article): String = open().use { f ->
         require(f.block(0, 80) == header)
-        require(item.cluster in 0 until clusters && item.blob >= 0)
-        val ptr = f.block(offsets + 8L * item.cluster, 8).long
+        decode(item, cluster(f, item.cluster))
+    }
+
+    private fun cluster(f: FileInputStream, cluster: Int): ByteBuffer {
+        require(cluster in 0 until clusters)
+        val ptr = f.block(offsets + 8L * cluster, 8).long
         require(ptr in 80 until f.channel.size())
         val kind = f.block(ptr, 1)[0].toInt()
         val max = 8 * 1024 * 1024
-        val block = when (kind) {
+        return when (kind) {
             0, 1 -> f.block(ptr+1, minOf(max.toLong(), f.channel.size()-ptr-1).toInt())
             5 -> {
                 // Index tables can precede or follow the final cluster. Decode just its frame.
-                val next = if (item.cluster + 1 < clusters) f.block(offsets + 8L * (item.cluster + 1), 8).long
+                val next = if (cluster + 1 < clusters) f.block(offsets + 8L * (cluster + 1), 8).long
                     else header.getLong(72).takeIf { it != 0L } ?: f.channel.size()
                 require(next in ptr + 2..f.channel.size())
                 val bytes = f.block(ptr + 1, minOf(max.toLong(), next - ptr - 1).toInt()).array()
@@ -108,13 +152,17 @@ class Archive(private val open: () -> FileInputStream) {
             }
             else -> error("Unsupported compression")
         }
+    }
+
+    private fun decode(item: Article, block: ByteBuffer): String {
+        require(item.blob >= 0)
         val table = block.getInt(0)
         require(table in 8..block.limit() && item.blob < table / 4 - 1)
         val start = block.getInt(item.blob * 4)
         val end = block.getInt(item.blob * 4 + 4)
         require(start in table..end && end <= block.limit() && end - start <= 1024 * 1024)
         val raw = block.array().decodeToString(start, end)
-        if (!item.html) raw else Jsoup.parse(raw).apply {
+        return if (!item.html) raw else Jsoup.parse(raw).apply {
             select("script, style, nav, footer, .mw-editsection, .noprint").remove()
         }.body().wholeText().lineSequence().map { it.trim() }.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
     }
