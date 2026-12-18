@@ -65,7 +65,7 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
             } else {
                 val room = minOf(12, 60 - hits.size)
                 val ceiling = hits.size + room
-                val articles = archive.scanTitles(term, room + 1, checkActive, aliases = true,
+                val articles = archive.scanTitles(term, room + 1, checkActive, aliases = true, keepKeys = false,
                     aliasesLimited = { limited = true })
                 if (articles.size > room) limited = true
                 for (item in articles.take(room)) {

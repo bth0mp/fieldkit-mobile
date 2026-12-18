@@ -96,6 +96,47 @@ private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
 }
 
 @Composable
+private fun ArticleLinks(vm: LibraryModel, page: ArticlePage, rememberPlace: () -> Unit) {
+    if (page.targets.isEmpty()) return
+    if (page.depth >= 4) {
+        Text("Back for more links", color = Quiet, fontSize = 12.sp, modifier = Modifier.widthIn(max = 100.dp))
+        return
+    }
+    var show by remember { mutableStateOf(false) }
+    TextButton({ rememberPlace(); show = true }, enabled = !vm.busy) { Text("Links") }
+    if (!show) return
+    val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<Job?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    fun dismiss() { job?.cancel(); show = false }
+    AlertDialog(onDismissRequest = ::dismiss, title = { Text("Links in this archive") }, text = {
+        Column {
+            if (job != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(if (failed) "Can’t open this link. The article may be missing, changed or unsupported."
+                else "Up to 40 local paths. Availability checked on tap.", color = if (failed) Violet else Quiet)
+            LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                items(page.targets.toList()) { target ->
+                    TextButton(onClick = {
+                        if (job == null) {
+                            failed = false
+                            job = scope.launch {
+                                try { vm.follow(page, target) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: OutOfMemoryError) { failed = true }
+                                catch (_: Exception) { failed = true }
+                                finally { job = null }
+                            }
+                        }
+                    }, enabled = job == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(target.substring(2), Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(::dismiss) { Text(if (job == null) "Close" else "Cancel") } })
+}
+
+@Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun attachToChat(excerpt: Passage): String? {
@@ -131,15 +172,27 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) }, confirmButton = {
         TextButton(onClick = { vm.error = null }) { Text("OK") }
     }) }
+    val article = vm.reading
+    val articleList = article?.let { remember(it) { LazyListState(it.row, it.offset) } }
+    var term by remember(article, current) { mutableStateOf(article?.filter.orEmpty()) }
     if (current != null || archive != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Action(Mark.Back, "Back", !vm.busy) { vm.close() }
-            Text(current?.title ?: vm.book.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(current?.title ?: vm.book.orEmpty(), Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (article != null && articleList != null) key(article) {
+                ArticleLinks(vm, article) {
+                    article.filter = term
+                    article.row = articleList.firstVisibleItemIndex
+                    article.offset = articleList.firstVisibleItemScrollOffset
+                }
+            }
         }
     }
     if (current != null) {
-        var term by remember(current) { mutableStateOf("") }
-        Find(term, if (vm.fullGuide) "Find in guide" else "Find in text") { term = it }
+        Find(term, if (vm.fullGuide) "Find in guide" else "Find in text") {
+            if (article == null || it.length <= 950) term = it
+        }
         val ask: (Passage) -> Unit = { excerpt ->
             if (vm.attaching) {
                 vm.home.attach(excerpt)
@@ -154,8 +207,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             return
         }
         val chunks = remember(current) { current.body.readerRanges() }
-        val matches = remember(term, chunks) { chunks.indices.filter { term.isEmpty() || current.body.substring(chunks[it]).contains(term, true) } }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        val matches = remember(current, term, chunks) { chunks.indices.filter { term.isEmpty() || current.body.substring(chunks[it]).contains(term, true) } }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = articleList ?: rememberLazyListState()) {
             if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
             items(matches) { i ->
                 val range = chunks[i]

@@ -8,17 +8,18 @@ import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
 
-// Read only ordinary text entries. Never execute a page, follow links or load external media.
+// Read only ordinary text entries. Never execute a page or open an external resource.
 class Archive(private val open: () -> FileInputStream) {
     constructor(file: File) : this({ file.inputStream() })
-    data class Article(val name: String, val cluster: Int, val blob: Int, val html: Boolean, val alias: String? = null) {
+    data class Article(val name: String, val cluster: Int, val blob: Int, val html: Boolean,
+                       val alias: String? = null, val key: String = "") {
         val label get() = alias?.let { "$it → $name" } ?: name
     }
 
     private data class Entry(val title: String, val article: Article?, val target: Int)
 
     private fun directoryEntry(page: ByteBuffer, offset: Int, count: Int, formats: List<String>,
-                               aliases: Boolean, query: String): Entry? {
+                               aliases: Boolean, query: String, keepKey: Boolean = true): Entry? {
         if (page[offset + 3].toInt().toChar() !in "AC") return null
         val code = page.getShort(offset).toInt()
         val redirect = code == -1
@@ -39,12 +40,13 @@ class Archive(private val open: () -> FileInputStream) {
         if (title.isBlank() || !title.contains(query, true)) return null
         val number = page.getInt(offset + 8)
         if (redirect) return Entry(title, null, number)
-        return Entry(title, Article(title, number, page.getInt(offset + 12), type == "text/html"), -1)
+        val key = if (keepKey) data[offset + 3].toInt().toChar() + "/" + data.decodeToString(path, pathEnd) else ""
+        return Entry(title, Article(title, number, page.getInt(offset + 12), type == "text/html", key = key), -1)
     }
 
     // Redirects are local directory indices, never paths to open. Leave the sequential scan window intact.
     private fun resolve(f: FileInputStream, length: Long, formats: List<String>, index: Int, alias: Entry,
-                        checkActive: () -> Unit, shown: MutableSet<Int>): Article? {
+                        checkActive: () -> Unit, shown: MutableSet<Int>, window: Long = 1024L): Article? {
         val seen = mutableSetOf(index)
         var target = alias.target
         repeat(8) {
@@ -52,7 +54,7 @@ class Archive(private val open: () -> FileInputStream) {
             if (target !in 0 until entries || !seen.add(target)) return null
             val pos = f.block(paths + target * 8L, 8).long
             if (pos !in 80..length - 14) return null
-            val count = minOf(1024L, length - pos).toInt()
+            val count = minOf(window, length - pos).toInt()
             val entry = directoryEntry(f.block(pos, count), 0, count, formats, true, "") ?: return null
             entry.article?.let {
                 if (it.cluster !in 0 until clusters || it.blob < 0 || !shown.add(target)) return null
@@ -94,7 +96,7 @@ class Archive(private val open: () -> FileInputStream) {
         val end = first + minOf(entries - first, 50000)
         var through = first
         val hits = scanTitles(query.trim(), 80, checkActive, end, first, scanned = { through = it },
-            aliases = query.isNotBlank())
+            aliases = query.isNotBlank(), keepKeys = true)
         checkActive()
         require(stamp() == edition)
         return TitlePage(first, through, entries, edition, hits)
@@ -106,14 +108,12 @@ class Archive(private val open: () -> FileInputStream) {
     // Keep only a pointer page and a directory window, even for multi-GB files.
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
                             first: Int = 0, scanned: (Int) -> Unit = {}, aliases: Boolean = false,
-                            aliasesLimited: (() -> Unit)? = null, visit: ((Article, Int) -> Unit)? = null): List<Article> {
+                            keepKeys: Boolean = true, aliasesLimited: (() -> Unit)? = null,
+                            visit: ((Article, Int) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
-            val mime = header.getLong(56)
-            require(mime in 80 until length)
-            val formats = f.block(mime, minOf(8192L, length - mime).toInt()).array()
-                .decodeToString().substringBefore("\u0000\u0000").split('\u0000')
+            val formats = formats(f, length)
             var base = -1L
             var page = ByteBuffer.allocate(0)
             buildList {
@@ -136,14 +136,17 @@ class Archive(private val open: () -> FileInputStream) {
                             page = f.block(pos, minOf(65536L, length - pos).toInt())
                         }
                         val offset = (pos - base).toInt()
-                        val entry = directoryEntry(page, offset, count, formats, aliases, query) ?: continue
+                        // Index visitors and shelf searches compare against rows without path metadata.
+                        val retain = keepKeys && visit == null
+                        val entry = directoryEntry(page, offset, count, formats, aliases, query, retain) ?: continue
                         val item = if (entry.article != null) entry.article else {
                             if (remaining == 0) {
                                 aliasesLimited?.invoke()
                                 continue
                             }
                             remaining--
-                            resolve(f, length, formats, i - 1, entry, checkActive, shown) ?: continue
+                            val dest = resolve(f, length, formats, i - 1, entry, checkActive, shown) ?: continue
+                            if (retain) dest else dest.copy(key = "")
                         }
                         if (visit != null) visit(item, i)
                         else if (!aliases || item.alias != null || shown.add(i - 1)) add(item)
@@ -152,6 +155,51 @@ class Archive(private val open: () -> FileInputStream) {
                 scanned(i)
             }
         }
+    }
+
+    private fun formats(f: FileInputStream, length: Long): List<String> {
+        val mime = header.getLong(56)
+        require(mime in 80 until length)
+        return f.block(mime, minOf(8192L, length - mime).toInt()).array()
+            .decodeToString().substringBefore("\u0000\u0000").split('\u0000')
+    }
+
+    // Binary search the namespace + unsigned UTF-8 path table. Never fall back to a title match.
+    internal fun exact(key: String, checkActive: () -> Unit): Article? = open().use { f ->
+        require(key.length in 3..512 && key[0] in "AC" && key[1] == '/' && '\u0000' !in key)
+        require(f.block(0, 80) == header)
+        val length = f.channel.size()
+        val wanted = key.substring(2).toByteArray() + 0.toByte()
+        var low = 0
+        var high = entries
+        while (low < high) {
+            checkActive()
+            val mid = low + (high - low) / 2
+            val pos = f.block(paths + mid * 8L, 8).long
+            require(pos in 80..length - 14)
+            // A 512-unit key can need three UTF-8 bytes per unit, plus header and title.
+            val page = f.block(pos, minOf(4096L, length - pos).toInt())
+            var order = (page[3].toInt() and 255) - key[0].code
+            if (order == 0) {
+                val code = page.getShort(0).toInt() and 65535
+                val start = if (code >= 65533) 12 else 16
+                for (i in wanted.indices) {
+                    if (start + i >= page.limit()) return@use null
+                    order = (page[start + i].toInt() and 255) - (wanted[i].toInt() and 255)
+                    if (order != 0) break
+                }
+            }
+            when {
+                order < 0 -> low = mid + 1
+                order > 0 -> high = mid
+                else -> {
+                    val formats = formats(f, length)
+                    val entry = directoryEntry(page, 0, page.limit(), formats, true, "") ?: return@use null
+                    return@use entry.article ?: resolve(f, length, formats, mid, entry, checkActive, mutableSetOf(), 4096L)
+                }
+            }
+        }
+        null
     }
 
     fun lookup(query: String) = titlePage(query) {}.hits
@@ -205,9 +253,11 @@ class Archive(private val open: () -> FileInputStream) {
         Coverage(count, skipped, entries)
     }
 
-    fun read(item: Article): String = open().use { f ->
+    fun read(item: Article): String = readText(item, null)
+
+    internal fun readText(item: Article, targets: MutableSet<String>?): String = open().use { f ->
         require(f.block(0, 80) == header)
-        decode(item, cluster(f, item.cluster))
+        decode(item, cluster(f, item.cluster), targets)
     }
 
     private fun cluster(f: FileInputStream, cluster: Int): ByteBuffer {
@@ -235,7 +285,7 @@ class Archive(private val open: () -> FileInputStream) {
         }
     }
 
-    private fun decode(item: Article, block: ByteBuffer): String {
+    private fun decode(item: Article, block: ByteBuffer, targets: MutableSet<String>? = null): String {
         require(item.blob >= 0)
         val table = block.getInt(0)
         require(table in 8..block.limit() && item.blob < table / 4 - 1)
@@ -245,6 +295,11 @@ class Archive(private val open: () -> FileInputStream) {
         val raw = block.array().decodeToString(start, end)
         return if (!item.html) raw else Jsoup.parse(raw).apply {
             select("script, style, nav, footer, .mw-editsection, .noprint").remove()
+            if (targets != null && selectFirst("base[href]") == null) {
+                body().select("a[href]").take(256).forEach { anchor ->
+                    if (targets.size < 40) localTarget(item.key, anchor.attr("href"))?.let(targets::add)
+                }
+            }
         }.body().wholeText().lineSequence().map { it.trim() }.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
     }
 }
