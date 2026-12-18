@@ -6,7 +6,7 @@ Clear the Library search box and choose **Guide resources**. Filter by topic or 
 
 1. On Wi-Fi, check the publisher, edition and available storage. Save files locally, not just to a cloud account. Older manuals may be outdated. Clinical references are written for trained professionals.
 2. For **UTF-8 TXT and Markdown**, use **Library → Import guide pack**. Preview up to 20 files, 1 MB each and 5 MB total. Accepted files become private copies; existing files are not overwritten. Text guides saved by previous versions remain searchable.
-3. For **ZIM**, save complete archives in a dedicated folder and use **Library → Link ZIM folder**. Refresh after changes and build an index to search article bodies. For **PDF, EPUB and map files**, use a compatible reader. Unpack ZIP files first. Files from websites are not imported automatically.
+3. For **ZIM**, save complete archives in a dedicated folder and use **Library → Link ZIM folder**. Refresh after changes and build an index to search article bodies. For local **PDFs** up to 32 MiB, use **Library → PDF reader**. For larger documents, EPUB and map files, use a compatible reader. Unpack ZIP files first. Files from websites are not imported automatically.
 4. Open the files and try a search in airplane mode before relying on them. The directory itself stays available without a connection; visiting a site requires internet.
 
 ## Manuals

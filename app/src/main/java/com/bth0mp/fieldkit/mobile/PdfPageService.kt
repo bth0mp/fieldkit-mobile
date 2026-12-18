@@ -1,0 +1,139 @@
+package com.bth0mp.fieldkit.mobile
+
+import android.app.Service
+import android.content.*
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.*
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
+import androidx.core.graphics.createBitmap
+import java.io.*
+import java.nio.ByteBuffer
+import kotlinx.coroutines.*
+
+// Only the isolated process parses PDF bytes. It receives a read-only file and a
+// write-only pipe, never a provider URI, library path or permission to open files.
+class PdfPageService : Service() {
+    private val worker = HandlerThread("page")
+    private lateinit var endpoint: Messenger
+
+    override fun onCreate() {
+        super.onCreate()
+        worker.start()
+        endpoint = Messenger(Handler(worker.looper) { message ->
+            try {
+                val data = message.data
+                @Suppress("DEPRECATION")
+                val pipe = checkNotNull(data.getParcelable<ParcelFileDescriptor>("pipe"))
+                DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(pipe).buffered()).use { out ->
+                    @Suppress("DEPRECATION")
+                    checkNotNull(data.getParcelable<ParcelFileDescriptor>("input")).use { input ->
+                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), out) }
+                    }
+                }
+            } catch (_: Exception) {
+                // The caller treats a short pipe as a failed request. Never log document data.
+            }
+            true
+        })
+    }
+
+    override fun onBind(intent: Intent): IBinder = endpoint.binder
+    override fun onDestroy() {
+        worker.quitSafely()
+        super.onDestroy()
+    }
+
+    private fun send(pdf: PdfRenderer, number: Int, query: String?, out: DataOutputStream) {
+        val count = pdf.pageCount
+        require(number in 1..count)
+        out.writeInt(count)
+        if (query != null) {
+            if (Build.VERSION.SDK_INT < 35) error("No text API")
+            val hits = pdfSearch(number, count, query) { p ->
+                pdf.openPage(p - 1).use { page -> pdfText(page.textContents.asSequence().map { it.text }) }
+            }
+            out.writeInt(hits.size)
+            hits.forEach { out.writeInt(it.page); out.writeUTF(it.excerpt) }
+            return
+        }
+        pdf.openPage(number - 1).use { page ->
+            val (w, h) = pdfDimensions(page.width, page.height)
+            val bitmap = createBitmap(w, h)
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val pixels = ByteBuffer.allocate(w * h * 4)
+                bitmap.copyPixelsToBuffer(pixels)
+                out.writeInt(w)
+                out.writeInt(h)
+                out.write(pixels.array())
+            } finally { bitmap.recycle() }
+            val text = if (Build.VERSION.SDK_INT >= 35) try {
+                pdfText(page.textContents.asSequence().map { it.text })
+            } catch (_: Exception) { "" } else ""
+            out.writeUTF(text)
+        }
+    }
+}
+
+internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "", val hits: List<PdfHit> = emptyList())
+
+// Poll before each read so a stalled renderer cannot keep a canceled reader waiting.
+private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelFileDescriptor.AutoCloseInputStream(fd) {
+    private val poll = arrayOf(StructPollfd().apply {
+        this.fd = fd.fileDescriptor
+        events = OsConstants.POLLIN.toShort()
+    })
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        do { job.ensureActive() } while (Os.poll(poll, 100) == 0)
+        return super.read(buffer, offset, length)
+    }
+}
+
+internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null): PdfResult =
+    withContext(Dispatchers.IO) {
+        withTimeout(20000) {
+            val bound = CompletableDeferred<IBinder>()
+            val connection = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName, service: IBinder) { bound.complete(service) }
+                override fun onServiceDisconnected(name: ComponentName) { bound.completeExceptionally(IOException()) }
+            }
+            try {
+                check(context.bindService(Intent(context, PdfPageService::class.java), connection, Context.BIND_AUTO_CREATE))
+                val remote = Messenger(bound.await())
+                val (read, write) = ParcelFileDescriptor.createPipe()
+                read.use {
+                    write.use {
+                        ParcelFileDescriptor.open(book.file, ParcelFileDescriptor.MODE_READ_ONLY).use { file ->
+                            remote.send(Message.obtain().apply {
+                                arg1 = number
+                                data = Bundle().apply {
+                                    putParcelable("input", file)
+                                    putParcelable("pipe", write)
+                                    putString("find", query)
+                                }
+                            })
+                        }
+                    }
+                    DataInputStream(PagePipe(read, coroutineContext.job).buffered()).use { input ->
+                        val count = input.readInt()
+                        val range = pdfRange(number, count)
+                        if (query != null) {
+                            PdfResult(count, hits = input.pdfHits(range))
+                        } else {
+                            val (w, h, pixels) = input.pdfPixels()
+                            val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
+                            val image = createBitmap(w, h)
+                            image.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+                            PdfResult(count, image, text)
+                        }
+                    }
+                }
+            } finally { context.unbindService(connection) }
+        }
+    }

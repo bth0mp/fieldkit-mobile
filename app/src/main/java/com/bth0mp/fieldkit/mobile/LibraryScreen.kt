@@ -97,6 +97,11 @@ private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
 
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+    var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (pdf && !vm.attaching) {
+        PdfReader { pdf = false }
+        return
+    }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
     vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
@@ -220,6 +225,18 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                                 Text("${guideSites.size} sites · Manuals, maps, health and more", color = Quiet, fontSize = 13.sp)
                             }
                             Glyph(Mark.Next, Violet)
+                        }
+                        if (!vm.attaching) {
+                            HorizontalDivider(color = Rule)
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { pdf = true }
+                                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Mark.Book, Violet)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text("PDF reader", fontWeight = FontWeight.SemiBold)
+                                    Text("Private copies · open by page", color = Quiet, fontSize = 13.sp)
+                                }
+                                Glyph(Mark.Next, Violet)
+                            }
                         }
                         HorizontalDivider(color = Rule)
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
