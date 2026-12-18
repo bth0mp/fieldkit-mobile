@@ -212,7 +212,9 @@ class Archive(private val open: () -> FileInputStream) {
     }
 
     // Bind derived data to this edition (v6 header including UUID, length and stored checksum).
-    internal fun stamp(): String = open().use { f ->
+    internal fun stamp(): String = open().use { stamp(it) }
+
+    private fun stamp(f: FileInputStream): String {
         require(f.block(0, 80) == header)
         val size = f.channel.size()
         val checksum = header.getLong(72)
@@ -220,7 +222,14 @@ class Archive(private val open: () -> FileInputStream) {
         digest.update(header.array())
         digest.update(size.toString().toByteArray())
         if (checksum > 0) digest.update(f.block(checksum, 16).array())
-        java.math.BigInteger(1, digest.digest()).toString(16)
+        return java.math.BigInteger(1, digest.digest()).toString(16)
+    }
+
+    // Validate and read through the same descriptor, even if a provider changes its mapping.
+    internal fun readCitation(item: Article, edition: String, checkActive: () -> Unit): String? = open().use { f ->
+        if (stamp(f) != edition) return@use null
+        checkActive()
+        decode(item, cluster(f, item.cluster)).takeIf { stamp(f) == edition }
     }
 
     // Keep one cluster, not one stream or decompression buffer per article.

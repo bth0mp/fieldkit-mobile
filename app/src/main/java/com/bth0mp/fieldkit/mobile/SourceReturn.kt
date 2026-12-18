@@ -73,12 +73,23 @@ internal class Citation(val link: SourceLink, val saved: String) {
         checkActive()
         if (link.pdfPage != null) return Original.Unavailable
         val source = sources.firstOrNull { fingerprint(it.identity) == link.key } ?: return Original.Unavailable
+        return verify(source, checkActive)
+    }
+
+    // Only an explicit Library choice can substitute for the recorded location.
+    fun tryArchive(choice: ShelfSource, checkActive: () -> Unit = {}): Original {
+        checkActive()
+        if (link.pdfPage != null || link.edition.isEmpty() || choice.archive == null) return Original.Unavailable
+        return verify(choice, checkActive)
+    }
+
+    private fun verify(source: ShelfSource, checkActive: () -> Unit): Original {
+        if (saved.length != link.length || saved.length !in 1..950) return Original.Changed
         return try {
             val text = if (link.edition.isEmpty()) requireNotNull(source.text).invoke() else {
                 val archive = requireNotNull(source.archive).invoke()
-                if (archive.stamp() != link.edition) return Original.Changed
-                checkActive()
-                archive.read(Archive.Article("", link.cluster, link.blob, link.html))
+                val item = Archive.Article("", link.cluster, link.blob, link.html)
+                archive.readCitation(item, link.edition, checkActive) ?: return Original.Changed
             }
             checkActive()
             if (text.regionMatches(link.start, saved, 0, saved.length) && fingerprint(text) == link.digest &&
@@ -87,6 +98,7 @@ internal class Citation(val link: SourceLink, val saved: String) {
             else Original.Changed
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { Original.Unavailable }
+        catch (_: OutOfMemoryError) { Original.Unavailable }
     }
 }
 
