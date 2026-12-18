@@ -14,7 +14,7 @@ import java.io.File
 
 data class LinkedBook(val uri: Uri, val name: String)
 
-internal suspend fun finishIndex(readStatus: () -> String, done: (String) -> Unit) {
+internal suspend fun <T> finishIndex(readStatus: () -> T, done: (T) -> Unit) {
     // Protect the return to the UI dispatcher too, not just the filesystem read.
     withContext(NonCancellable) {
         val state = withContext(Dispatchers.IO) { readStatus() }
@@ -114,29 +114,30 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var currentIndex: ArticleIndex? = null
-    internal var status by mutableStateOf("")
+    internal var status by mutableStateOf(IndexStatus())
         private set
     internal var indexing by mutableStateOf<Int?>(null)
         private set
-    private var task: Job? = null
-    internal fun cancelIndex() { task?.cancel() }
+    @Volatile private var pauseRequested = false
+    internal fun pauseIndex() { pauseRequested = true }
 
     internal fun updateIndex(remove: Boolean) {
         val selected = archive ?: return
         val target = currentIndex ?: return
         if (busy) return
         busy = true
-        if (!remove) indexing = 0
-        task = viewModelScope.launch {
+        pauseRequested = false
+        if (!remove) indexing = status.saved
+        viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (remove) target.remove() else target.build(selected, { ensureActive() }, { indexing = it })
+                    if (remove) target.remove() else target.build(selected, { ensureActive() }, { pauseRequested }, { indexing = it })
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = "Couldn’t update the index. Check storage space and access to the archive." }
             finally {
                 finishIndex({ target.status(selected) }) { state ->
-                    status = state; indexing = null; busy = false; task = null
+                    status = state; indexing = null; busy = false
                 }
             }
         }

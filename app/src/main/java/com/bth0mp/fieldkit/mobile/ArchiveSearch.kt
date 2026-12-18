@@ -12,27 +12,48 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
-    val hasIndex = vm.status != "Titles only"
-    var confirm by remember(archive) { mutableStateOf(false) }
+    val state = vm.status
+    val hasIndex = state.stage == IndexStage.Ready
+    val paused = state.stage == IndexStage.Paused
+    val removable = state.stage != IndexStage.Empty
+    var confirm by remember(archive, state) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(vm.status, Modifier.weight(1f), color = Quiet, fontSize = 13.sp)
+        Text(state.message, Modifier.weight(1f), color = Quiet, fontSize = 13.sp)
         TextButton({ confirm = true }, enabled = !vm.busy) {
-            Text(if (hasIndex) "Remove index" else "Index article text")
+            Text(when {
+                paused -> "Discard"
+                removable -> "Remove index"
+                else -> "Index article text"
+            })
+        }
+    }
+    if (paused) {
+        Button({ vm.updateIndex(false) }, Modifier.fillMaxWidth().padding(bottom = 12.dp), enabled = !vm.busy) {
+            Text("Resume indexing")
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text(if (hasIndex) "Remove search index?" else "Search inside articles?") },
-        text = { Text(if (hasIndex) "You can still browse titles and read articles. The ZIM file won’t change."
-            else "Save searchable words and article locations on this phone for Library and Ask library. The original stays unchanged. Large archives can take time, storage and battery. Keep the app open and plug in if possible.") },
-        confirmButton = { TextButton({ confirm = false; vm.updateIndex(hasIndex) }) {
-            Text(if (hasIndex) "Remove" else "Build index")
+        title = { Text(when {
+            paused -> "Discard saved progress?"
+            removable -> "Remove search index?"
+            else -> "Search inside articles?"
+        }) },
+        text = { Text(if (removable) "You can still browse titles and read articles. The ZIM file won’t change."
+            else "Save searchable words and article locations on this phone. Large archives take time, storage and battery. Keep the app open or pause and come back later. The original stays unchanged.") },
+        confirmButton = { TextButton({ confirm = false; vm.updateIndex(removable) }) {
+            Text(when {
+                paused -> "Discard progress"
+                removable -> "Remove"
+                else -> "Build index"
+            })
         } }, dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
     vm.indexing?.let { count ->
-        AlertDialog(onDismissRequest = {}, title = { Text("Indexing article text") },
+        var stopping by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = {}, title = { Text(if (stopping) "Saving progress…" else "Indexing article text") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("$count articles processed. Keep the app open. Cancelling discards this work.")
-            } }, confirmButton = { TextButton(vm::cancelIndex) { Text("Cancel") } })
+                Text("$count articles processed. Pause to keep your progress and finish later.")
+            } }, confirmButton = { TextButton({ stopping = true; vm.pauseIndex() }, enabled = !stopping) { Text("Pause") } })
     }
     Find(vm.articleQuery, if (hasIndex) "Search titles and article text" else "Search article titles") { vm.articleQuery = it }
     val q = vm.articleQuery.trim()
