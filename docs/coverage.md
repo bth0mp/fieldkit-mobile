@@ -13,7 +13,7 @@ A merged feature is not a finished phase. The acceptance test remains a cold sta
 | 3 · Preparation | [Guide resources](guides.md), [local imports](https://github.com/bth0mp/fieldkit-mobile/pull/25), [file checks](https://github.com/bth0mp/fieldkit-mobile/pull/21) | Expand sources, verify provider imports and a full disconnected trip |
 | 4 · Privacy & power | [Backup exclusions](https://github.com/bth0mp/fieldkit-mobile/pull/28), battery mode | Benchmark battery and memory on older hardware |
 | 5 · Projects & speech | [Chat groups](https://github.com/bth0mp/fieldkit-mobile/pull/19), [read aloud](https://github.com/bth0mp/fieldkit-mobile/pull/26), project file picker and scoped search | Phone retrieval checks, playback on several engines, photo accuracy checks |
-| 6 · Tools | Unit converter, radio alphabet, SOS timing | Compass and offline navigation |
+| 6 · Tools | Unit converter, radio alphabet, SOS timing, magnetic compass, level and air pressure | Check sensors and rotation on hardware; offline navigation |
 | 7 · Images | [Local gallery](https://github.com/bth0mp/fieldkit-mobile/pull/21) | Test external saves, editing and cancellation |
 | 8 · Private transfer | [Encrypted single-note files](https://github.com/bth0mp/fieldkit-mobile/pull/22) | End-to-end provider tests, vault, pairing and sync |
 | 9 · Companions | [Reader and selection saver](https://github.com/bth0mp/fieldkit-mobile/pull/23) | Test extension in Chrome and import on Android |
@@ -36,7 +36,7 @@ Library search: choose specific linked or copied archives and text guides for th
 | Evidence | Ask library from Home with optional notes, ranked keyword matches, explicit passage review and a no-match stop. Select up to three ranked passages, share a bounded input, reopen numbered excerpts from history and flag missing or invalid citation numbers. Compare answer parts with saved passages, flag literal numbers missing from some or all cited passages and step through highlighted matches by source (not semantic verification). New attachments can reopen matching notes, TXT/MD and ZIM article text at the highlighted span, or report changed or unavailable originals without replacing the saved text. Failed ZIM citations can check one explicitly chosen Library archive for a matching edition and article text without changing history | Verify phone restart and revoked storage, persist relinks for moved files and check claim support. A source is not proof the answer is correct. |
 | Photo questions | One local photo, SmolVLM Q8 with a paired visual encoder, independent questions and transient answers | Real photo accuracy, picker and orientation tests on older phones |
 | Images | Optional image model, offline text-to-image with four prompt styles, exact prompt preview, discard before saving, latest image, local gallery, four color effects with before/after preview for kept images or a picked local photo, square crop placement, separate private save and PNG export control | Android picker and orientation tests, video, native early stop, device rendering, save destination testing and benchmarks |
-| Field tools | Unit conversion, radio spelling and SOS timing | Offline maps, compass, verified emergency materials |
+| Field tools | Unit conversion, radio spelling, SOS timing and foreground sensors with calibration guidance and stale reading checks | Sensor accuracy and lifecycle on phones, offline maps, verified emergency materials |
 
 ## Additional features, no paid tier
 
