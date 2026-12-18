@@ -25,6 +25,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val links = app.getSharedPreferences("linked-zims", 0)
     var linked by mutableStateOf(listLinks())
         private set
+    internal val home = HomeComposer()
+    internal var attaching by mutableStateOf(false)
     internal var page by mutableStateOf(Page.Home)
     internal var shortcutFrom = Page.Home
     internal var focusSearch by mutableStateOf(false)

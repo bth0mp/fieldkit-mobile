@@ -35,13 +35,14 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
     }
     val page = books.page
     fun go(target: Page) {
+        if (target != Page.Library) books.attaching = false
         if (target != page) books.shortcutFrom = page
         books.page = target
     }
     fun up() = go(page.backTo(books.shortcutFrom))
     BackHandler(page != Page.Home) { up() }
     when (page) {
-        Page.Home -> HomeScreen(chat, books, notes.size, ::go)
+        Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
         Page.Chats -> Chats(chat, { go(Page.Images) }) { go(Page.Library) }
         Page.Images -> Images(chat, ::up, { go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }

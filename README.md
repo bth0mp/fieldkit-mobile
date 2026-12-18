@@ -1,5 +1,9 @@
 # Fieldkit AI
 
+> I want someone to be able to take a five-year-old phone, prepare it once over Wi-Fi, put it in airplane mode, and have a genuinely useful AI assistant and an entire searchable reference library available wherever they go.
+
+That is our acceptance test, not a claim that all phones or archives work today. See [what works and what is left](docs/coverage.md).
+
 Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a passage into a conversation. No subscription or paid feature switches.
 
 ## Follow the build
@@ -18,7 +22,7 @@ Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. 
 
 On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches two checksum-pinned source archives. This is an ARM64 debug build, not a release.
 
-**Home** opens first. The fire-pit banner shows the phone’s date. Tap its search button to search the library. Swipe the shortcut card for chats, guides, image creation and notes. Tap a model tile to manage chat models or open the image workspace. Counts reflect what is stored on this phone.
+**Home** opens first. The fire-pit banner shows the phone’s date. Tap its search button to search the library. Use **Chat** to ask a new question directly or **Attach a guide** to pick a passage first. **Library** searches saved material. **Image** and **Note** open the prompt or editor for review before generating or saving. Switching modes keeps each draft separate in memory. Tap a model tile to manage chat models or open the image workspace. Counts reflect what is stored on this phone.
 
 **Chats** stays one tap away. Choose a downloaded model or open **Models**. The composer sends to the local CPU only. Chat history retains completed turns in private app storage; the model receives a bounded recent context, not a complete replay. Stop cancels an in-progress turn. Local models can be wrong.
 
