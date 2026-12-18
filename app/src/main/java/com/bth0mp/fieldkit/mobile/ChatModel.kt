@@ -61,7 +61,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal suspend fun measure(model: LocalModel) {
+    internal suspend fun measure(model: LocalModel): PhoneResult {
         refresh()
         check(engineIdle && model.canMeasure(present(model), fit(model)))
         measuring = true
@@ -70,6 +70,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             currentCoroutineContext().ensureActive()
             measurements[model.key] = result
             success(model)
+            return result
         } finally {
             measuring = false
             refresh()

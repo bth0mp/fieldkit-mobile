@@ -34,6 +34,9 @@ class Archive(private val open: () -> FileInputStream) {
 
     private val index by lazy { scanTitles("", 30000, {}, minOf(entries, 30000)) }
 
+    internal fun sampleTitle(query: String, checkActive: () -> Unit) =
+        scanTitles(query, 1, checkActive, minOf(entries, 30000)).firstOrNull()
+
     // Keep only a pointer page and a directory window, even for multi-GB files.
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
                             first: Int = 0, visit: ((Article, Int) -> Unit)? = null): List<Article> {

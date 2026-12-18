@@ -12,7 +12,9 @@ Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a
 
 1. In **Models → Offline setup**, start with one chat model that fits. Keep the app open. You can add more later.
 2. Open **Library → Guide resources** to find sites and save files over Wi-Fi. Use **Import guide pack** for UTF-8 `.txt` or `.md` files (up to 20 files, 1 MB each, 5 MB total). Existing files are not replaced. For Kiwix, use **Link ZIM folder** and build the article index while you have power.
-3. Scroll down on **Home → Offline readiness**. Run the checks to verify the active model’s size and SHA-256, sample your files and check storage. This samples one article per ZIM; it does not validate every entry or run inference.
+3. Scroll down on **Home → Offline readiness**. **Run file checks** verifies the active model’s size and SHA-256, samples one article per ZIM and checks storage. It doesn't run inference. Linked storage providers may need a network even to read a file.
+   - **Test local reply** runs the same fixed 48-token maximum test as Models → Test speed on the active pinned GGUF. Review the output yourself. This updates the speed result and records a successful run, not a chat. Other engines need a manual test in Chats.
+   - Enter a known phrase (up to 64 characters) → **Search and reopen**. This searches the first five imported TXT/MD bodies, then titles in the first 30,000 directory entries of the first copied ZIM. It reopens the first match through the citation reader and compares the content before showing an excerpt. It skips linked providers, notes, PDFs and article indexes. The phrase and excerpt stay in this sheet, never in the model prompt. Cancel or leave the foreground to stop a running test; native work may take time to return.
 4. Before relying on the phone, switch it to airplane mode yourself, make sure Wi-Fi is off, reopen the app, search for a known passage, and ask a question. Compare the answer to the saved excerpt. Check that any linked storage will travel with you.
 
 ## Follow the build
