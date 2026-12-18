@@ -27,7 +27,7 @@ private object LocalPdf : ActivityResultContracts.OpenDocument() {
 }
 
 @Composable
-internal fun ColumnScope.PdfReader(close: () -> Unit) {
+internal fun ColumnScope.PdfReader(attach: (Passage) -> String?, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val root = remember { File(context.noBackupFilesDir, "pdf-v1") }
     val shelf = remember { PdfShelf(root) }
@@ -55,7 +55,7 @@ internal fun ColumnScope.PdfReader(close: () -> Unit) {
     }
     val book = open
     if (book != null) {
-        key(book) { PdfPages(book) }
+        key(book) { PdfPages(book, attach) }
         return
     }
     fun change(action: suspend CoroutineScope.() -> Unit) {
@@ -124,7 +124,7 @@ internal fun ColumnScope.PdfReader(close: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.PdfPages(book: PdfBook) {
+private fun ColumnScope.PdfPages(book: PdfBook, attach: (Passage) -> String?) {
     val context = LocalContext.current.applicationContext
     var number by remember { mutableIntStateOf(1) }
     var term by remember { mutableStateOf("") }
@@ -171,12 +171,45 @@ private fun ColumnScope.PdfPages(book: PdfBook) {
                     if (term.isNotBlank()) key(term) {
                         PdfFind(book, number, result.count, term.trim()) { if (number == it) retry++ else number = it }
                     }
+                    key(term) {
+                        val parts = remember { pdfPassages(book, number, result, term) }
+                        if (parts.isNotEmpty()) PdfReview(parts, term.isNotBlank(), attach)
+                        else if (term.isNotBlank()) Text("No usable match on this page. Clear Find to review other passages.", color = Quiet)
+                    }
                     Text("Page $number · extracted text", color = Violet)
                     SelectionContainer { Text(result.text.ifBlank { "No text available." }) }
                 } else Text("Page view only. Text search requires Android 15 or newer.", color = Quiet)
             }
         }
     }
+}
+
+@Composable
+private fun PdfReview(parts: List<Passage>, match: Boolean, attach: (Passage) -> String?) {
+    var reviewing by remember { mutableStateOf(false) }
+    OutlinedButton({ reviewing = true }) { Text(if (match) "Review first match" else "Review page passages") }
+    if (!reviewing) return
+    var index by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val passage = parts[index]
+    AlertDialog(onDismissRequest = { reviewing = false }, title = { Text("Passage ${index + 1} of ${parts.size}") },
+        text = {
+            key(index, error) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    error?.let { Text(it) }
+                    Text(passage.title, color = Violet)
+                    Text("Only this text goes to your draft. Sending keeps a copy in chat even if you remove the PDF.", color = Quiet)
+                    if (parts.size > 1) Row {
+                        TextButton({ index = (index - 1).coerceAtLeast(0) }, enabled = index > 0) { Text("Previous") }
+                        TextButton({ index = (index + 1).coerceAtMost(parts.lastIndex) }, enabled = index < parts.lastIndex) { Text("Next") }
+                    }
+                    SelectionContainer { Text(passage.body) }
+                }
+            }
+        }, dismissButton = { TextButton({ reviewing = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({
+            if (parts[index] == passage) error = attach(passage)
+        }) { Text("Attach to chat") } })
 }
 
 @Composable

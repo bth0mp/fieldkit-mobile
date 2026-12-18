@@ -80,7 +80,8 @@ class PdfPageService : Service() {
     }
 }
 
-internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "", val hits: List<PdfHit> = emptyList())
+internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "",
+                              val hits: List<PdfHit> = emptyList(), val renderHash: String = "")
 
 // Poll before each read so a stalled renderer cannot keep a canceled reader waiting.
 private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelFileDescriptor.AutoCloseInputStream(fd) {
@@ -130,7 +131,11 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                             val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
                             val image = createBitmap(w, h)
                             image.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-                            PdfResult(count, image, text)
+                            val hash = if (text.isBlank()) "" else {
+                                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(pixels)
+                                "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
+                            }
+                            PdfResult(count, image, text, renderHash = hash)
                         }
                     }
                 }

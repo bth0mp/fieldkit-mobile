@@ -6,7 +6,8 @@ import java.util.concurrent.CancellationException
 
 // These are comparisons against the current shelf, never paths or grants to open.
 data class SourceLink(val key: String, val digest: String, val start: Int, val length: Int,
-                      val edition: String = "", val cluster: Int = -1, val blob: Int = -1, val html: Boolean = false)
+                      val edition: String = "", val cluster: Int = -1, val blob: Int = -1, val html: Boolean = false,
+                      val pdfPage: Int? = null)
 
 internal fun fingerprint(text: String) = BigInteger(1, MessageDigest.getInstance("SHA-256")
     .digest(text.toByteArray())).toString(16)
@@ -34,7 +35,8 @@ internal fun Passage.slice(label: String, start: Int, end: Int): Passage {
 }
 
 internal fun List<SourceLink>.encodeLinks() = joinToString(";") {
-    "${it.key}:${it.digest}:${it.start}:${it.length}:${it.edition}:${it.cluster}:${it.blob}:${it.html}"
+    "${it.key}:${it.digest}:${it.start}:${it.length}:${it.edition}:${it.cluster}:${it.blob}:${it.html}" +
+        (it.pdfPage?.let { page -> ":$page" } ?: "")
 }
 
 private val hash = Regex("[0-9a-f]{1,64}")
@@ -44,7 +46,7 @@ internal fun decodeLinks(value: String): List<SourceLink> {
     if (entries.size > 3) return emptyList()
     return entries.map { entry ->
         val fields = entry.split(':', limit = 9)
-        if (fields.size != 8 || !hash.matches(fields[0]) || !hash.matches(fields[1])) return emptyList()
+        if (fields.size !in 8..9 || !hash.matches(fields[0]) || !hash.matches(fields[1])) return emptyList()
         val link = SourceLink(fields[0], fields[1], fields[2].toIntOrNull() ?: return emptyList(),
             fields[3].toIntOrNull() ?: return emptyList(), fields[4], fields[5].toIntOrNull() ?: return emptyList(),
             fields[6].toIntOrNull() ?: return emptyList(), fields[7].toBooleanStrictOrNull() ?: return emptyList())
@@ -52,7 +54,11 @@ internal fun decodeLinks(value: String): List<SourceLink> {
         if (link.edition.isEmpty()) {
             if (link.cluster != -1 || link.blob != -1 || link.html) return emptyList()
         } else if (!hash.matches(link.edition) || link.cluster < 0 || link.blob < 0) return emptyList()
-        link
+        if (fields.size == 9) {
+            val page = fields[8].toIntOrNull() ?: return emptyList()
+            if (page < 1 || link.edition.isNotEmpty() || link.start + link.length > PDF_TEXT) return emptyList()
+            link.copy(pdfPage = page)
+        } else link
     }
 }
 
@@ -62,9 +68,10 @@ internal sealed interface Original {
     data object Unavailable : Original
 }
 
-internal class Citation(private val link: SourceLink, val saved: String) {
+internal class Citation(val link: SourceLink, val saved: String) {
     fun open(sources: List<ShelfSource>, checkActive: () -> Unit = {}): Original {
         checkActive()
+        if (link.pdfPage != null) return Original.Unavailable
         val source = sources.firstOrNull { fingerprint(it.identity) == link.key } ?: return Original.Unavailable
         return try {
             val text = if (link.edition.isEmpty()) requireNotNull(source.text).invoke() else {

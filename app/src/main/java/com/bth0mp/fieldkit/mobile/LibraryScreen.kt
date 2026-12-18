@@ -98,8 +98,16 @@ private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    fun attachToChat(excerpt: Passage): String? {
+        if (chat.thread.project.isNotBlank()) return "Use Project files in Chats to search this project, or start a new chat first."
+        if (chat.source != null || chat.organizing || chat.busy) return "Finish the current action or detach the existing passage in Chats first."
+        chat.source = excerpt
+        chat.recent = false
+        vm.page = Page.Chats
+        return null
+    }
     if (pdf && !vm.attaching) {
-        PdfReader { pdf = false }
+        PdfReader(::attachToChat) { pdf = false }
         return
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
@@ -137,14 +145,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.home.attach(excerpt)
                 vm.attaching = false
                 vm.page = Page.Home
-            } else if (chat.thread.project.isNotBlank()) {
-                vm.error = "Use Project files in Chats to search this project, or start a new chat first."
-            } else if (chat.source != null || chat.organizing || chat.busy) {
-                vm.error = "Finish the current action or detach the existing passage in Chats first."
-            } else {
-                chat.source = excerpt
-                vm.page = Page.Chats
-            }
+            } else vm.error = attachToChat(excerpt)
         }
         val label = if (vm.attaching) "Attach passage" else "Ask about this passage"
         val enabled = vm.attaching || !chat.busy

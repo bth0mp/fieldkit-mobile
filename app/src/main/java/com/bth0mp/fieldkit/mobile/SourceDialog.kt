@@ -7,9 +7,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +60,8 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                     if (citations.isEmpty()) Text("Saved text only. No original link was recorded.", color = Quiet)
                     SelectionContainer { Text(turn.excerpt) }
                 }
+            } else if (citation.link.pdfPage != null) key(citation) {
+                PdfOriginal(citation, citation.link.pdfPage)
             } else key(citation, books.files, books.linked, notes) {
                 val sources = remember { books.sources() + localSources(notes, true) }
                 val result by produceState<Original?>(null) {
@@ -76,6 +81,49 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                 }
             }
         }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
+}
+
+@Composable
+private fun PdfOriginal(citation: Citation, number: Int) {
+    val context = LocalContext.current.applicationContext
+    val result by produceState<PdfReturn?>(null) {
+        value = originalRead.withLock {
+            withContext(Dispatchers.IO) {
+                try {
+                    val shelf = PdfShelf(File(context.noBackupFilesDir, "pdf-v1"))
+                    citation.openPdf(shelf.books()) { book, page -> requestPdf(context, book, page) }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { PdfReturn(Original.Unavailable) }
+                catch (_: OutOfMemoryError) { PdfReturn(Original.Unavailable) }
+            }
+        }
+    }
+    val current = result
+    if (current == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    var layout by remember { mutableStateOf(false) }
+    val image = current.page?.image
+    val source = current.original
+    if (source is Original.Found && image != null) {
+        Column {
+            OutlinedButton({ layout = !layout }) {
+                Text(if (layout) "Show highlighted text" else "Show page $number layout")
+            }
+            if (layout) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Image(image.asImageBitmap(), "PDF page $number", Modifier.heightIn(max = 3000.dp).fillMaxWidth()
+                        .aspectRatio(image.width.toFloat() / image.height))
+                }
+            } else OriginalReader(source)
+        }
+    } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (source == Original.Changed) "Page $number changed or renders differently."
+            else "Page $number unavailable. Check the private PDF copy and available memory.")
+        Text("Saved excerpt", color = Violet)
+        SelectionContainer { Text(citation.saved) }
+    }
 }
 
 @Composable
