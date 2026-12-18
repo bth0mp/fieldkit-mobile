@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                         val draft = model.draft
                         val notes = model.notes
                         when {
-                            draft != null -> Editor(model, draft)
+                            draft != null -> Editor(model, draft, chat)
                             note != null -> Reader(model, note)
                             notes != null -> Dashboard(model, notes, chat, books)
                             model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -132,7 +132,9 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
 }
 
 @Composable
-private fun ColumnScope.Editor(model: NotebookModel, draft: String) {
+private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatModel) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft)) }
+    var writing by remember { mutableStateOf<WritingRequest?>(null) }
     var discard by remember { mutableStateOf(false) }
     var rejected by remember(draft) { mutableStateOf(false) }
     val note = model.selected
@@ -148,10 +150,13 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String) {
         TextButton(onClick = ::close) { Text("Cancel") }
         Label(if (note == null) "NEW NOTE" else "EDIT NOTE ${note.id}")
     }
-    OutlinedTextField(draft, {
-        if (!model.busy) {
-            rejected = it.length > MAX_LENGTH
-            if (!rejected) model.draft = it
+    OutlinedTextField(field, {
+        if (!model.busy && writing == null) {
+            rejected = it.text.length > MAX_LENGTH
+            if (!rejected) {
+                field = it
+                model.draft = it.text
+            }
         }
     }, Modifier.fillMaxWidth().weight(1f),
         readOnly = model.busy, label = { Text("Write or paste text") },
@@ -160,6 +165,27 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String) {
             !valid && draft.isNotBlank() -> "Remove invalid characters before saving."
             else -> "${draft.length} / $MAX_LENGTH"
         }) }, isError = rejected || (!valid && draft.isNotBlank()))
+    fun syncField(cursor: Int) {
+        val text = model.draft ?: return
+        field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(cursor.coerceIn(0, text.length)))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({
+            val selection = field.selection
+            chat.refresh()
+            writing = if (selection.collapsed) WritingRequest(note, field.text)
+                else WritingRequest(note, field.text, selection.min, selection.max)
+        }, enabled = valid && !model.busy) { Text("Writing help") }
+        model.undoEdit?.let { edit ->
+            TextButton({ model.undoWriting(); syncField(edit.request.end) }, enabled = !model.busy) { Text("Undo change") }
+        }
+    }
+    writing?.let { request ->
+        WritingDialog(chat, request, { writing = null }) { edit ->
+            model.applyWriting(edit)
+            syncField(request.start + edit.replacement.length)
+        }
+    }
     Button(onClick = model::save, enabled = valid && changed && !model.busy,
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) {
         Text(if (note == null) "Save note" else "Save changes")

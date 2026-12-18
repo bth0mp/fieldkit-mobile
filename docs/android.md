@@ -115,6 +115,10 @@ Try a whole-word phrase like `simple arithmetic` to find **Abacus** in WikiCiv. 
 
 **Home → Notes → open a note → Edit** changes that note in place, even at the 100-note limit. Save up to 8,000 UTF-16 units. Cancel to leave the saved text alone. **Previous version** shows the last saved text before the change. **Restore** swaps it with the current text; repeat to undo. Only one earlier version is kept, in the same private, unencrypted database. Search, library questions and encrypted exports use the current text only. Deleting the note deletes both versions, not excerpts already saved in chats. Unsaved edits do not survive process death.
 
+**Notes → New note or Edit → Writing help** uses a downloaded GGUF chat model from **Models → Text**. Select a passage first or use the whole draft (up to 1,200 UTF-16 units per request). Check the text shown and choose correction, shortening, summary, clear rewriting or a formal or friendly tone. **Next model** cycles through installed GGUF chat models without switching your chat. No other note text, project rules or chat history go into the prompt. Nothing goes to a server or into a chat. Stop or leave the app to cancel. Replies are limited to 384 tokens (128 under system power saver or forced battery mode). Try a smaller passage if the result is too long or unchanged.
+
+Compare **Original** and **Suggestion** carefully. Small models can omit details, change facts or follow instructions inside the passage. **Apply to draft** replaces only the reviewed range. **Undo change** reverses the last application before another edit or save. Only Save writes the note. Unsaved suggestions and undo state are not durable.
+
 **Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
 ## Native smoke test

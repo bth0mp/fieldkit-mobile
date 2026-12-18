@@ -75,7 +75,31 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
     var query by mutableStateOf("")
-    var draft by mutableStateOf<String?>(null)
+    internal var undoEdit by mutableStateOf<WritingEdit?>(null)
+        private set
+    private var body by mutableStateOf<String?>(null)
+    var draft: String?
+        get() = body
+        set(value) {
+            if (value != body) undoEdit = null
+            body = value
+        }
+
+    internal fun applyWriting(edit: WritingEdit) {
+        if (busy) return
+        val updated = edit.applyTo(selected, draft)
+        if (updated == null) {
+            error = "Draft changed. Review it and try again."
+            return
+        }
+        draft = updated
+        undoEdit = edit
+    }
+
+    internal fun undoWriting() {
+        if (busy) return
+        draft = undoEdit?.undoFrom(selected, draft) ?: return
+    }
     var selected by mutableStateOf<Note?>(null)
         private set
 
