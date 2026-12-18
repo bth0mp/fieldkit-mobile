@@ -6,7 +6,7 @@ This is an engineering backlog, not a release announcement. The Android review b
 
 | Area | In the review build | Still needed |
 | --- | --- | --- |
-| Chat | Local CPU generation, streaming, stop control, more than one saved thread, history, model selection | Edit, retry, share/export, pin, full conversation search, context controls and generation settings |
+| Chat | Local CPU generation, streaming, stop control, more than one saved thread, history search with jumps to matching turns and saved sources, model selection | Edit, retry, share/export, pin, context controls and generation settings |
 | Models | Dedicated tab, public Hugging Face search, owner/repository lookup, file size and SHA-256 check, per-file phone estimates, foreground batch setup, local selection and removal | Local model import, GGUF chat models, runtime benchmarks, GPU and NPU paths, pause/resume, background downloads, model cards, multimodal models |
 | Reference | Read-only persistent ZIM links, copy imports, setup guide and companion apps. Browse titles in supported ZIM archives; open and search article text; attach one passage. Local notes, Markdown and text guides | Large and split archives, aliases, XZ, across-archive search, full-text index, PDF pages, OCR, multiple sources and better navigation |
 | Evidence | Save an excerpt with a completed turn and display the exact text sent | Check claim support, link back to the live original and distinguish missing or changed files. A source is not proof the answer is correct. |
