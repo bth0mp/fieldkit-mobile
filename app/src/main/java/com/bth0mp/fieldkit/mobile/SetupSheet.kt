@@ -47,7 +47,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                             if (model == pick && fit.status == "Likely fits") Text("Recommended", fontSize = 12.sp, color = Violet)
                             Text(model.name, fontWeight = FontWeight.Medium)
                             Text(model.advice(), color = Quiet, fontSize = 13.sp)
-                            Text("${model.label}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
+                            Text("${capacity.downloadLabel(model)}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
                         }
                         Checkbox(selected, null, enabled = fit.allowed || selected)
                     }
@@ -59,12 +59,16 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
             }
             val hint = when {
                 plan.files.isEmpty() -> "Choose files above"
-                plan.bytes + 150_000_000L >= capacity.disk -> "Not enough storage. Select fewer files."
+                plan.bytes + STORAGE_RESERVE >= capacity.disk -> "Not enough storage. Select fewer files."
                 !plan.ready -> "Check memory warnings above."
-                else -> "${plan.files.size} selected  ·  ${(plan.bytes + 999999) / 1000000} MB total"
+                else -> "${plan.files.size} selected  ·  ${(plan.bytes + 999999) / 1000000} MB remaining"
             }
             Text(hint, Modifier.padding(vertical = 10.dp), fontSize = 14.sp)
-            Button({ vm.downloadBatch(plan.files); close() }, Modifier.fillMaxWidth(), enabled = plan.ready) { Text("Download selected") }
+            val resume = plan.files.any { capacity.savedBytes(it) > 0 }
+            if (resume) Text("Saved progress will be used if supported. Otherwise files restart from zero.", color = Quiet, fontSize = 13.sp)
+            Button({ vm.downloadBatch(plan.files); close() }, Modifier.fillMaxWidth(), enabled = plan.ready) {
+                Text(if (resume) "Continue selected" else "Download selected")
+            }
         }
     }
 }
