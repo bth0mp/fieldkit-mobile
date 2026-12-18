@@ -11,6 +11,18 @@ internal fun Note.revise(body: String?, commit: (Long, Long, String) -> Boolean)
     return copy(text = body, revision = revision + 1)
 }
 
+internal fun Note.togglePin(commit: (Note) -> Boolean): Note? =
+    if (commit(this)) copy(pinned = !pinned) else null
+
+internal fun noteResults(notes: List<Note>, query: String, pinnedOnly: Boolean): List<Pair<Note, Int?>> {
+    val term = query.trim()
+    return notes.mapNotNull { note ->
+        if (pinnedOnly && !note.pinned) return@mapNotNull null
+        val line = matchingLine(note.text, term)
+        if (line == null && term.isNotEmpty()) null else note to line
+    }.sortedByDescending { it.first.pinned }
+}
+
 fun matchingLine(text: String, query: String): Int? {
     val term = query.trim()
     if (term.isEmpty()) return null

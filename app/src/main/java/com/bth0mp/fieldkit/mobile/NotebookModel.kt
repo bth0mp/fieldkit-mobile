@@ -14,17 +14,23 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class Note(val id: Long, val text: String, val revision: Long = 0)
+data class Note(val id: Long, val text: String, val revision: Long = 0, val pinned: Boolean = false)
 
-private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 2) {
+private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
         addHistory(db)
+        addPins(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion != 1 || newVersion != 2) throw SQLiteException("Unsupported notebook version")
-        addHistory(db)
+        if (oldVersion !in 1..2 || newVersion != 3) throw SQLiteException("Unsupported notebook version")
+        if (oldVersion == 1) addHistory(db)
+        addPins(db)
+    }
+
+    private fun addPins(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
     }
 
     private fun addHistory(db: SQLiteDatabase) {
@@ -33,24 +39,32 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
     }
 
     fun read(): List<Note> = readableDatabase.rawQuery(
-        "SELECT id, body, revision FROM notes ORDER BY id DESC", null
+        "SELECT id, body, revision, pinned FROM notes ORDER BY id DESC", null
     ).use { rows ->
-        buildList { while (rows.moveToNext()) add(Note(rows.getLong(0), rows.getString(1), rows.getLong(2))) }
+        buildList {
+            while (rows.moveToNext()) add(Note(rows.getLong(0), rows.getString(1), rows.getLong(2), rows.getInt(3) == 1))
+        }
     }
 
+    private val current = "id = ? AND revision = ? AND pinned = ?"
+    private fun Note.keys() = arrayOf(id.toString(), revision.toString(), if (pinned) "1" else "0")
+
     fun previous(note: Note): String? = readableDatabase.rawQuery(
-        "SELECT previous FROM notes WHERE id = ? AND revision = ?", note.keys()
+        "SELECT previous FROM notes WHERE $current", note.keys()
     ).use { if (it.moveToFirst()) it.getString(0) else null }
 
-    private fun Note.keys() = arrayOf(id.toString(), revision.toString())
+    fun togglePin(note: Note): Boolean = writableDatabase.compileStatement(
+        "UPDATE notes SET pinned = 1 - pinned WHERE $current"
+    ).use {
+        it.bindAllArgsAsStrings(note.keys())
+        it.executeUpdateDelete() == 1
+    }
 
     // One statement rotates history and changes the body, or does neither.
-    fun replace(id: Long, revision: Long, body: String): Boolean = writableDatabase.compileStatement(
-        "UPDATE notes SET previous = body, body = ?, revision = revision + 1 WHERE id = ? AND revision = ?"
+    fun replace(note: Note, body: String): Boolean = writableDatabase.compileStatement(
+        "UPDATE notes SET previous = body, body = ?, revision = revision + 1 WHERE $current"
     ).use {
-        it.bindString(1, body)
-        it.bindLong(2, id)
-        it.bindLong(3, revision)
+        it.bindAllArgsAsStrings(arrayOf(body, *note.keys()))
         it.executeUpdateDelete() == 1
     }
 
@@ -60,7 +74,7 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
     }
 
     fun remove(note: Note) {
-        if (writableDatabase.delete("notes", "id = ? AND revision = ?", note.keys()) != 1) {
+        if (writableDatabase.delete("notes", current, note.keys()) != 1) {
             throw SQLiteException("Missing or changed note")
         }
     }
@@ -75,6 +89,20 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
     var query by mutableStateOf("")
+    var pinnedOnly by mutableStateOf(false)
+
+    internal fun togglePin(note: Note) {
+        if (selected != note || draft != null || transfer != null || previous != null) return
+        change({ note.togglePin(store::togglePin) }) { saved ->
+            if (saved == null) {
+                error = "Note changed or missing. Reopen the app to refresh."
+            } else {
+                notes = notes?.map { if (it.id == saved.id) saved else it }
+                selected = saved
+            }
+        }
+    }
+
     internal var undoEdit by mutableStateOf<WritingEdit?>(null)
         private set
     private var body by mutableStateOf<String?>(null)
@@ -142,7 +170,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     private fun update(note: Note, body: String) {
         if (body == note.text || !canSave(body)) return
-        change({ note.revise(body, store::replace) }) { saved ->
+        change({ note.revise(body) { _, _, text -> store.replace(note, text) } }) { saved ->
             if (saved == null) {
                 error = "Note changed or missing. Nothing saved. Copy any draft before reopening the app."
             } else {
@@ -160,6 +188,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         change({ store.add(body) }) {
             notes = listOf(it) + current
             query = ""
+            pinnedOnly = false
             saved()
         }
     }
