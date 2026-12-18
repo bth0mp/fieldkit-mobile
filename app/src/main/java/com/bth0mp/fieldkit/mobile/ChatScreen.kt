@@ -117,7 +117,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
     if (vm.source != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Mark.Book, Violet, 18)
-            Text(vm.source!!.title, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(vm.source!!.let { if (it.sourceCount > 1) "${it.sourceCount} sources" else it.title }, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Action(Mark.Close, "Detach passage", !vm.busy) { vm.source = null }
         }
     }
@@ -150,10 +150,10 @@ private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
             TextButton(onClick = { reading = true }, modifier = Modifier.align(Alignment.End)) {
                 Glyph(Mark.Book, Violet, 17)
                 Spacer(Modifier.width(8.dp))
-                Text(turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (turn.sourceCount > 1) "${turn.sourceCount} sources" else turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading) AlertDialog(onDismissRequest = { reading = false }, title = { Text("Source passage") },
+        if (reading) AlertDialog(onDismissRequest = { reading = false }, title = { Text(if (turn.sourceCount > 1) "Source passages" else "Source passage") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(turn.reference, color = Violet)
                 Spacer(Modifier.height(12.dp))
