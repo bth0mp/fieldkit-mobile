@@ -5,7 +5,7 @@ import org.junit.Test
 
 class OfflineTest {
     private val small = Capacity(2_000_000_000L, 960_000_000L, 480_000_000L, false)
-    private val large = Capacity(12_000_000_000L, 6_000_000_000L, 20_000_000_000L, false)
+    private val large = Capacity(12_000_000_000L, 6_000_000_000L, 30_000_000_000L, false)
     @Test fun recommendWithinBudget() {
         assertEquals("SmolLM2 135M", small.recommended()?.name)
         assertNull(small.copy(low = true).recommended())

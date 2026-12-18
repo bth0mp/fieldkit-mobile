@@ -6,6 +6,9 @@ import java.util.Locale
 internal const val snapshotDate = "2026-12-18"
 internal data class Popularity(val downloads: Long?, val likes: Long?, val trend: Long?, val created: String)
 internal val snapshots = mapOf(
+    "bartowski/SmolLM2-360M-Instruct-GGUF" to Popularity(42167, 8, 0, "2024-10-31"),
+    "Qwen/Qwen2.5-1.5B-Instruct-GGUF" to Popularity(1281782, 234, 2, "2024-09-17"),
+    "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF" to Popularity(67958, 40, 0, "2024-11-09"),
     "Qwen/Qwen2.5-0.5B-Instruct-GGUF" to Popularity(856715, 174, 1, "2024-09-17"),
     "bartowski/SmolLM2-135M-Instruct-GGUF" to Popularity(212878, 25, 1, "2024-10-31"),
     "litert-community/SmolLM2-135M-Instruct" to Popularity(3325, 4, 0, "2026-05-06"),
@@ -59,7 +62,7 @@ internal fun ramLabel(bytes: Long, roundUp: Boolean = false): String {
 
 // Language support of known base model families, not a claim about every conversion.
 internal fun multilingual(repo: String): Boolean = repo in setOf(
-    "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+    "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
     "litert-community/Qwen2-0.5B-Instruct", "litert-community/Qwen2.5-1.5B-Instruct",
     "litert-community/Qwen3-0.6B", "litert-community/Qwen3-4B-Instruct-2507",
     "litert-community/SmolLM3-3B", "litert-community/Phi-4-mini-instruct",

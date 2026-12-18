@@ -39,6 +39,26 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     var capacity by mutableStateOf(app.capacity())
         private set
     fun refresh() { capacity = getApplication<Application>().capacity() }
+    internal var measuring by mutableStateOf(false)
+        private set
+    internal val measurements = mutableStateMapOf<String, PhoneResult>()
+    internal val engineIdle get() = !busy && !rendering && !dictating && !measuring && downloading == null
+
+    internal suspend fun measure(model: LocalModel) {
+        refresh()
+        check(engineIdle && model.canMeasure(present(model), fit(model)))
+        measuring = true
+        try {
+            val result = withContext(Dispatchers.Default) { model.phoneCheck(root) }
+            currentCoroutineContext().ensureActive()
+            measurements[model.key] = result
+            success(model)
+        } finally {
+            measuring = false
+            refresh()
+        }
+    }
+
     internal var dictating by mutableStateOf(false)
     internal var voiceReady by mutableStateOf(voiceModel.location(root).length() == voiceModel.size)
         private set
@@ -87,7 +107,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private val exports = GalleryExport<android.graphics.Bitmap>()
 
     fun createPicture() {
-        if (dictating || imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
+        if (measuring || dictating || imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
         val prompt = description.trim()
         rendering = true
         viewModelScope.launch {
@@ -327,7 +347,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
     fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
-        if (dictating || downloading != null || busy || rendering) return
+        if (measuring || dictating || downloading != null || busy || rendering) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
@@ -376,11 +396,12 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun uninstall(model: LocalModel) {
-        if (dictating || busy || rendering || downloading != null || !present(model)) return
+        if (measuring || dictating || busy || rendering || downloading != null || !present(model)) return
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
         refresh()
         if (model == voiceModel) { voiceReady = false; return }
         if (model == pictureModel) { pictureReady = false; return }
+        measurements.remove(model.key)
         installed = installed - model
         if (active == model) {
             active = installed.firstOrNull()
@@ -448,7 +469,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send() {
-        if (dictating || busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
+        if (measuring || dictating || busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
         val model = active ?: run { models = ModelTab.Text; return }
         if (rendering || !canRun(model)) return
         val question = draft.trim()

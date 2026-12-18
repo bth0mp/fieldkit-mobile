@@ -6,7 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
-// Both pinned instruction models use ChatML. Never interpret a delimiter from a source as a role.
+// The pinned instruction models use ChatML. Never interpret a delimiter from a source as a role.
 internal fun chatMl(system: String, history: List<Turn>, prompt: String) = buildString {
     fun message(role: String, body: String) {
         append("<|im_start|>").append(role).append('\n')
@@ -19,12 +19,12 @@ internal fun chatMl(system: String, history: List<Turn>, prompt: String) = build
 }.encodeToByteArray()
 
 internal suspend fun LocalModel.replyGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
-                                         display: (String) -> Unit): String {
+                                         limit: Int = options.length.tokens ?: 384, display: (String) -> Unit): String {
     val task = currentCoroutineContext()
     check(isGgufChat() && checkModel(root, this) { task.ensureActive() } == ModelCheck.Verified)
     val buffer = ByteArrayOutputStream()
     NativeCpu.chat(location(root).absolutePath, chatMl(options.instructions, history, prompt),
-        options.length.tokens ?: 384, options.style.heat?.toFloat() ?: 0.0f) { piece ->
+        limit, options.style.heat?.toFloat() ?: 0.0f) { piece ->
         if (task.isActive && piece.isNotEmpty()) {
             buffer.write(piece)
             // A token may end midway through a UTF-8 code point.

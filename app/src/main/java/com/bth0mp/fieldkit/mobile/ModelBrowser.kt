@@ -30,6 +30,8 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     var setup by remember { mutableStateOf(false) }
     var terms by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var checkTarget by remember { mutableStateOf<LocalModel?>(null) }
+    checkTarget?.let { model -> PhoneCheckDialog(vm, model) { checkTarget = null } }
     var download by remember { mutableStateOf<LocalModel?>(null) }
     var discard by remember { mutableStateOf<LocalModel?>(null) }
     var remove by remember { mutableStateOf<LocalModel?>(null) }
@@ -62,7 +64,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     BackHandler(repos != null || vm.searching || vm.keywords.isNotEmpty()) { back() }
     Heading("Models") {
         if (vm.keywords.isNotEmpty() || live || vm.searching) TextButton(onClick = ::reset) { Text("Clear") }
-        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.downloading == null && !vm.busy && !vm.rendering && !vm.dictating) {
+        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.engineIdle) {
             Text("Offline setup")
         }
     }
@@ -110,7 +112,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                 hit?.stats?.let { Text(it.caption(ranking), color = Quiet, fontSize = 13.sp) }
             }
             if (!vm.searching && vm.choices.isEmpty()) item { Text("No supported files. Try the GGUF catalog or a public LiteRT-LM file under 4 GB.", color = Quiet) }
-            items(vm.choices) { model -> ModelRow(vm, model, model.file, { choose(model) }) }
+            items(vm.choices) { model -> ModelRow(vm, model, model.file, { choose(model) }, test = { checkTarget = model }) }
         } else {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -146,7 +148,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             val (paused, options) = missing.partition { vm.capacity.savedBytes(it) > 0 }
             if (local.isNotEmpty()) item { Section("On this phone") }
             items(local.sortedByDescending { it == vm.active }.rankedFiles(ranking)) { model ->
-                ModelRow(vm, model, model.name, { choose(model) }, { remove = model }, ranking)
+                ModelRow(vm, model, model.name, { choose(model) }, { remove = model }, ranking, test = { checkTarget = model })
             }
             if (paused.isNotEmpty()) item { Section(if (transfer == null) "Paused downloads" else "Saved progress") }
             items(paused.rankedFiles(ranking)) { model -> ModelRow(vm, model, model.name, { choose(model) }, { discard = model }, ranking) }
@@ -237,10 +239,11 @@ internal fun RepoLink(repo: String, title: String) {
 }
 
 @Composable
-private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null, order: Ranking = Ranking.Smart) {
+private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null,
+                     order: Ranking = Ranking.Smart, test: (() -> Unit)? = null) {
     val local = vm.present(model)
     val fit = vm.fit(model)
-    val enabled = vm.downloading == null && !vm.busy && !vm.rendering && !vm.dictating
+    val enabled = vm.engineIdle
     val action = when {
         local && model == voiceModel -> "Chats"
         local -> if (model == pictureModel) "Create" else "Use"
@@ -261,6 +264,13 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
                 fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
             TextButton(choose, enabled = enabled && (local || fit.allowed)) { Text(action) }
             if (remove != null) Action(Mark.Close, if (local) "Remove ${model.name}" else "Discard ${model.name}", enabled, remove)
+        }
+        if (test != null && local && model.isGgufChat()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(vm.measurements[model.key]?.label ?: "Check response time offline", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = Quiet)
+                TextButton(test, enabled = enabled && model.canMeasure(local, fit)) { Text("Test speed") }
+            }
         }
     }
     HorizontalDivider(color = Rule)

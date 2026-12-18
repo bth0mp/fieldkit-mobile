@@ -7,7 +7,7 @@ class CpuChatTest {
     @Test fun onlyPinnedChatFilesCanReachLlama() {
         val phone = Capacity(4_000_000_000, 2_000_000_000, 3_000_000_000, false)
         val files = catalog.filter { it.file.endsWith(".gguf") }
-        assertEquals(2, files.size)
+        assertEquals(5, files.size)
         for (model in files) {
             assertTrue(model.isGgufChat())
             assertTrue(model.key.endsWith(".gguf"))
@@ -17,6 +17,20 @@ class CpuChatTest {
         }
         assertFalse(pictureModel.isGgufChat())
         assertFalse(catalog.first { it.file.endsWith(".litertlm") }.isGgufChat())
+    }
+
+    @Test fun largerAndSpecializedModelsHaveDistinctRoles() {
+        val coder = ggufChat.single { it.repo.contains("Coder") }
+        assertTrue(coder.matchesModel("code"))
+        assertFalse(coder.advice().contains("Community"))
+        val small = ggufChat.single { it.name.contains("360M") }
+        assertTrue(small.size < 300_000_000L)
+        val larger = ggufChat.single { it.name.contains("1.5B") }
+        assertTrue(larger.matchesModel("multilingual"))
+        assertFalse(Capacity(2_000_000_000, 900_000_000, 5_000_000_000, false).fit(larger).allowed)
+        val phone = Capacity(4_000_000_000L, coder.memoryBudget(), 5_000_000_000L, false)
+        assertNotEquals(coder, phone.recommended())
+        for (model in ggufChat) assertEquals(listOf(model), modelFiles(model.repo))
     }
 
     @Test fun chatTemplateKeepsThePassageAndEscapesRoleDelimiters() {

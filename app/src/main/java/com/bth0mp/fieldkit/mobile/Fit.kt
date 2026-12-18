@@ -12,11 +12,14 @@ val pictureModel = LocalModel("Stable Diffusion 1.5 · LCM", "mpastusiak/sd-1.5-
     "84dcd46827cf0d82efe6a440e635603c2482da47adcca8ebf563e33f0c7d524f")
 
 fun LocalModel.advice() = when (this) {
-    ggufChat.first() -> "Smallest chat download • simple prompts"
-    ggufChat.last() -> "Multilingual chat • compact CPU model"
     voiceModel -> "Offline dictation • up to 30 seconds"
     pictureModel -> "Offline images • 384 × 384"
     else -> when (name) {
+        "SmolLM2 135M · GGUF Q4" -> "Smallest chat download • simple prompts"
+        "SmolLM2 360M · GGUF Q4" -> "Short answers • small download for older phones"
+        "Qwen 2.5 0.5B · GGUF Q4" -> "Multilingual chat • compact CPU model"
+        "Qwen 2.5 1.5B · GGUF Q4" -> "Multilingual writing and guide summaries • more RAM"
+        "Qwen 2.5 Coder 0.5B · GGUF Q4" -> "Explain short code snippets • check results before use"
         "LFM2.5 350M" -> "Short answers and extracting facts"
         "Granite 4.0 350M" -> "Short prompts • limited context"
         "Qwen2 0.5B" -> "Everyday chat on older phones"
@@ -44,9 +47,10 @@ fun Capacity.plan(chosen: List<LocalModel>, installed: Set<String>): DownloadPla
     return DownloadPlan(files, ready, bytes)
 }
 
-// Pick a general chat model; users can opt in to the specialist reasoning model.
+// Pick a general chat model; users can opt in to specialist code and reasoning models.
 fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNull {
-    !it.name.startsWith("DeepSeek") && it.name != "Phi-4 Mini" && fit(it, it.sha in installed).status == "Likely fits"
+    !it.name.startsWith("DeepSeek") && !it.name.contains("Coder") && it.name != "Phi-4 Mini" &&
+        fit(it, it.sha in installed).status == "Likely fits"
 }
 
 fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel + voiceModel)
