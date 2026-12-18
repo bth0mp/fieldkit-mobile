@@ -278,11 +278,11 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatSheets(vm: ChatModel) {
+fun ChatSheets(vm: ChatModel, books: LibraryModel) {
     if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
-            History(vm)
+            History(vm, books)
         }
     }
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) },
@@ -290,7 +290,7 @@ fun ChatSheets(vm: ChatModel) {
 }
 
 @Composable
-private fun History(vm: ChatModel) {
+private fun History(vm: ChatModel, books: LibraryModel) {
     var editing by remember { mutableStateOf<ThreadLog?>(null) }
     var project by remember { mutableStateOf<String?>(null) }
     val projects = remember(vm.history) { vm.history.projects() }
@@ -326,6 +326,7 @@ private fun History(vm: ChatModel) {
             shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
         if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {
+            if (selected != null) key(selected) { ProjectExportAction(vm, books, selected) }
             LazyColumn { items(logs, key = { it.id }) { log ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { choose(log, null) }.heightIn(min = 48.dp).padding(vertical = 8.dp)) {

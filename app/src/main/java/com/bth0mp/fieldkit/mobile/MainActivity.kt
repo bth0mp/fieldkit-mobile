@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                             else -> Button(onClick = model::load) { Text("Retry") }
                         }
                     }
-                    ChatSheets(chat)
+                    ChatSheets(chat, books)
                     model.error?.let {
                         AlertDialog(onDismissRequest = model::dismissError, text = { Text(it) },
                             confirmButton = { TextButton(onClick = model::dismissError) { Text("OK") } })
