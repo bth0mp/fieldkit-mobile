@@ -37,7 +37,7 @@ Phase 2 reader: open a TXT, Markdown or included guide directly and type up to 1
 
 | Area | Scope to implement and verify |
 | --- | --- |
-| Projects | Chat grouping is available. Still needed: project sources, instructions and retrieval boundaries; portable exports |
+| Projects | Group chats and optionally set, edit or remove a local instruction in Chats → Reply settings. Up to 500 UTF-16 units replace the default for future replies in that exact case-sensitive project; the chat shows when active. Rules persist by name even after the last chat leaves. Unassigned chats use defaults. Phone inference still needs testing. Still needed: project sources and retrieval boundaries; portable exports |
 | Writing | Editable notes with version recovery, local rewriting, tone controls, Android text selection/share actions |
 | Voice | Opt-in system speech playback and Stop controls are implemented. Still needed: engine testing, local dictation, interruption and hands-free conversation with explicit microphone controls |
 | Vision | User-selected photos, camera, text recognition, charts and document questions |

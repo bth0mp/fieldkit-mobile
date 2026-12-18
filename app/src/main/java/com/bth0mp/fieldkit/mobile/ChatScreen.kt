@@ -93,6 +93,13 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
             Glyph(Mark.Down, Quiet, 18)
         }
     }
+    val project = vm.thread.project
+    if (project.isNotBlank()) {
+        val mode = if (project in vm.rules.entries) "Project instruction active" else "Using defaults"
+        TextButton({ controls = true }, enabled = !vm.busy && !vm.organizing) {
+            Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
     if (turns.isEmpty() && !vm.busy) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
