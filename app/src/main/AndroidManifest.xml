@@ -10,6 +10,8 @@
     <application android:usesCleartextTraffic="false" android:label="Fieldkit AI Review" android:allowBackup="false"
         android:fullBackupContent="@xml/backup" android:dataExtractionRules="@xml/extraction"
         android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar">
+        <service android:name=".PdfPageService" android:exported="false"
+            android:isolatedProcess="true" android:process=":pdf" />
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

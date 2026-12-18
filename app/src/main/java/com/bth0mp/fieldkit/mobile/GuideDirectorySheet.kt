@@ -22,7 +22,7 @@ private fun OfflineReading(close: () -> Unit) {
                 Text("On Wi-Fi, open a site and save the files you want. Check the edition and available space. Downloads aren’t added automatically.")
                 Text("TXT or Markdown · Use Import guide pack for UTF-8 files up to 1 MB each, 20 files and 5 MB per batch.")
                 Text("ZIM · Put archives in a dedicated folder, then use Link ZIM folder. Build an index to search article text.")
-                Text("PDF, EPUB or maps · Use a compatible reader. Unzip archives first. Test each file in airplane mode before leaving.")
+                Text("PDF · Open PDF reader in Library for private copies up to 32 MiB. Use a separate reader for larger files, EPUB or maps. Unzip archives first. Test offline before leaving.")
             }
         }, confirmButton = { TextButton(close) { Text("Got it") } })
 }
