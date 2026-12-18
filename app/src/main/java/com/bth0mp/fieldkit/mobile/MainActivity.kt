@@ -32,6 +32,8 @@ private val palette = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private val chat by viewModels<ChatModel>()
+    private val books by viewModels<LibraryModel>()
     private val model by viewModels<NotebookModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,11 +49,12 @@ class MainActivity : ComponentActivity() {
                         when {
                             draft != null -> Editor(model, draft)
                             note != null -> Reader(model, note)
-                            notes != null -> Dashboard(model, notes)
+                            notes != null -> Dashboard(model, notes, chat, books)
                             model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                             else -> Button(onClick = model::load) { Text("Retry") }
                         }
                     }
+                    ChatSheets(chat)
                     model.error?.let {
                         AlertDialog(onDismissRequest = model::dismissError, text = { Text(it) },
                             confirmButton = { TextButton(onClick = model::dismissError) { Text("OK") } })
@@ -68,7 +71,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-fun ColumnScope.Library(model: NotebookModel, notes: List<Note>) {
+fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit) {
     val query = model.query
     val results = remember(notes, query) {
         notes.mapNotNull { note ->
@@ -79,9 +82,7 @@ fun ColumnScope.Library(model: NotebookModel, notes: List<Note>) {
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
-            Masthead()
-            Spacer(Modifier.height(22.dp))
-            Text("Notebook", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Heading("Notes") { TextButton(onClick = back) { Text("Library") } }
         }
         if (notes.isEmpty()) {
             item {
