@@ -148,7 +148,14 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = ::close) { Text("Cancel") }
-        Label(if (note == null) "NEW NOTE" else "EDIT NOTE ${note.id}")
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Label(if (note == null) "NEW NOTE" else "EDIT NOTE ${note.id}")
+        }
+        TextShareAction("Share selection", !model.busy && draft.isNotBlank()) {
+            val selection = field.selection
+            if (model.busy || model.draft != field.text || model.selected != note) null
+            else TextShare.selection(note, field.text, selection.start, selection.end)
+        }
     }
     OutlinedTextField(field, {
         if (!model.busy && writing == null) {
@@ -203,7 +210,10 @@ private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = ::close) { Text("Back") }
-        Text(if (match == null) "Note ${note.id}" else "Line $match", color = Violet)
+        Text(if (match == null) "Note ${note.id}" else "Line $match", Modifier.weight(1f), color = Violet)
+        TextShareAction("Share saved note", !model.busy) {
+            if (model.busy || model.selected != note || model.draft != null) null else TextShare.saved(note)
+        }
         TextButton(onClick = { deleting = true }, enabled = !model.busy) { Text("Delete") }
     }
     LazyColumn(Modifier.weight(1f), state = rememberLazyListState((match ?: 1) - 1),

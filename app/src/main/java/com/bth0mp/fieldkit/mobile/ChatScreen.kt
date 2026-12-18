@@ -29,6 +29,7 @@ enum class Mark(val d: String) {
     Home("M3 10L12 3L21 10V19Q21 21 19 21H15V14H9V21H5Q3 21 3 19Z"),
     Next("M9 6L15 12L9 18"),
     Copy("M9 9H20V21H9ZM15 6V3H4V15H6"),
+    Share("M7 11L16 6M7 13L16 18M3 12A2 2 0 1 0 7 12A2 2 0 1 0 3 12M16 5A2 2 0 1 0 20 5A2 2 0 1 0 16 5M16 19A2 2 0 1 0 20 19A2 2 0 1 0 16 19"),
     Retry("M4 11A8 8 0 1 1 6 17M4 5V11H10"),
     Tune("M3 7H6M10 7H21M3 17H14M18 17H21M6 7A2 2 0 1 0 10 7A2 2 0 1 0 6 7M14 17A2 2 0 1 0 18 17A2 2 0 1 0 14 17"),
     Photo("M6 3H18Q21 3 21 6V18Q21 21 18 21H6Q3 21 3 18V6Q3 3 6 3ZM3 17L9 11L13 15L16 12L21 17M16 7A1 1 0 1 0 16 9A1 1 0 1 0 16 7"),
@@ -244,17 +245,23 @@ private fun SpeechControls(vm: ChatModel): (String) -> Unit {
     return { answer -> stop(); pending = answer }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
     if (turn.details.isNotBlank()) Text(turn.details, color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { readAnswer(turn.answer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
             Text("Read aloud")
         }
         CompositionLocalProvider(LocalContentColor provides Quiet) {
+            TextShareAction("Share answer", !vm.busy && turn.answer.isNotBlank()) {
+                val thread = vm.thread
+                if (vm.busy || thread.turns.getOrNull(index) != turn) null
+                else TextShare.answer(thread.id, index, turn)
+            }
             Action(Mark.Copy, "Copy answer") {
                 try {
                     context.getSystemService(android.content.ClipboardManager::class.java)
