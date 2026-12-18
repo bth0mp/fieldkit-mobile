@@ -1,0 +1,26 @@
+body {
+  width: 288px;
+  margin: 0;
+  padding: 24px;
+  background: radial-gradient(ellipse at top right, #352849, transparent 70%), #141318;
+  color: #f7f3ff;
+  font: 14px/1.55 system-ui, sans-serif;
+}
+header { color: #cbb1ff; font-weight: 650; letter-spacing: .06em; }
+h1 { font-size: 24px; margin: 18px 0 4px; }
+p { margin: 0; color: #ccc6d8; }
+button {
+  width: 100%;
+  padding: 14px;
+  margin: 20px 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: #cfb7ff;
+  color: #21162f;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:hover { background: #e2d4ff; }
+button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+#status { font-size: 12px; }
