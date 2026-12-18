@@ -105,6 +105,65 @@ class SourceReturnTest {
         assertEquals(Original.Unavailable, citation.open(listOf(revoked)))
     }
 
+    @Test fun movedArchiveRequiresExplicitChoiceAndDoesNotRebindHistory() {
+        val sample = System.getenv("ZIM_SAMPLE")
+        assumeTrue(sample != null)
+        val file = File(sample!!)
+        val before = ShelfSource("old.zim", archive = { Archive(file) })
+        val turn = saved(retrieve("abacus", listOf(before)).matches.first())
+        val originalLinks = turn.links.encodeLinks()
+        val citation = turn.citations().single()
+        var opens = 0
+        val moved = ShelfSource("new.zim", archive = { opens++; Archive(file) }, identity = "link:new")
+        val blocked = ShelfSource("new.zim", archive = { throw SecurityException() })
+        val choices = listOf(blocked, moved)
+        assertEquals(Original.Unavailable, citation.open(choices))
+        assertEquals(Original.Unavailable, citation.tryArchive(blocked))
+        assertEquals(0, opens)
+        val found = citation.tryArchive(moved) as Original.Found
+        assertEquals(1, opens)
+        assertEquals(turn.excerpt, found.body.substring(found.highlight))
+        assertEquals(Original.Unavailable, citation.open(choices))
+        assertEquals(originalLinks, turn.links.encodeLinks())
+    }
+
+    @Test fun archiveRetryRejectsWrongEditionBodyPositionAndExcerptAndCanBeCancelled() {
+        val sample = System.getenv("ZIM_SAMPLE")
+        assumeTrue(sample != null)
+        val file = File(sample!!)
+        val source = ShelfSource("wiki.zim", archive = { Archive(file) })
+        val turn = saved(retrieve("abacus", listOf(source)).matches.first())
+        val link = turn.links.single()
+        val moved = ShelfSource("copy.zim", archive = { Archive(file) })
+        for (wrong in listOf(link.copy(edition = "0"), link.copy(digest = "0"), link.copy(start = 1_048_576))) {
+            assertEquals(Original.Changed, Citation(wrong, turn.excerpt).tryArchive(moved))
+        }
+        assertEquals(Original.Changed, Citation(link, "!".repeat(link.length)).tryArchive(moved))
+        val citation = turn.citations().single()
+        for (stop in 1..3) {
+            var checks = 0
+            assertThrows(CancellationException::class.java) {
+                citation.tryArchive(moved) { if (++checks == stop) throw CancellationException() }
+            }
+        }
+        assertEquals(turn.excerpt, citation.saved)
+        assertEquals(citation.open(listOf(source)), citation.tryArchive(moved))
+    }
+
+    @Test fun archiveRetryDoesNotReadNotesPdfsOrTextAndHandlesMemoryPressure() {
+        val link = SourceLink("a", "b", 0, 4, "c", 0, 1)
+        val archive = ShelfSource("copy.zim", archive = { throw AssertionError("unexpected read") })
+        val text = ShelfSource("file.md", text = { throw AssertionError("unexpected read") })
+        val plain = SourceLink("a", "b", 0, 4)
+        for (other in listOf(plain, plain.copy(pdfPage = 1))) {
+            assertEquals(Original.Unavailable, Citation(other, "text").tryArchive(archive))
+        }
+        val citation = Citation(link, "text")
+        assertEquals(Original.Unavailable, citation.tryArchive(text))
+        assertEquals(Original.Unavailable, citation.tryArchive(ShelfSource("large.zim", archive = { throw OutOfMemoryError() })))
+        assertEquals("text", citation.saved)
+    }
+
     @Test fun legacyOrMalformedMetadataKeepsOnlySavedTextAndCancellationPropagates() {
         val doc = ShelfSource("a", text = { "bridge" })
         val turn = saved(retrieve("bridge", listOf(doc)).matches.single())

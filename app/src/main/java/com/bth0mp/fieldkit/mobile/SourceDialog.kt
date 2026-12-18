@@ -64,23 +64,64 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                 PdfOriginal(citation, citation.link.pdfPage)
             } else key(citation, books.files, books.linked, notes) {
                 val sources = remember { books.sources() + localSources(notes, true) }
-                val result by produceState<Original?>(null) {
-                    value = originalRead.withLock {
-                        withContext(Dispatchers.IO) { citation.open(sources) { ensureActive() } }
+                LibraryOriginal(citation, sources)
+            }
+        }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
+}
+
+private class ArchiveAttempt(val source: ShelfSource, val label: String)
+
+@Composable
+private fun LibraryOriginal(citation: Citation, sources: List<ShelfSource>) {
+    val archives = remember(sources) { sources.filter { it.archive != null } }
+    var attempt by remember { mutableStateOf<ArchiveAttempt?>(null) }
+    val chosen = attempt
+    // Each tap gets fresh state, including a second try of the same provider.
+    key(chosen) {
+        val result by produceState<Original?>(null) {
+            value = originalRead.withLock {
+                withContext(Dispatchers.IO) {
+                    if (chosen == null) citation.open(sources) { ensureActive() }
+                    else citation.tryArchive(chosen.source) { ensureActive() }
+                }
+            }
+        }
+        when (val current = result) {
+            null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            is Original.Found -> Column {
+                if (chosen != null) Text("Matched for this view only · ${chosen.label}", maxLines = 2)
+                OriginalReader(current)
+            }
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    if (chosen != null) Text("Checked · ${chosen.label}", maxLines = 2)
+                    Text(when {
+                        current == Original.Unavailable -> "Source unavailable. Check Library, file access or memory."
+                        chosen != null -> "This archive doesn’t match the saved source."
+                        else -> "Source changed. The original no longer matches."
+                    })
+                }
+                if (citation.link.edition.isNotEmpty()) {
+                    item {
+                        Text("Moved ZIM?", color = Violet)
+                        Text("Link or copy the same edition in Library, then reopen this citation. You can check a listed archive for this view only. Your saved link won’t change.")
                     }
                 }
-                when (val current = result) {
-                    null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is Original.Found -> OriginalReader(current)
-                    else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(if (current == Original.Changed) "Source changed. The original no longer matches."
-                            else "Source unavailable. Check Library, file access or storage.")
-                        Text("Saved excerpt", color = Violet)
-                        SelectionContainer { Text(citation.saved) }
+                item { Text("Saved excerpt", color = Violet) }
+                item { SelectionContainer { Text(citation.saved) } }
+                if (citation.link.edition.isNotEmpty() && archives.isNotEmpty()) {
+                    item { Text("Check a Library archive", color = Violet) }
+                    itemsIndexed(archives) { index, archive ->
+                        val kind = if (archive.identity.startsWith("link:")) "Linked" else "Private copy"
+                        val label = "${index + 1} · $kind · ${archive.name.take(120)}"
+                        OutlinedButton({ attempt = ArchiveAttempt(archive, label) }, Modifier.fillMaxWidth()) {
+                            Text("Check $label", maxLines = 3)
+                        }
                     }
                 }
             }
-        }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
+        }
+    }
 }
 
 @Composable
