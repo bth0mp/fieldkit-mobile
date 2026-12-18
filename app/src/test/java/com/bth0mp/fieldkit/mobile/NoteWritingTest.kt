@@ -63,8 +63,12 @@ class NoteWritingTest {
         try {
             java.io.File(fixtures, model.file).copyTo(model.location(dir))
             runBlocking {
-                val request = WritingRequest(null, "She go to school every day.")
-                val edit = model.writeNote(dir, request, WritingAction.Correct, false)
+                val selection = SelectionReview.open("She go to school every day.", false, "editor")!!
+                val edit = SelectionGate().runExclusive {
+                    model.writeNote(dir, selection.request, WritingAction.Correct, false)
+                }
+                assertTrue(selection.canPreview(edit))
+                assertEquals(edit.replacement, selection.result(edit))
                 println("Correction: ${edit.replacement}")
                 assertTrue(edit.replacement.contains("goes"))
                 val message = WritingRequest(null, "I am writing this message to let you know that our meeting has been moved to Friday at noon. Please bring the map with you to the meeting.")

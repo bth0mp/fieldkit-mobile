@@ -43,7 +43,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val measurements = mutableStateMapOf<String, PhoneResult>()
     private var writing by mutableStateOf(false)
-    internal val engineIdle get() = !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null
+    private val localIdle = { !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null }
+    internal val engineIdle get() = !selectionGate.running && localIdle()
 
     internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction): WritingEdit {
         refresh()
@@ -225,8 +226,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         ContextCompat.registerReceiver(app, powerChanges, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         saver = power.isPowerSaveMode
+        selectionGate.register(localIdle)
     }
     override fun onCleared() {
+        selectionGate.unregister(localIdle)
         getApplication<Application>().unregisterReceiver(powerChanges)
         super.onCleared()
     }
