@@ -35,6 +35,7 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
             text = {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(question, color = Violet, fontWeight = FontWeight.Medium)
+                    if (selection == null && books.searchFiles != null) Text("Ask library searches across files, not just your Library selection.", color = Quiet)
                     if (selection != null) Text("Only the ${selection.versions.size} selected project file(s). Attach to your draft, then send separately.", color = Quiet)
                     else if (notes.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it }
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

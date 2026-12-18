@@ -42,6 +42,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var files by mutableStateOf(listFiles())
         private set
     var query by mutableStateOf("")
+    internal var searchFiles by mutableStateOf<Set<String>?>(null)
     var articleQuery by mutableStateOf("")
     internal var titlesOnly by mutableStateOf(false)
     internal var titlePosition by mutableStateOf(TitlePosition())

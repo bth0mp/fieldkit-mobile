@@ -26,6 +26,8 @@ Phases 3/4: save up to 30 distinct reader excerpts (950 UTF-16 units each). Clea
 
 Phase 2 reader: open a TXT, Markdown or previously saved guide directly and type up to 128 UTF-16 units. Previous and Next cycle through the first 1,000 non-overlapping, case-insensitive literal matches. Ask or attach uses the displayed excerpt. Clear Find to read normally. Shelf previews and ZIM articles keep their passage filter. Phone scrolling and keyboard behavior still need testing.
 
+Library search: choose specific linked or copied archives and text guides for this session, or narrow a title or passage result to one file. Host tests cover same-name archives, selection loss, cancellation and read failures; Android picker, keyboard and provider changes still need device testing. This filter does not scope Ask library.
+
 | Area | In the review build | Still needed |
 | --- | --- | --- |
 | Chat | Pin, rename and filter chats by project, local CPU generation, streaming, stop control, more than one saved thread, history search with jumps to matching turns and saved sources, model selection, edit and retry in new chats, copy, bounded history, response style, default instructions, per-file presets with recall and output preview, elapsed time, UTF-8 transcript export, single-answer plain-text preview and Android chooser | Verify chooser on phone, exact token preview and CPU thread controls |

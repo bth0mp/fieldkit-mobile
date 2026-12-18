@@ -170,20 +170,34 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         ArchiveSearch(vm, archive)
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
-        Find(vm.query, if (vm.attaching) "Search guides and files" else "Search guides, files and notes", vm.focusSearch) { vm.query = it }
+        val picks = vm.searchFiles
+        val all = remember(vm.files, vm.linked) { vm.sources() }
+        val scope = remember(all, picks) { ShelfScope(all, picks) }
+        val prompt = when {
+            picks != null -> "Search selected files"
+            vm.attaching -> "Search guides and files"
+            else -> "Search guides, files and notes"
+        }
+        Find(vm.query, prompt, vm.focusSearch) { vm.query = it }
         LaunchedEffect(Unit) { vm.focusSearch = false }
+        var choosing by remember { mutableStateOf(false) }
+        if (choosing) ShelfPicker(scope, picks, { choosing = false }) {
+            vm.searchFiles = it
+            choosing = false
+        }
         val q = vm.query.trim()
-        val sources = remember(vm.files, vm.linked) { vm.sources() }
+        val sources = scope.sources
         val searching = q.isNotEmpty() && sources.isNotEmpty()
-        val result = if (searching && q.length <= 950) key(q, sources) {
+        var attempt by remember { mutableIntStateOf(0) }
+        val result = if (searching && q.length <= 950) key(q, scope, attempt) {
             produceState<ShelfResult?>(null) {
                 delay(350)
                 value = withContext(Dispatchers.IO) { searchShelf(sources, q) { ensureActive() } }
             }.value
         } else null
-        val docs = vm.files.filter { it.name.contains(q, true) }
-        val linked = vm.linked.filter { it.name.contains(q, true) }
-        val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
+        val docs = vm.files.filter { scope.shows("copy:${it.name}", q) && it.name.contains(q, true) }
+        val linked = vm.linked.filter { scope.shows("link:${it.uri}", q) && it.name.contains(q, true) }
+        val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty())) 0 else notes.count { it.text.contains(q, true) }
         var expanded by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<Passage?>(null) }
         deleting?.let { copy ->
@@ -196,7 +210,19 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
         }
         val saved = vm.saved
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        val list = rememberLazyListState()
+        LaunchedEffect(picks, q) { list.scrollToItem(0) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (all.isNotEmpty() || picks != null) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ choosing = true }, Modifier.weight(1f), enabled = !vm.busy) {
+                        Text(if (picks == null) "Choose files · searching all" else "Selected files only (${picks.size})")
+                    }
+                    if (picks != null) TextButton({ vm.searchFiles = null }, enabled = !vm.busy) { Text("All files") }
+                }
+                if (scope.blocked) Text("Search paused. Check missing or duplicate files in your selection.", color = Violet)
+                else if (picks != null) Text(sources.joinToString(limit = 3) { it.name }, color = Quiet, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (q.isEmpty()) {
                 item {
                     if (saved == null) Text("Saved passages unavailable") else {
@@ -307,13 +333,18 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 if (result != null) {
                     if (result.unavailable.isNotEmpty()) item {
                         Text("Couldn’t search: ${result.unavailable.joinToString(limit = 3)}. Check file access.", color = Violet)
+                        TextButton({ attempt++ }, enabled = !vm.busy) { Text("Retry search") }
                     }
                     if (result.limited) item { Text("Partial results. Try a more specific search.", color = Quiet) }
                     items(result.hits) { hit ->
                         Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 8.dp)) {
                             Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(hit.book, color = Violet, fontSize = 13.sp)
+                            Text("${hit.book} · ${hit.source.shelfLabel}", color = Violet, fontSize = 13.sp)
                             hit.preview?.let { Text(it, color = Quiet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                        }
+                        val id = hit.source.identity
+                        if (sources.size > 1 && scope.choices[id]?.size == 1) {
+                            TextButton({ vm.searchFiles = setOf(id) }, enabled = !vm.busy) { Text("Only this file") }
                         }
                         HorizontalDivider(color = Rule)
                     }
@@ -324,7 +355,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                     Glyph(Mark.Book, Violet)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(link.folder ?: "Linked file", color = Violet, fontSize = 13.sp)
+                        val code = remember(link.uri) { fingerprint("link:${link.uri}").take(8) }
+                        Text("${link.folder ?: "Linked file"} · $code", color = Violet, fontSize = 13.sp)
                     }
                     if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
                 }
@@ -333,7 +365,11 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             items(docs) { file ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(file) }, verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Mark.Book, Violet)
-                    Text(file.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val code = remember(file) { fingerprint("copy:${file.name}").take(8) }
+                        Text("Copy · $code", color = Violet, fontSize = 13.sp)
+                    }
                     Action(Mark.Close, "Remove copy", !vm.busy) { remove = file }
                 }
                 HorizontalDivider(color = Rule)
@@ -342,7 +378,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }
-            if (q.isNotEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
+            if (!scope.blocked && q.isNotEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
                 (!searching || (result != null && !result.limited && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
                 item { Text("No matches in searchable titles, files or guides.", color = Quiet) }
             }
