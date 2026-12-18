@@ -15,25 +15,28 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<Note>, hasModel: Boolean,
-                          close: () -> Unit, ask: (Passage) -> Unit) {
-    var includeNotes by remember { mutableStateOf(false) }
+                          close: () -> Unit, selection: FileSelection? = null, ask: (Passage) -> Unit) {
+    var includeNotes by remember(selection) { mutableStateOf(false) }
     val files = remember(books.files, books.linked) { books.sources() }
     // A new scope cancels the previous scan and immediately removes its choices.
-    key(question, files, includeNotes, notes) {
-        val sources = remember { localSources(notes, includeNotes) + files }
+    key(question, files, includeNotes, notes, selection) {
         val result by produceState<Evidence?>(null) {
-            value = withContext(Dispatchers.IO) { retrieve(question, sources) { ensureActive() } }
+            value = withContext(Dispatchers.IO) {
+                if (selection != null) selection.search(question, files) { ensureActive() }
+                else retrieve(question, localSources(notes, includeNotes) + files) { ensureActive() }
+            }
         }
         val found = result
         var picks by remember { mutableStateOf(setOf(0)) }
         val available = found?.matches.orEmpty()
         val selected = remember(available, picks) { chooseSources(question, available, picks) }
         AlertDialog(onDismissRequest = close, containerColor = Panel,
-            title = { Text("Ask library") },
+            title = { Text(if (selection == null) "Ask library" else "Ask project files") },
             text = {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(question, color = Violet, fontWeight = FontWeight.Medium)
-                    if (notes.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it }
+                    if (selection != null) Text("Only the ${selection.versions.size} selected project file(s). Attach to your draft, then send separately.", color = Quiet)
+                    else if (notes.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it }
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(includeNotes, onCheckedChange = null)
                         Text("Include my notes", Modifier.padding(start = 10.dp))
@@ -42,6 +45,9 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                         found == null -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("Searching guides, files and Kiwix archives…")
+                        }
+                        selection != null && found.unavailable > 0 -> {
+                            Text("Search stopped. A project file changed or couldn’t be read. Check access and save the versions you want to use.", color = Violet)
                         }
                         available.isEmpty() -> {
                             Text("No matching passage", fontWeight = FontWeight.SemiBold)
@@ -78,11 +84,14 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
             confirmButton = {
                 if (available.isNotEmpty()) Button(enabled = selected != null, onClick = { selected?.let(ask) }) {
                     Text(when {
+                        selection != null -> "Attach to draft"
                         !hasModel -> "Choose model"
                         picks.size > 1 -> "Ask with ${picks.size} sources"
                         else -> "Ask with source"
                     })
-                } else TextButton(onClick = close) { Text(if (found == null) "Cancel" else "Edit question") }
+                } else TextButton(onClick = close) {
+                    Text(if (found == null) "Cancel" else if (selection != null) "Back to files" else "Edit question")
+                }
             },
             dismissButton = { if (available.isNotEmpty()) TextButton(onClick = close) { Text("Cancel") } })
     }

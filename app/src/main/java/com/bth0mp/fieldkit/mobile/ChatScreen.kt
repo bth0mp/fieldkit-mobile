@@ -150,7 +150,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (vm.draft.length > 1500) Text("Shorten your message to 1,500 characters.", color = Violet)
     Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule), modifier = Modifier.padding(vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.Bottom) {
-            Action(Mark.Book, "Search library", !vm.busy, library)
+            if (project.isBlank()) Action(Mark.Book, "Search library", !vm.busy, library)
+            else key(vm.thread.id, project) { ProjectFilesButton(vm, books, project) }
             androidx.compose.foundation.text.BasicTextField(vm.draft, { vm.draft = it }, Modifier.weight(1f).padding(vertical = 13.dp),
                 maxLines = 5, readOnly = vm.busy, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->

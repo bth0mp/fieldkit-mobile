@@ -8,7 +8,7 @@ import java.util.concurrent.CancellationException
 data class SourceLink(val key: String, val digest: String, val start: Int, val length: Int,
                       val edition: String = "", val cluster: Int = -1, val blob: Int = -1, val html: Boolean = false)
 
-private fun fingerprint(text: String) = BigInteger(1, MessageDigest.getInstance("SHA-256")
+internal fun fingerprint(text: String) = BigInteger(1, MessageDigest.getInstance("SHA-256")
     .digest(text.toByteArray())).toString(16)
 
 internal fun ShelfSource.document(title: String, body: String, archive: Archive? = null, item: Archive.Article? = null): Passage {

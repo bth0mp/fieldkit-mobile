@@ -12,7 +12,7 @@ A merged feature is not a finished phase. The acceptance test remains a cold sta
 | 2 · Search & evidence | [Multiple sources](https://github.com/bth0mp/fieldkit-mobile/pull/18), [number checks](https://github.com/bth0mp/fieldkit-mobile/pull/20) | Verify original passage links after phone restart, PDFs, larger ZIMs |
 | 3 · Preparation | [Guide resources](guides.md), [local imports](https://github.com/bth0mp/fieldkit-mobile/pull/25), [file checks](https://github.com/bth0mp/fieldkit-mobile/pull/21) | Expand sources, verify provider imports and a full disconnected trip |
 | 4 · Privacy & power | [Backup exclusions](https://github.com/bth0mp/fieldkit-mobile/pull/28), battery mode | Benchmark battery and memory on older hardware |
-| 5 · Projects & speech | [Chat groups](https://github.com/bth0mp/fieldkit-mobile/pull/19), [read aloud](https://github.com/bth0mp/fieldkit-mobile/pull/26) | Project-scoped retrieval, playback on several engines, photo accuracy checks |
+| 5 · Projects & speech | [Chat groups](https://github.com/bth0mp/fieldkit-mobile/pull/19), [read aloud](https://github.com/bth0mp/fieldkit-mobile/pull/26), project file picker and scoped search | Phone retrieval checks, playback on several engines, photo accuracy checks |
 | 6 · Tools | Unit converter, radio alphabet, SOS timing | Compass and offline navigation |
 | 7 · Images | [Local gallery](https://github.com/bth0mp/fieldkit-mobile/pull/21) | Test external saves, editing and cancellation |
 | 8 · Private transfer | [Encrypted single-note files](https://github.com/bth0mp/fieldkit-mobile/pull/22) | End-to-end provider tests, vault, pairing and sync |
@@ -38,7 +38,7 @@ Phase 2 reader: open a TXT, Markdown or previously saved guide directly and type
 
 | Area | Scope to implement and verify |
 | --- | --- |
-| Projects | Group chats and optionally set, edit or remove a local instruction in Chats → Reply settings. Up to 500 UTF-16 units replace the default for future replies in that exact case-sensitive project; the chat shows when active. Rules persist by name even after the last chat leaves. Unassigned chats use defaults. Phone inference still needs testing. Still needed: project sources and retrieval boundaries; portable exports |
+| Projects | Group chats and optionally set, edit or remove a local instruction in Chats → Reply settings. Up to 500 UTF-16 units replace the default for future replies in that exact case-sensitive project; the chat shows when active. Rules persist by name even after the last chat leaves. Unassigned chats use defaults. Project files pins up to 12 text or ZIM versions by project name. Search previews up to three passages before draft attachment; no global fallback on missing or unreadable files. Still needed: portable project export, phone checks for persistence, storage removal and inference |
 | Writing | Edit notes and restore one previous saved version. Offline GGUF writing help on the draft or a selection: correction, shortening, summary, rewrite and tone, preview before applying, one-step draft undo. Still needed: phone editing, inference and recovery checks, note organization, Android selection/share actions outside the app |
 | Voice | Local Whisper Tiny dictation to an editable draft (up to 30 seconds), opt-in system speech playback and Stop controls. Still needed: on-device capture and engine testing, interruption and hands-free conversation with explicit microphone controls |
 | Vision | Camera capture, text recognition, charts and document questions |

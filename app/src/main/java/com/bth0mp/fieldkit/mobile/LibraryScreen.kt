@@ -132,6 +132,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.home.attach(excerpt)
                 vm.attaching = false
                 vm.page = Page.Home
+            } else if (chat.thread.project.isNotBlank()) {
+                vm.error = "Use Project files in Chats to search this project, or start a new chat first."
+            } else if (chat.source != null || chat.organizing || chat.busy) {
+                vm.error = "Finish the current action or detach the existing passage in Chats first."
             } else {
                 chat.source = excerpt
                 vm.page = Page.Chats

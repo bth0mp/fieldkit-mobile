@@ -339,6 +339,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal fun organize(log: ThreadLog, name: String, pin: Boolean, project: String, done: () -> Unit) {
         if (busy || organizing || log !in history || log.turns.isEmpty()) return
         val updated = log.organized(name, pin, project)
+        if (thread.id == log.id && updated.project != log.project && source != null) {
+            error = "Detach or send the current passage before changing projects."
+            return
+        }
         organizing = true
         viewModelScope.launch {
             try {
