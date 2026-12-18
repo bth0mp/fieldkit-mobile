@@ -66,6 +66,11 @@ internal class Gallery(private val root: File) {
         entry
     }
 
+    fun keepEdit(source: GallerySource, encode: (OutputStream) -> Unit): Entry = synchronized(lock) {
+        if (!source.matches(read(source.entry))) throw IOException()
+        keep(encode)
+    }
+
     private fun file(entry: Entry): File {
         require(name.matches(entry.id))
         val target = File(directory, entry.id)
