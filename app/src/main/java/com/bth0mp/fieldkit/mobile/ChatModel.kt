@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import android.util.AtomicFile
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
@@ -25,6 +26,16 @@ data class Passage(val title: String, val body: String, val sourceCount: Int = 1
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
     private val prefs = app.getSharedPreferences("chat", 0)
+    private val ruleStore = app.getSharedPreferences("project-instructions", 0)
+    internal var rules by mutableStateOf(ProjectRules(ruleStore.all))
+        private set
+
+    internal fun setInstruction(project: String, text: String) {
+        if (busy || organizing || text.length > PROJECT_LIMIT || project !in rules.choices(history.projects())) return
+        val updated = rules.edit(project, text)
+        ruleStore.edit { putString(project, updated.entries[project]) }
+        rules = updated
+    }
     var capacity by mutableStateOf(app.capacity())
         private set
     fun refresh() { capacity = getApplication<Application>().capacity() }
@@ -407,7 +418,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val prompt = sourcePrompt(ref, question)
         val systemSaver = power.isPowerSaveMode
         val limited = options.battery.active(systemSaver)
-        val settings = options.forPower(systemSaver)
+        val settings = rules.resolve(options, thread.project).forPower(systemSaver)
         val recalled = settings.history(thread.turns, prompt)
         val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
         val start = android.os.SystemClock.elapsedRealtime()
