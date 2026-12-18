@@ -102,7 +102,11 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
             Spacer(Modifier.width(10.dp))
-            Text(if (vm.downloading != null) "Downloading  ${vm.percent}%" else vm.active?.name ?: "Choose model",
+            Text(when {
+                vm.importing -> "Importing  ${vm.percent}%"
+                vm.downloading != null -> "Downloading  ${vm.percent}%"
+                else -> vm.active?.name ?: "Choose model"
+            },
                 Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (vm.active != null) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
             Glyph(Mark.Down, Quiet, 18)

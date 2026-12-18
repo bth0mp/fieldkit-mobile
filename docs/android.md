@@ -99,6 +99,10 @@ Images are sampled to at most 512 pixels per side. Dimensions over 8192 pixels o
 
 ## Choosing a model
 
+Already have a chat model? In **Models → Text → Import GGUF**, tap the matching catalog filename, then pick the file in Android to start a private copy. Use Downloads, SD or USB storage shown by the picker. Fieldkit requests local files only; a provider may still use its own network. No folder permission or retained link is needed. Only the five listed GGUF chat variants are supported, not arbitrary files with the same extension. Use files you trust and are licensed to use.
+
+Keep Fieldkit open. The copy needs its full size plus 150 MB free. The app checks the GGUF header, exact length and pinned SHA-256 before installation. It won’t replace installed models or resume over a paused download. **Cancel** stops at a copy checkpoint (a blocked provider may take time); retry from the beginning. Interrupted staging is cleaned up on startup. After import the original is independent. Your current model stays selected, or the first import becomes active. Find it under **On this phone** and try **Test speed** before going offline.
+
 In **Models → Text**, tap **Which model?** to see available RAM, the suggested chat model and a smaller alternative. **Smart** puts the recommendation and likely fits first in the local catalog. Try **Fits now**, **Low RAM**, **On this phone** or **Multilingual** to narrow your options. RAM estimates include working space. A small download can still need a lot of memory. **Ran here** means the file produced output on this phone before, not that it will always fit.
 
 **Trending**, **Most downloaded**, **Most liked** and **Newest** sort by Hugging Face repository within each section. Downloads cover the last 30 days across all files in a repository, not installs of a particular variant. Trending uses the Hub score, breaking ties by downloads. Offline figures are a dated snapshot from the [Hugging Face Hub API](https://huggingface.co/docs/hub/api), not a live feed.

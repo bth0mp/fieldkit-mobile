@@ -27,6 +27,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
         home.input.length > mode.limit -> "Limit: ${mode.limit} characters"
         mode == HomeMode.Chat && chat.busy -> "Reply in progress"
         mode == HomeMode.Chat && chat.rendering -> "Creating an image"
+        mode == HomeMode.Chat && chat.importing -> "Import in progress"
         mode == HomeMode.Chat && chat.downloading != null -> "Download in progress"
         mode == HomeMode.Library && books.busy -> "Opening a file…"
         mode == HomeMode.Image && chat.rendering -> "Creating an image"

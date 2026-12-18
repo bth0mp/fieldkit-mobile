@@ -1,6 +1,10 @@
 package com.bth0mp.fieldkit.mobile
 
+import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.core.net.toUri
@@ -22,8 +26,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.*
 
+private class LocalGguf : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+@Composable
+private fun ImportChooser(vm: ChatModel, close: () -> Unit) {
+    var requested by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(LocalGguf()) { uri ->
+        val model = ggufChat.singleOrNull { it.sha == requested }
+        requested = null
+        if (uri != null && model != null) {
+            close()
+            vm.importModel(model, uri)
+        }
+    }
+    AlertDialog(onDismissRequest = close, title = { Text("Import GGUF") }, text = {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Text("Tap a model, then choose its exact file in Android to copy it into private storage. Use a local folder: other providers may go online. Keep Fieldkit open.")
+            Text("Only use files you trust and have rights to use. Size and SHA-256 must match. Resume or discard paused downloads separately.", Modifier.padding(vertical = 8.dp))
+            ggufChat.sortedBy { it.size }.forEach { model ->
+                val fit = vm.fit(model)
+                val blocked = when {
+                    vm.present(model) -> "Already installed"
+                    vm.capacity.savedBytes(model) > 0 -> "Download paused"
+                    !fit.allowed -> fit.status
+                    else -> null
+                }
+                TextButton(enabled = blocked == null && vm.engineIdle && requested == null, onClick = {
+                    requested = model.sha
+                    try { picker.launch(arrayOf("*/*")) }
+                    catch (_: RuntimeException) {
+                        requested = null
+                        close()
+                        vm.error = "Couldn’t open the Android file picker."
+                    }
+                }) { Text("${model.file}\n${model.label} · ${blocked ?: fit.status}") }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = close) { Text("Cancel") } })
+}
+
 @Composable
 fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit) {
+    var showImport by rememberSaveable { mutableStateOf(false) }
+    if (showImport) ImportChooser(vm) { showImport = false }
     LaunchedEffect(vm.downloading, vm.rendering) {
         while (true) { vm.refresh(); kotlinx.coroutines.delay(15000) }
     }
@@ -95,7 +143,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             val status = if (vm.percent == 100) "Verifying" else "${vm.percent}%"
             Text("${vm.progressLabel}${transfer.name}  ·  $status", Modifier.weight(1f), color = Violet)
-            TextButton(onClick = { vm.cancelDownload() }) { Text("Pause") }
+            TextButton(onClick = { vm.cancelDownload() }) { Text(if (vm.importing) "Cancel" else "Pause") }
         }
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
     }
@@ -130,6 +178,9 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                     Text(pick?.let { "Recommended: ${it.name} · ~${ramLabel(it.memoryBudget(), true)} RAM" }
                         ?: "No clear fit right now. Check memory and storage.",
                         Modifier.padding(top = 5.dp), color = Violet, fontSize = 14.sp)
+                }
+                if (!live && tab == ModelTab.Text) {
+                    TextButton({ vm.refresh(); showImport = true }, enabled = vm.engineIdle) { Text("Import GGUF") }
                 }
                 val source = when {
                     !live -> "Catalog · Hugging Face stats $snapshotDate"
