@@ -27,7 +27,7 @@ private object LocalPdf : ActivityResultContracts.OpenDocument() {
 }
 
 @Composable
-internal fun ColumnScope.PdfReader(attach: (Passage) -> String?, close: () -> Unit) {
+internal fun ColumnScope.PdfReader(comparison: PassageComparison, attach: (Passage) -> String?, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val root = remember { File(context.noBackupFilesDir, "pdf-v1") }
     val shelf = remember { PdfShelf(root) }
@@ -55,7 +55,7 @@ internal fun ColumnScope.PdfReader(attach: (Passage) -> String?, close: () -> Un
     }
     val book = open
     if (book != null) {
-        key(book) { PdfPages(book, attach) }
+        key(book) { PdfPages(book, comparison, attach) }
         return
     }
     fun change(action: suspend CoroutineScope.() -> Unit) {
@@ -124,7 +124,7 @@ internal fun ColumnScope.PdfReader(attach: (Passage) -> String?, close: () -> Un
 }
 
 @Composable
-private fun ColumnScope.PdfPages(book: PdfBook, attach: (Passage) -> String?) {
+private fun ColumnScope.PdfPages(book: PdfBook, comparison: PassageComparison, attach: (Passage) -> String?) {
     val context = LocalContext.current.applicationContext
     var number by remember { mutableIntStateOf(1) }
     var term by remember { mutableStateOf("") }
@@ -173,7 +173,7 @@ private fun ColumnScope.PdfPages(book: PdfBook, attach: (Passage) -> String?) {
                     }
                     key(term) {
                         val parts = remember { pdfPassages(book, number, result, term) }
-                        if (parts.isNotEmpty()) PdfReview(parts, term.isNotBlank(), attach)
+                        if (parts.isNotEmpty()) PdfReview(parts, term.isNotBlank(), comparison, attach)
                         else if (term.isNotBlank()) Text("No usable match on this page. Clear Find to review other passages.", color = Quiet)
                     }
                     Text("Page $number · extracted text", color = Violet)
@@ -185,7 +185,7 @@ private fun ColumnScope.PdfPages(book: PdfBook, attach: (Passage) -> String?) {
 }
 
 @Composable
-private fun PdfReview(parts: List<Passage>, match: Boolean, attach: (Passage) -> String?) {
+private fun PdfReview(parts: List<Passage>, match: Boolean, comparison: PassageComparison, attach: (Passage) -> String?) {
     var reviewing by remember { mutableStateOf(false) }
     OutlinedButton({ reviewing = true }) { Text(if (match) "Review first match" else "Review page passages") }
     if (!reviewing) return
@@ -204,6 +204,7 @@ private fun PdfReview(parts: List<Passage>, match: Boolean, attach: (Passage) ->
                         TextButton({ index = (index + 1).coerceAtMost(parts.lastIndex) }, enabled = index < parts.lastIndex) { Text("Next") }
                     }
                     SelectionContainer { Text(passage.body) }
+                    AddToComparison(comparison, passage) { reviewing = false }
                 }
             }
         }, dismissButton = { TextButton({ reviewing = false }) { Text("Cancel") } },

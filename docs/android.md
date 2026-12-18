@@ -131,6 +131,10 @@ The displayed fit is a memory and disk estimate per file, not a benchmark. Capac
 
 ## Using your library
 
+**Compare passages**: open Library directly, read a TXT/MD guide or ZIM article and tap **Add to comparison** under a passage. For PDF text on Android 15+, open **Review page passages** or **Review first match** first. Go back and add a second or third passage, even from another file. Open **Review comparison** at the top. Longer excerpts start centered; move each slider to check earlier or later text. The numbered excerpts share 950 UTF-16 units and may start or end mid-word. Removing a passage redistributes the space, so check the preview again.
+
+**Back** keeps the selection in memory; **Clear comparison** drops it. These snapshots can outlast removal of their originals, but not process death. **Attach to chat** moves the shown excerpts to the current non-project chat without sending, changing your question or replacing an attachment. Ask your question, then check the answer against **Open original [1]**, **[2]** and so on. No automatic source refresh. Saved text-only copies without source links and the Home attachment picker are not comparison inputs.
+
 **Library → Guide resources** searches a [directory of collections](guides.md) by site, subject or format. Filtering is local. Tapping a site opens it outside Fieldkit; the publisher sees the visit. Downloads are not automatically imported. Use a separate reader for large PDFs, EPUB and maps. Previously saved text guides stay in Library.
 
 **Library → PDF reader** (clear the Library query first) → Choose local PDF → name it → Save copy. Up to 16 private copies, 32 MiB each; have 64 MiB free before starting. The picker requests local files only. Copy checks a PDF header, not readability. Open a title to render its original layout in an isolated process. Use Previous, Next, a page number and Go, or Zoom and scroll. Page numbers count from the first PDF page, not printed labels. Remove a copy with its × and confirm; originals stay untouched. Leaving or rotating can interrupt work; a blocked provider may delay cancellation. Check the list before retrying.
