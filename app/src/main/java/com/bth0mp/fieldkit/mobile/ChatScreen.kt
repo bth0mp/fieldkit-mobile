@@ -17,6 +17,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 val Rule = Color(0xff29292f)
 val Soft = Color(0xff201f27)
@@ -101,6 +104,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         }
     } else {
         val jump = vm.historyJump
+        val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent) { SpeechControls(vm) }
         LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy, jump, vm.recent) {
             if (vm.recent) return@LaunchedEffect
             if (jump != null && jump in turns.indices) list.scrollToItem(jump)
@@ -109,7 +113,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
-                Exchange(turn) { TurnButtons(vm, index, turn) }
+                Exchange(turn) { TurnButtons(vm, index, turn, readAnswer) }
             }
             if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty())) }
         }
@@ -178,12 +182,57 @@ private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
 }
 
 @Composable
-private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn) {
+private fun SpeechControls(vm: ChatModel): (String) -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var pending by remember { mutableStateOf<String?>(null) }
+    var session by remember { mutableStateOf<SpeechSession?>(null) }
+    fun stop() {
+        pending = null
+        session?.stop()
+        session = null
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) stop()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); stop() }
+    }
+    // Keep Stop reachable even when the answer scrolls out of the lazy list.
+    if (session != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Reading aloud", Modifier.weight(1f), color = Quiet)
+        TextButton(onClick = { stop() }) { Text("Stop") }
+    }
+    pending?.let { answer ->
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text("Read this answer aloud?") },
+            text = { Text("Your phone’s installed system voice engine will receive this answer’s text. Fieldkit only uses voices marked as installed and offline.") },
+            confirmButton = { TextButton(onClick = {
+                pending = null
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    val reader = SpeechSession(answer) { error ->
+                        session = null
+                        if (error != null) vm.error = error
+                    }
+                    session = reader
+                    reader.start(context)
+                }
+            }) { Text("Read aloud") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
+    }
+    return { answer -> stop(); pending = answer }
+}
+
+@Composable
+private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(turn.details, Modifier.weight(1f), color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
+        TextButton(onClick = { readAnswer(turn.answer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
+            Text("Read aloud")
+        }
         CompositionLocalProvider(LocalContentColor provides Quiet) {
             Action(Mark.Copy, "Copy answer") {
                 try {
