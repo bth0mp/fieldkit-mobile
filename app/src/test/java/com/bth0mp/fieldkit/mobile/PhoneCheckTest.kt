@@ -42,7 +42,8 @@ class PhoneCheckTest {
             val dir = java.nio.file.Files.createTempDirectory("gguf-smoke").toFile()
             try {
                 java.io.File(fixtures, model.file).copyTo(model.location(dir))
-                val result = runBlocking { model.phoneCheck(dir) }
+                val trial = runBlocking { tryReply(model, Fit("Likely fits"), true) { it.phoneCheck(dir) } }
+                val result = (trial as ReplyTrial.Output).result
                 assertTrue(result.answer.contains("Paris"))
                 assertTrue(result.firstMs in 0..result.totalMs)
                 println("${model.name}: ${result.label} · ${result.answer}")
