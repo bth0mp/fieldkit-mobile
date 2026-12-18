@@ -178,6 +178,43 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString()) { reader(link.uri) }
 
+    internal var showDownloads by mutableStateOf(false)
+    internal var transfer by mutableStateOf<FieldGuide?>(null)
+        private set
+    internal var stopping by mutableStateOf(false)
+        private set
+    internal val guideResults = mutableStateMapOf<FieldGuide, String>()
+    private var guideJob: Job? = null
+
+    internal fun stopGuides() {
+        if (transfer == null) return
+        stopping = true
+        guideJob?.cancel()
+    }
+
+    internal fun downloadGuides(selected: Set<FieldGuide>) {
+        if (busy) return
+        val queue = fieldGuides.filter { g -> g in selected && files.none { it.name.equals(g.filename, true) } }
+        if (queue.isEmpty()) return
+        busy = true
+        guideResults.clear()
+        guideJob = viewModelScope.launch {
+            try {
+                for (guide in queue) {
+                    ensureActive()
+                    transfer = guide
+                    guideResults[guide] = withContext(Dispatchers.IO) { downloadGuide(root, guide) { ensureActive() } }
+                }
+            } finally {
+                // A stop may land between atomic publication and dispatch to the UI.
+                withContext(NonCancellable) {
+                    try { files = withContext(Dispatchers.IO) { listFiles() } }
+                    finally { transfer = null; busy = false; stopping = false }
+                }
+            }
+        }
+    }
+
     internal var guidePack by mutableStateOf<GuidePack?>(null)
         private set
 
