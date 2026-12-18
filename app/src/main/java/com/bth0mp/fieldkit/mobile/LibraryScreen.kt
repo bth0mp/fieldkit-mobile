@@ -11,14 +11,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.io.File
 
 @Composable
-private fun Find(value: String, label: String, set: (String) -> Unit) {
-    OutlinedTextField(value, set, Modifier.fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
+private fun Find(value: String, label: String, focus: Boolean = false, set: (String) -> Unit) {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(focus) { if (focus) requester.requestFocus() }
+    OutlinedTextField(value, set, Modifier.focusRequester(requester).fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
         placeholder = { Text(label) }, leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
         shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
 }
@@ -68,7 +71,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
-        Find(vm.query, "Search guides, files and notes") { vm.query = it }
+        Find(vm.query, "Search guides, files and notes", vm.focusSearch) { vm.query = it }
+        LaunchedEffect(Unit) { vm.focusSearch = false }
         val q = vm.query.trim()
         val docs = vm.files.filter { it.name.contains(q, true) }
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
@@ -86,6 +90,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 HorizontalDivider(color = Rule)
             }
             if (q.isEmpty() || count > 0) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
+                vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }
             if (manuals.isNotEmpty()) item { Text("Guides", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }

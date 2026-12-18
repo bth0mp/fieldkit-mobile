@@ -18,7 +18,9 @@ Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. 
 
 On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches two checksum-pinned source archives. This is an ARM64 debug build, not a release.
 
-**Chats** opens first. Choose a downloaded model or open **Models**. The composer sends to the local CPU only. Chat history retains completed turns in private app storage; the model receives a bounded recent context, not a complete replay. Stop cancels an in-progress turn. Local models can be wrong.
+**Home** opens first. The fire-pit banner shows the phone’s date. Tap its search button to search the library. Swipe the shortcut card for chats, guides, image creation and notes. Tap a model tile to manage chat models or open the image workspace. Counts reflect what is stored on this phone.
+
+**Chats** stays one tap away. Choose a downloaded model or open **Models**. The composer sends to the local CPU only. Chat history retains completed turns in private app storage; the model receives a bounded recent context, not a complete replay. Stop cancels an in-progress turn. Local models can be wrong.
 
 **Models** lists downloads and suggested files. Submit a name or `owner/repository` to search Hugging Face for public LiteRT-LM files. Only explicit search, repository lookup and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
