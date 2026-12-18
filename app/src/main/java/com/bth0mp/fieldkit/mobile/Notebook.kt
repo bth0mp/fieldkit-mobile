@@ -2,7 +2,14 @@ package com.bth0mp.fieldkit.mobile
 
 const val MAX_LENGTH = 8000
 
-fun canSave(text: String) = text.isNotBlank() && text.length <= MAX_LENGTH
+fun canSave(text: String) = text.length <= MAX_LENGTH && text.isNotBlank() &&
+    '\u0000' !in text && Charsets.UTF_8.newEncoder().canEncode(text)
+
+internal fun Note.revise(body: String?, commit: (Long, Long, String) -> Boolean): Note? {
+    if (body == null || body == text || !canSave(body)) return null
+    if (!commit(id, revision, body)) return null
+    return copy(text = body, revision = revision + 1)
+}
 
 fun matchingLine(text: String, query: String): Int? {
     val term = query.trim()

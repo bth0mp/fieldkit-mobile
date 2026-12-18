@@ -113,6 +113,8 @@ Try a whole-word phrase like `simple arithmetic` to find **Abacus** in WikiCiv. 
 
 **Notes → Import encrypted note** previews a decrypted file before adding it as a new note. Open a note to **Export encrypted note**. Keep the passphrase safe: there is no recovery. Only the exported `.fknt` file is encrypted by this feature. Local notes are stored in a private, unencrypted app database. Android backup rules exclude app data; do not depend on automatic restoration or device transfer. Chat/guide storage has no additional application encryption. Use test data only. Drafts are not persisted. See [Feature coverage](coverage.md).
 
+**Home → Notes → open a note → Edit** changes that note in place, even at the 100-note limit. Save up to 8,000 UTF-16 units. Cancel to leave the saved text alone. **Previous version** shows the last saved text before the change. **Restore** swaps it with the current text; repeat to undo. Only one earlier version is kept, in the same private, unencrypted database. Search, library questions and encrypted exports use the current text only. Deleting the note deletes both versions, not excerpts already saved in chats. Unsaved edits do not survive process death.
+
 **Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
 ## Native smoke test
