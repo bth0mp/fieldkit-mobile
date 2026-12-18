@@ -272,6 +272,25 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     val savedHashes get() = installed.map { it.sha }.toSet() + if (pictureReady) setOf(pictureModel.sha) else emptySet()
 
+    // Keep the pinned source for search results even after leaving the search or restarting.
+    private var pendingModels by mutableStateOf(prefs.getStringSet("pendingModels", emptySet()).orEmpty()
+        .mapNotNull(::parseModel).filter { it.revision.matches(Regex("[0-9a-f]{40}")) && it.partial(root).length() > 0 })
+    val pausedModels get() = (catalog + pictureModel + pendingModels).distinctBy { it.key }
+        .filter { (capacity.partials[it.key] ?: 0L) > 0 && !present(it) }
+
+    private fun rememberTransfer(model: LocalModel, keep: Boolean) {
+        if (model in catalog || model == pictureModel) return
+        pendingModels = pendingModels.filterNot { it.key == model.key } + listOfNotNull(model.takeIf { keep })
+        prefs.edit().putStringSet("pendingModels", pendingModels.map { it.metadata() }.toSet()).apply()
+    }
+
+    fun discardDownload(model: LocalModel) {
+        if (downloading != null) return
+        if (model.discardPartial(root)) rememberTransfer(model, false)
+        else error = "Couldn’t discard the partial download."
+        refresh()
+    }
+
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
     fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
@@ -287,7 +306,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     ensureActive()
                     downloading = model
                     progressLabel = if (files.size > 1) "${i + 1}/${files.size}  ·  " else ""
-                    percent = 0
+                    percent = (capacity.savedBytes(model) * 100 / model.size).toInt()
+                    rememberTransfer(model, true)
                     try {
                         withContext(Dispatchers.IO) {
                             model.download(root) { count ->
@@ -297,6 +317,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         }
                     } finally {
                         // Cancellation can arrive after the verified file was renamed.
+                        if (model.partial(root).length() == 0L) rememberTransfer(model, false)
                         if (model.location(root).length() == model.size && !present(model)) {
                             if (model == pictureModel) pictureReady = true else {
                                 installed = installed + model
@@ -307,7 +328,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t download ${downloading?.name}. Completed files are saved. Check your connection and storage, then retry." }
+            catch (_: Exception) {
+                val retry = if ((downloading?.partial(root)?.length() ?: 0L) > 0)
+                    "Open Models to resume or discard the partial file." else "Check your connection and storage, then retry."
+                error = "Couldn’t finish ${downloading?.name}. $retry"
+            }
             finally { downloading = null; progressLabel = ""; refresh() }
         }
     }

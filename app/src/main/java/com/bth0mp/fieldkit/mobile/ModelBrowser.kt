@@ -26,6 +26,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     var terms by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var download by remember { mutableStateOf<LocalModel?>(null) }
+    var discard by remember { mutableStateOf<LocalModel?>(null) }
     var remove by remember { mutableStateOf<LocalModel?>(null) }
     val focus = LocalFocusManager.current
     val repo = vm.repo
@@ -53,8 +54,9 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     val transfer = vm.downloading
     if (transfer != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${vm.progressLabel}${transfer.name}  ·  ${vm.percent}%", Modifier.weight(1f), color = Violet)
-            Action(Mark.Close, "Cancel download") { vm.cancelDownload() }
+            val status = if (vm.percent == 100) "Verifying" else "${vm.percent}%"
+            Text("${vm.progressLabel}${transfer.name}  ·  $status", Modifier.weight(1f), color = Violet)
+            TextButton(onClick = { vm.cancelDownload() }) { Text("Pause") }
         }
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
     }
@@ -66,7 +68,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             } }
             if (!vm.searching && vm.choices.isEmpty()) item { Text("No public LiteRT-LM files under 4 GB with a checksum.", color = Quiet) }
             items(vm.choices) { model ->
-                ModelRow(model.file, model.label, vm.fit(model), model.advice(), vm.installed.any { it.sha == model.sha }, transfer == null) { choose(model) }
+                ModelRow(model.file, vm.capacity.downloadLabel(model), vm.fit(model), model.advice(), vm.installed.any { it.sha == model.sha }, transfer == null) { choose(model) }
             }
         } else if (repos != null) {
             item { Text(if (repos.isEmpty()) "No public LiteRT-LM results. Try a different name." else "Hugging Face  /  LiteRT-LM", color = Quiet, fontSize = 14.sp) }
@@ -98,6 +100,19 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                     }
                 }
             }
+            val paused = vm.pausedModels
+            if (transfer == null && paused.isNotEmpty()) {
+                item { Section("Paused downloads") }
+                items(paused) { model ->
+                    Text(model.name, fontWeight = FontWeight.Medium)
+                    Text(model.file, color = Quiet, fontSize = 13.sp)
+                    Text(vm.capacity.downloadLabel(model), color = Violet)
+                    Row {
+                        TextButton(onClick = { choose(model) }) { Text("Resume") }
+                        TextButton(onClick = { discard = model }) { Text("Discard") }
+                    }
+                }
+            }
             if (vm.installed.isNotEmpty()) {
                 item { Section("On this phone") }
                 items(vm.installed) { model ->
@@ -114,7 +129,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                     }
                 }
             }
-            val options = catalog.filterNot { vm.present(it) }
+            val options = catalog.filterNot { vm.present(it) || (transfer == null && it in paused) }
             if (options.isNotEmpty()) item { Section("Suggested downloads") }
             items(options) { model ->
                 ModelRow(model.name, model.label, vm.fit(model), model.advice(), false, transfer == null) { choose(model) }
@@ -123,7 +138,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        ModelRow(pictureModel.name, pictureModel.label, vm.fit(pictureModel), pictureModel.advice(), vm.pictureReady, transfer == null) { choose(pictureModel) }
+                        ModelRow(pictureModel.name, vm.capacity.downloadLabel(pictureModel), vm.fit(pictureModel), pictureModel.advice(), vm.pictureReady, transfer == null) { choose(pictureModel) }
                     }
                     if (vm.pictureReady) Action(Mark.Close, "Remove image model", !vm.rendering && transfer == null) { remove = pictureModel }
                 }
@@ -139,18 +154,26 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             text = { Text(licenses, Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) },
             confirmButton = { TextButton(onClick = { terms = false }) { Text("Close") } })
     } else download?.let { model ->
-        AlertDialog(onDismissRequest = { download = null }, title = { Text("Download ${model.label}?") },
+        val saved = vm.capacity.savedBytes(model)
+        val action = when (saved) { 0L -> "Download"; model.size -> "Verify"; else -> "Resume" }
+        AlertDialog(onDismissRequest = { download = null }, title = { Text("$action ${model.label}?") },
             text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Text("${model.repo}\n${model.file}\n\n${vm.fit(model).status}  ·  ${model.advice()}")
+                if (saved in 1 until model.size) Text("\n${vm.capacity.downloadLabel(model)}. If the server can’t resume, the full file will download again.")
+                Text("\nKeep the app open until verification finishes.")
                 Text("\nOnly use publishers you trust. A checksum verifies the transfer, not safety or compatibility.")
                 if (model == pictureModel) {
                     Text("\nCreativeML Open RAIL-M and RAIL++-M use restrictions apply.")
                     TextButton(onClick = { terms = true }) { Text("Read both licenses") }
                 }
             } },
-            confirmButton = { TextButton(enabled = vm.fit(model).allowed, onClick = { vm.download(model); download = null; reset() }) { Text("Download") } },
+            confirmButton = { TextButton(enabled = vm.fit(model).allowed, onClick = { vm.download(model); download = null; reset() }) { Text(action) } },
             dismissButton = { TextButton(onClick = { download = null }) { Text("Cancel") } })
     }
+    discard?.let { model -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard ${model.name}?") },
+        text = { Text("This deletes the partial file. The next download will start from zero.") },
+        confirmButton = { TextButton(onClick = { vm.discardDownload(model); discard = null }) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
     remove?.let { model -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${model.name}?") },
         text = { Text("Your saved chats will stay on this phone.") },
         confirmButton = { TextButton(onClick = { vm.uninstall(model); remove = null }) { Text("Remove") } },

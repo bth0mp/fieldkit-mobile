@@ -19,23 +19,22 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
     val label get() = "${(size + 999_999L) / 1_000_000L} MB"
 
     fun download(root: File, progress: (Long) -> Unit) {
-        val target = location(root)
-        require(root.usableSpace > size + 150_000_000)
-        val part = File(root, "$key.part")
         val url = URL("https://huggingface.co/$repo/resolve/$revision/$file")
         val connection = url.openConnection() as HttpsURLConnection
         connection.connectTimeout = 20000
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept-Encoding", "identity")
         try {
-            check(connection.responseCode == 200)
-            connection.inputStream.use { source ->
-                part.outputStream().use { verifiedCopy(source, it, size, sha, progress) }
+            transfer(root, progress) { range ->
+                if (range != null) connection.setRequestProperty("Range", range)
+                val code = connection.responseCode
+                check(code == 200 || code == 206)
+                val length = connection.contentLengthLong
+                val encoding = connection.contentEncoding
+                DownloadResponse(code, connection.getHeaderField("Content-Range"), connection.inputStream, length, encoding)
             }
-            check(part.renameTo(target))
         } finally {
             connection.disconnect()
-            part.delete()
         }
     }
 }

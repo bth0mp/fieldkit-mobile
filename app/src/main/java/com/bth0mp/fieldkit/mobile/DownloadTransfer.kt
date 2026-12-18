@@ -1,0 +1,70 @@
+package com.bth0mp.fieldkit.mobile
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+
+internal const val STORAGE_RESERVE = 150_000_000L
+internal fun LocalModel.partial(root: File) = File(root, "$key.part")
+internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exists() || it.delete() }
+
+internal data class DownloadResponse(val code: Int, val range: String?, val body: InputStream,
+                                     val length: Long = -1, val encoding: String? = null)
+
+private val sink = object : OutputStream() {
+    override fun write(b: Int) = Unit
+    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+}
+
+internal fun LocalModel.transfer(root: File, progress: (Long) -> Unit, open: (String?) -> DownloadResponse) {
+    val part = partial(root)
+    val saved = part.length()
+    require(saved in 0..size)
+    progress(saved)
+    if (saved < size) {
+        check(root.usableSpace > size - saved + STORAGE_RESERVE)
+        val response = open(if (saved > 0) "bytes=$saved-" else null)
+        response.body.use { input ->
+            require(response.encoding == null || response.encoding.equals("identity", true))
+            val offset = when (response.code) {
+                206 -> {
+                    // Only accept the exact open-ended suffix of this pinned file.
+                    require(saved > 0 && response.range.equals("bytes $saved-${size - 1}/$size", true))
+                    saved
+                }
+                200 -> { require(response.range == null); 0L }
+                else -> error("Unexpected download status ${response.code}")
+            }
+            require(response.length == -1L || response.length == size - offset)
+            // Don't truncate a saved prefix on headers alone: the body may never arrive.
+            val buffer = ByteArray(131072)
+            var n = input.read(buffer)
+            check(n > 0)
+            require(n <= size - offset)
+            progress(offset)
+            FileOutputStream(part, offset > 0).use { output ->
+                // A full response releases the old prefix before budgeting the restart.
+                check(root.usableSpace > size - offset + STORAGE_RESERVE)
+                var count = offset
+                while (n >= 0) {
+                    require(n <= size - count)
+                    output.write(buffer, 0, n)
+                    count += n
+                    progress(count)
+                    n = input.read(buffer)
+                }
+                check(count == size)
+            }
+        }
+    }
+    // Also handles cancellation/process death between the last write and publication.
+    try {
+        part.inputStream().use { input -> verifiedCopy(input, sink, size, sha) { progress(size) } }
+    } catch (badFile: IllegalArgumentException) {
+        discardPartial(root)
+        throw badFile
+    }
+    progress(size)
+    check(part.length() == size && part.renameTo(location(root)))
+}

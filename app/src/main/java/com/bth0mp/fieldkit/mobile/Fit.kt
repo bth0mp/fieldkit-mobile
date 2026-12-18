@@ -23,15 +23,13 @@ fun LocalModel.advice() = when (this) {
     }
 }
 
-data class DownloadPlan(val files: List<LocalModel>, val ready: Boolean) {
-    val bytes get() = files.sumOf { it.size }
-}
+data class DownloadPlan(val files: List<LocalModel>, val ready: Boolean, val bytes: Long)
 
 fun Capacity.plan(chosen: List<LocalModel>, installed: Set<String>): DownloadPlan {
     val files = chosen.distinctBy { it.sha }.filterNot { it.sha in installed }
-    val ready = files.isNotEmpty() && files.all { fit(it).allowed } &&
-        files.sumOf { it.size } + 150_000_000L < disk
-    return DownloadPlan(files, ready)
+    val bytes = files.sumOf { it.size - savedBytes(it) }
+    val ready = files.isNotEmpty() && files.all { fit(it).allowed } && bytes + STORAGE_RESERVE < disk
+    return DownloadPlan(files, ready, bytes)
 }
 
 // Pick a general chat model; users can opt in to the specialist reasoning model.
@@ -50,12 +48,23 @@ fun Capacity.bundle(installed: Set<String>): List<LocalModel> = buildList {
 
 data class Fit(val status: String, val allowed: Boolean = true)
 
-data class Capacity(val total: Long, val available: Long, val disk: Long, val low: Boolean) {
+data class Capacity(val total: Long, val available: Long, val disk: Long, val low: Boolean,
+                    val partials: Map<String, Long> = emptyMap()) {
+    fun savedBytes(model: LocalModel) = partials[model.key]?.takeIf { it in 1..model.size } ?: 0L
+
+    fun downloadLabel(model: LocalModel): String {
+        val saved = savedBytes(model)
+        return when {
+            saved == 0L -> model.label
+            saved == model.size -> "${model.label} · Ready to verify"
+            else -> "${saved * 100 / model.size}% saved · ${(model.size - saved + 999999) / 1000000} MB left"
+        }
+    }
     fun fit(model: LocalModel, installed: Boolean = false, ran: Boolean = false): Fit {
         val image = model == pictureModel
         if (!image && !safeModelPath(model.repo, model.file)) return Fit("Unsupported", false)
         if (model.size !in 1..4_000_000_000L) return Fit("Unknown", false)
-        if (!installed && disk <= model.size + 150_000_000L) return Fit("Not enough storage", false)
+        if (!installed && disk <= model.size - savedBytes(model) + STORAGE_RESERVE) return Fit("Not enough storage", false)
         if (low) return Fit("Low memory now", false)
         if (total <= 0 || available <= 0) return Fit("Unknown")
         // Budget for model weights, activations and OS headroom, not a runtime guarantee.
@@ -74,5 +83,8 @@ data class Capacity(val total: Long, val available: Long, val disk: Long, val lo
 fun Application.capacity(): Capacity {
     val info = ActivityManager.MemoryInfo()
     getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-    return Capacity(info.totalMem, info.availMem, noBackupFilesDir.usableSpace, info.lowMemory)
+    val parts = noBackupFilesDir.listFiles().orEmpty().filter {
+        it.name.endsWith(".litertlm.part") || it.name.endsWith(".gguf.part")
+    }.associate { it.name.removeSuffix(".part") to it.length() }
+    return Capacity(info.totalMem, info.availMem, noBackupFilesDir.usableSpace, info.lowMemory, parts)
 }
