@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import androidx.compose.runtime.*
+import androidx.core.database.sqlite.transaction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -16,17 +17,52 @@ import kotlinx.coroutines.withContext
 
 data class Note(val id: Long, val text: String, val revision: Long = 0, val pinned: Boolean = false)
 
-private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 3) {
+private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
         addHistory(db)
         addPins(db)
+        addDraft(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion !in 1..2 || newVersion != 3) throw SQLiteException("Unsupported notebook version")
+        if (oldVersion !in 1..3 || newVersion != 4) throw SQLiteException("Unsupported notebook version")
         if (oldVersion == 1) addHistory(db)
-        addPins(db)
+        if (oldVersion < 3) addPins(db)
+        addDraft(db)
+    }
+
+    private fun addDraft(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE editor (slot INTEGER PRIMARY KEY CHECK(slot = 1), note_id INTEGER, revision INTEGER NOT NULL, body TEXT NOT NULL)")
+    }
+
+    fun checkpoint(db: SQLiteDatabase = readableDatabase): EditorDraft? = db.rawQuery(
+        "SELECT note_id, revision, body FROM editor WHERE slot = 1", null
+    ).use {
+        if (!it.moveToFirst()) null else EditorDraft(if (it.isNull(0)) null else it.getLong(0), it.getLong(1), it.getString(2))
+    }
+
+    fun writeCheckpoint(expected: EditorDraft?, next: EditorDraft?): Boolean {
+        val db = writableDatabase
+        return db.transaction {
+            if (checkpoint(db) != expected) return@transaction false
+            if (next?.noteId != null) {
+                val matches = db.compileStatement("SELECT count(*) FROM notes WHERE id = ? AND revision = ?").use {
+                    it.bindLong(1, next.noteId)
+                    it.bindLong(2, next.revision)
+                    it.simpleQueryForLong()
+                }
+                if (matches != 1L) return@transaction false
+            }
+            db.delete("editor", "slot = 1", null)
+            if (next != null) db.insertOrThrow("editor", null, ContentValues().apply {
+                put("slot", 1)
+                put("note_id", next.noteId)
+                put("revision", next.revision)
+                put("body", next.body)
+            })
+            true
+        }
     }
 
     private fun addPins(db: SQLiteDatabase) {
@@ -74,7 +110,8 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
     }
 
     fun remove(note: Note) {
-        if (writableDatabase.delete("notes", current, note.keys()) != 1) {
+        val allowed = "$current AND NOT EXISTS (SELECT 1 FROM editor WHERE note_id = notes.id)"
+        if (writableDatabase.delete("notes", allowed, note.keys()) != 1) {
             throw SQLiteException("Missing or changed note")
         }
     }
@@ -142,7 +179,50 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     init { load() }
 
-    fun load() = change(store::read) { notes = it }
+    internal var checkpoint by mutableStateOf<EditorDraft?>(null)
+        private set
+
+    fun load() = change({ store.read() to store.checkpoint() }) {
+        notes = it.first
+        checkpoint = it.second
+    }
+
+    private val conflict = "Note or saved draft changed. Keep any live text safe and reopen the app to refresh."
+
+    internal fun park(note: Note?, text: String, expected: EditorDraft?) {
+        if (draft != text || selected != note || expected != checkpoint || transfer != null || previous != null) return
+        change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
+            if (saved == null) error = conflict else {
+                checkpoint = saved
+                if (draft == text && selected == note) {
+                    draft = null
+                    selected = null
+                }
+            }
+        }
+    }
+
+    private fun idleFor(saved: EditorDraft) = checkpoint == saved && selected == null && draft == null &&
+        previous == null && transfer == null
+
+    internal fun resume(saved: EditorDraft, asCopy: Boolean) {
+        if (!idleFor(saved)) return
+        change({ store.read() to store.checkpoint() }) { (current, stored) ->
+            val edit = saved.resume(current, draft, asCopy)
+            if (!idleFor(saved) || saved != stored || edit == null) error = conflict else {
+                notes = current
+                selected = edit.target
+                draft = edit.body
+            }
+        }
+    }
+
+    internal fun discard(saved: EditorDraft) {
+        if (!idleFor(saved)) return
+        change({ store.writeCheckpoint(saved, null) }) { removed ->
+            if (removed) checkpoint = null else error = conflict
+        }
+    }
 
     internal var previous by mutableStateOf<String?>(null)
         private set
@@ -276,6 +356,10 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     fun delete() {
         val note = selected ?: return
         if (previous != null || draft != null || transfer != null) return
+        if (checkpoint?.noteId == note.id) {
+            error = "This note has a saved draft. Go back to Notes → Review saved draft and discard it before deleting the note."
+            return
+        }
         change({ store.remove(note) }) {
             notes = notes?.filterNot { it.id == note.id }
             selected = null
