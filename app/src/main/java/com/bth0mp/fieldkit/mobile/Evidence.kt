@@ -23,7 +23,6 @@ internal fun Turn.sourceNotice(): String? {
 internal data class Evidence(val matches: List<Passage>, val unavailable: Int, val limited: Boolean)
 
 internal fun localSources(notes: List<Note>, includeNotes: Boolean) = buildList {
-    for (guide in guides) add(ShelfSource(guide.title, text = { guide.body }))
     if (includeNotes) for (note in notes) add(ShelfSource("Note ${note.id}", text = { note.text }))
 }
 

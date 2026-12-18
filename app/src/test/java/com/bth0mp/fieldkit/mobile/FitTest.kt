@@ -6,7 +6,8 @@ import org.junit.Test
 class FitTest {
     private val phone = Capacity(11_000_000_000L, 4_500_000_000L, 8_000_000_000L, false)
     @Test fun knownAndUnknown() {
-        assertEquals("Likely fits", phone.fit(catalog.last()).status)
+        assertEquals("Likely fits", phone.fit(catalog.single { it.name == "Qwen3 4B Instruct" }).status)
+        assertEquals("Tight on RAM", phone.fit(catalog.single { it.name == "Phi-4 Mini" }).status)
         assertEquals("Ran here", phone.fit(catalog.first(), true, true).status)
         assertEquals("Unknown", phone.fit(catalog.last().copy(size = 0)).status)
         assertFalse(phone.fit(catalog.first().copy(file = "unrelated.gguf")).allowed)

@@ -1,5 +1,10 @@
 package com.bth0mp.fieldkit.mobile
 
+import android.content.Intent
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
+import androidx.core.net.toUri
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +29,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     }
     var setup by remember { mutableStateOf(false) }
     var terms by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     var download by remember { mutableStateOf<LocalModel?>(null) }
     var discard by remember { mutableStateOf<LocalModel?>(null) }
     var remove by remember { mutableStateOf<LocalModel?>(null) }
@@ -40,16 +45,32 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         if (local != null) { vm.select(local); reset(); chat() }
         else download = model
     }
+    val tab = vm.browserTab
+    val query = vm.keywords.trim()
     fun back() { if (repo != null && !vm.searching) vm.repo = null else reset() }
-    BackHandler(repos != null || vm.searching) { back() }
+    BackHandler(repos != null || vm.searching || vm.keywords.isNotEmpty()) { back() }
     Heading("Models") {
-        if (repos != null || vm.searching) TextButton(onClick = ::reset) { Text("Done") }
+        if (vm.keywords.isNotEmpty()) TextButton(onClick = ::reset) { Text("Clear") }
+        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.downloading == null && !vm.busy && !vm.rendering) {
+            Text("Offline setup")
+        }
     }
-    OutlinedTextField(vm.keywords, { vm.clearSearch(); vm.keywords = it.take(140) }, Modifier.fillMaxWidth(),
-        singleLine = true, placeholder = { Text("Search Hugging Face", fontSize = 15.sp) },
+    TabRow(selectedTabIndex = tab.ordinal, containerColor = Ink, contentColor = Violet) {
+        for (type in ModelTab.entries) {
+            Tab(selected = type == tab, onClick = {
+                if (tab != type) { focus.clearFocus(); vm.showTab(type) }
+            }, text = { Text(type.name) }, unselectedContentColor = Quiet)
+        }
+    }
+    OutlinedTextField(vm.keywords, { vm.clearSearch(); vm.keywords = it.take(140) },
+        Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
+        placeholder = { Text("Search ${tab.name.lowercase()} models", fontSize = 15.sp) },
         shape = RoundedCornerShape(17.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }),
-        trailingIcon = { Action(Mark.Search, "Search models", vm.keywords.isNotBlank() && !vm.searching) { find() } })
+        trailingIcon = { Action(Mark.Search, "Search Hugging Face", query.isNotEmpty() && !vm.searching) { find() } })
+    if (query.isNotEmpty() && repos == null && !vm.searching) {
+        TextButton(::find) { Text("Search Hugging Face online →") }
+    }
     if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     val transfer = vm.downloading
     if (transfer != null) {
@@ -60,91 +81,64 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         }
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
+    val scroll = rememberLazyListState()
+    LaunchedEffect(tab, query, repo, repos) { scroll.scrollToItem(0) }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, contentPadding = PaddingValues(vertical = 12.dp)) {
         if (repo != null) {
             item { Row(verticalAlignment = Alignment.CenterVertically) {
                 Action(Mark.Back, "Back to results", !vm.searching) { back() }
-                Text(repo, fontWeight = FontWeight.Medium)
+                RepoLink(repo, repo)
             } }
             if (!vm.searching && vm.choices.isEmpty()) item { Text("No public LiteRT-LM files under 4 GB with a checksum.", color = Quiet) }
             items(vm.choices) { model ->
-                ModelRow(model.file, vm.capacity.downloadLabel(model), vm.fit(model), model.advice(), vm.installed.any { it.sha == model.sha }, transfer == null) { choose(model) }
-            }
-        } else if (repos != null) {
-            item { Text(if (repos.isEmpty()) "No public LiteRT-LM results. Try a different name." else "Hugging Face  /  LiteRT-LM", color = Quiet, fontSize = 14.sp) }
-            items(repos) { id ->
-                Row(Modifier.fillMaxWidth().clickable { vm.findModels(id) }.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(id.substringAfter('/'), fontWeight = FontWeight.Medium)
-                        Text(id.substringBefore('/') + "  ·  Pick a file to check fit", color = Quiet, fontSize = 14.sp)
-                    }
-                    Text("›", color = Quiet, fontSize = 24.sp)
-                }
-                HorizontalDivider(color = Rule)
+                ModelRow(vm, model, model.file, { choose(model) })
             }
         } else {
-            item {
+            if (tab == ModelTab.Voice && query.isEmpty()) item { SystemVoice() }
+            val shelf = when (tab) {
+                ModelTab.Text -> vm.installed + vm.pausedModels.filterNot { it == pictureModel } + catalog
+                ModelTab.Image -> listOf(pictureModel)
+                ModelTab.Voice -> emptyList()
+            }.distinctBy { it.sha }.filter { it.matchesModel(query) }
+            val pick = vm.capacity.recommended(vm.savedHashes)
+            if (tab != ModelTab.Voice && query.isEmpty()) item {
                 val ram = vm.capacity.available / 100_000_000L
                 Text("${ram / 10}.${ram % 10} GB RAM available   ·   ${vm.capacity.disk / 1_000_000_000} GB free", color = Quiet, fontSize = 13.sp)
             }
-            item {
-                val pick = vm.capacity.recommended(vm.savedHashes)
-                Surface(onClick = { vm.refresh(); setup = true }, enabled = transfer == null && !vm.busy && !vm.rendering,
-                    modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth(), color = Panel, shape = RoundedCornerShape(18.dp)) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val (local, missing) = shelf.partition(vm::present)
+            val (paused, options) = missing.partition { vm.capacity.savedBytes(it) > 0 }
+            if (local.isNotEmpty()) item { Section("On this phone") }
+            items(local) { model -> ModelRow(vm, model, model.name, { choose(model) }, { remove = model }) }
+            if (paused.isNotEmpty()) item { Section(if (transfer == null) "Paused downloads" else "Saved progress") }
+            items(paused) { model -> ModelRow(vm, model, model.name, { choose(model) }, { discard = model }) }
+            if (options.isNotEmpty()) item { Section(if (tab == ModelTab.Image) "Image generation" else "Suggested downloads") }
+            items(options.sortedByDescending { it == pick }) { model ->
+                if (model == pick) Text("Recommended for this phone", fontSize = 13.sp, color = Violet)
+                ModelRow(vm, model, model.name, { choose(model) })
+            }
+            val links = repos ?: exploreModels.filter { it.tab == tab && it.matches(query) }
+            if (links.isNotEmpty()) {
+                item {
+                    Section("Hugging Face")
+                    if (tab != ModelTab.Text) Text("Browse only · these models don’t run in this app.", color = Quiet, fontSize = 14.sp)
+                }
+                items(links) { hit ->
+                    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Offline setup", fontWeight = FontWeight.SemiBold, color = Violet)
-                            Text(pick?.let { "Recommended: ${it.name}" } ?: "Choose models for this phone", fontSize = 14.sp)
+                            RepoLink(hit.repo, hit.repo.substringAfter('/'))
+                            Text("${hit.repo.substringBefore('/')} · ${hit.task}", color = Quiet, fontSize = 13.sp)
                         }
-                        Glyph(Mark.Download, Violet)
+                        if (tab == ModelTab.Text) TextButton({ vm.findModels(hit.repo) }) { Text("Check files") }
                     }
+                    HorizontalDivider(color = Rule)
                 }
+            } else if (repos != null || (shelf.isEmpty() && query.isNotEmpty() && !vm.searching)) item {
+                Text(if (repos != null) "No public results on Hugging Face." else "No local matches. Try another name or search online.", color = Quiet)
             }
-            val paused = vm.pausedModels
-            if (transfer == null && paused.isNotEmpty()) {
-                item { Section("Paused downloads") }
-                items(paused) { model ->
-                    Text(model.name, fontWeight = FontWeight.Medium)
-                    Text(model.file, color = Quiet, fontSize = 13.sp)
-                    Text(vm.capacity.downloadLabel(model), color = Violet)
-                    Row {
-                        TextButton(onClick = { choose(model) }) { Text("Resume") }
-                        TextButton(onClick = { discard = model }) { Text("Discard") }
-                    }
-                }
+            if (tab != ModelTab.Voice) item {
+                Text("Load estimates memory demand, not answer quality. Fit depends on available RAM and storage. “Ran here” means this phone produced a reply or image.",
+                    Modifier.padding(top = 16.dp), color = Quiet, style = MaterialTheme.typography.bodySmall)
             }
-            if (vm.installed.isNotEmpty()) {
-                item { Section("On this phone") }
-                items(vm.installed) { model ->
-                    Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { choose(model) }.padding(vertical = 14.dp)) {
-                                Text(model.name, fontWeight = FontWeight.SemiBold)
-                                Text(model.advice(), fontSize = 13.sp, color = Quiet)
-                                Text("${model.label}  ·  ${vm.fit(model).status}" + if (model == vm.active) "  ·  In use" else "",
-                                    fontSize = 14.sp, color = Violet)
-                            }
-                            Action(Mark.Close, "Remove ${model.name}", !vm.busy && !vm.rendering && transfer == null) { remove = model }
-                        }
-                    }
-                }
-            }
-            val options = catalog.filterNot { vm.present(it) || (transfer == null && it in paused) }
-            if (options.isNotEmpty()) item { Section("Suggested downloads") }
-            items(options) { model ->
-                ModelRow(model.name, model.label, vm.fit(model), model.advice(), false, transfer == null) { choose(model) }
-            }
-            item { Section("Image generation") }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        ModelRow(pictureModel.name, vm.capacity.downloadLabel(pictureModel), vm.fit(pictureModel), pictureModel.advice(), vm.pictureReady, transfer == null) { choose(pictureModel) }
-                    }
-                    if (vm.pictureReady) Action(Mark.Close, "Remove image model", !vm.rendering && transfer == null) { remove = pictureModel }
-                }
-            }
-            item { Text("Fit is estimated from memory and storage. “Ran here” means a reply or image was created on this device. Search by name or owner/repository for more chat models.",
-                Modifier.padding(top = 20.dp), color = Quiet, style = MaterialTheme.typography.bodySmall) }
         }
     }
     if (setup) SetupSheet(vm, { setup = false }, { terms = true })
@@ -158,7 +152,8 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         val action = when (saved) { 0L -> "Download"; model.size -> "Verify"; else -> "Resume" }
         AlertDialog(onDismissRequest = { download = null }, title = { Text("$action ${model.label}?") },
             text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text("${model.repo}\n${model.file}\n\n${vm.fit(model).status}  ·  ${model.advice()}")
+                RepoLink(model.repo, model.repo)
+                Text("${model.file}\n\n${model.profile()} · ${vm.fit(model).status}\n${model.advice()}")
                 if (saved in 1 until model.size) Text("\n${vm.capacity.downloadLabel(model)}. If the server can’t resume, the full file will download again.")
                 Text("\nKeep the app open until verification finishes.")
                 Text("\nOnly use publishers you trust. A checksum verifies the transfer, not safety or compatibility.")
@@ -186,14 +181,53 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun ModelRow(name: String, info: String, fit: Fit, advice: String, local: Boolean, enabled: Boolean, select: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { select() }.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(name, fontWeight = FontWeight.Medium)
-            Text(advice, fontSize = 13.sp, color = Quiet)
-            Text("$info  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else MaterialTheme.colorScheme.error)
+internal fun RepoLink(repo: String, title: String) {
+    val context = LocalContext.current
+    val url = hubPage(repo)
+    if (url == null) { Text(title); return }
+    Text("$title ↗", Modifier.clickable(onClickLabel = "Open on Hugging Face") {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+        catch (_: Exception) { Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show() }
+    }.padding(vertical = 7.dp), fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null) {
+    val local = vm.present(model)
+    val fit = vm.fit(model)
+    val enabled = vm.downloading == null && !vm.busy && !vm.rendering
+    val action = when {
+        local -> if (model == pictureModel) "Create" else "Use"
+        vm.capacity.savedBytes(model) == model.size -> "Verify"
+        vm.capacity.savedBytes(model) > 0 -> "Resume"
+        else -> "Download"
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        RepoLink(model.repo, title)
+        Text(model.profile(), color = Violet, fontSize = 13.sp)
+        Text(model.advice(), color = Quiet, fontSize = 14.sp)
+        if (remove != null && !local) Text(model.file, color = Quiet, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val size = if (local) model.label else vm.capacity.downloadLabel(model)
+            Text("$size · ${fit.status}" + if (model == vm.active) " · In use" else "", Modifier.weight(1f),
+                fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
+            TextButton(choose, enabled = enabled && (local || fit.allowed)) { Text(action) }
+            if (remove != null) Action(Mark.Close, if (local) "Remove ${model.name}" else "Discard ${model.name}", enabled, remove)
         }
-        if (local) Text("Use", color = Violet) else Glyph(Mark.Download, if (enabled) Violet else Quiet)
     }
     HorizontalDivider(color = Rule)
+}
+
+@Composable
+private fun SystemVoice() {
+    val context = LocalContext.current
+    Section("Read aloud")
+    Text("Chats uses your Android voice engine. Install an offline voice for your language, then tap Read aloud under an answer.",
+        color = Quiet, fontSize = 14.sp)
+    TextButton({
+        try { context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }
+        catch (_: Exception) {
+            Toast.makeText(context, "Open Text-to-speech in Android settings to install a voice.", Toast.LENGTH_LONG).show()
+        }
+    }) { Text("Install Android voices ↗") }
 }

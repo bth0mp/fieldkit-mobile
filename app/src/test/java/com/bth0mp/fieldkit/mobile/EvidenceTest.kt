@@ -30,9 +30,11 @@ class EvidenceTest {
         assertTrue(hit.body.contains("abacus", true))
         assertTrue(retrieve("What is an abacus made of on planet ZX953?", sources).matches.isEmpty())
     }
-    @Test fun readsGuidesByDefaultButNotesOnlyWhenRequested() {
+    @Test fun searchesImportedGuidesButNotesOnlyWhenRequested() {
         val notes = listOf(Note(7, "Bluebird uses locker 345."))
-        val basic = localSources(notes, false)
+        val basic = localSources(notes, false) + listOf(
+            ShelfSource("Camping", text = { "Pitch my tent here." }),
+            ShelfSource("Power outage", text = { "Power outage procedures." }))
         assertTrue(retrieve("Bluebird locker", basic).matches.isEmpty())
         assertEquals("Note 7", retrieve("Bluebird locker", localSources(notes, true)).matches.single().title)
         assertEquals("Camping", retrieve("Where should I pitch my tent?", basic).matches.first().title)

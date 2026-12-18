@@ -48,6 +48,7 @@ class OfflineTest {
         assertEquals(2, qwen.size)
         val limited = Capacity(4_000_000_000L, 1_800_000_000L, 8_000_000_000L, false)
         assertTrue(qwen.none { it in limited.bundle(emptySet()) })
-        assertEquals("SmolLM2 360M", limited.recommended()?.name)
+        assertEquals("Qwen2 0.5B", limited.recommended()?.name)
+        assertEquals("SmolLM2 360M", limited.copy(available = 1_200_000_000L).recommended()?.name)
     }
 }

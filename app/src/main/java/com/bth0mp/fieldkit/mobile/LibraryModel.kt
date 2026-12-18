@@ -7,12 +7,14 @@ import androidx.core.content.edit
 import android.os.ParcelFileDescriptor
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract as Docs
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.File
 
-data class LinkedBook(val uri: Uri, val name: String)
+data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null)
 
 internal suspend fun <T> finishIndex(readStatus: () -> T, done: (T) -> Unit) {
     // Protect the return to the UI dispatcher too, not just the filesystem read.
@@ -96,31 +98,74 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(resolver.openFileDescriptor(uri, "r")))
     }
 
-    fun link(uris: List<Uri>) = load("Couldn’t save links. Try a local .zim file.", {
-        val failures = uris.distinct().count { uri ->
-            try {
-                val name = displayName(uri)
-                require(name.endsWith(".zim", true))
-                reader(uri) // Check header and seek support before retaining access.
-                resolver.takePersistableUriPermission(uri, FLAG_GRANT_READ_URI_PERMISSION)
-                links.edit { putString(uri.toString(), name) }
-                false
-            } catch (_: Exception) { true }
-        }
-        listLinks() to failures
-    }) { (updated, failures) ->
-        linked = updated; query = ""
-        if (failures > 0) error = "Couldn’t link $failures file(s). Choose single .zim files on local storage, or use + to copy."
+    private val trees = app.getSharedPreferences("zim-folders", 0)
+    private val children = app.getSharedPreferences("zim-folder-entries", 0)
+    internal var folders by mutableStateOf(emptyList<ZimFolder>())
+        private set
+
+    init { if (trees.all.isNotEmpty()) refreshFolders() }
+
+    private fun updateChildren(tree: Uri, visible: Set<String>, truncated: Boolean = false) {
+        val key = tree.toString()
+        val previous = children.getStringSet(key, emptySet()).orEmpty()
+        val current = trackedZims(previous, visible, truncated)
+        for (old in previous - current) index(old).remove()
+        children.edit { if (current.isEmpty()) remove(key) else putStringSet(key, current) }
     }
 
+    private fun scanFolders() = trees.all.map { (key, label) ->
+        val tree = key.toUri()
+        val name = label.toString()
+        try {
+            val folder = resolver.readZimFolder(tree, name)
+            updateChildren(tree, folder.books.map { it.uri.toString() }.toSet(), folder.truncated)
+            folder
+        } catch (_: Exception) {
+            // Keep the grant and index for a temporarily disconnected card, but never serve stale hits.
+            ZimFolder(tree, name, emptyList(), unavailable = true)
+        }
+    }.sortedBy { it.name.lowercase() }
+
+    private fun showFolders(updated: List<ZimFolder>) {
+        folders = updated
+        linked = listLinks() + folders.flatMap { it.books }
+    }
+
+    internal fun refreshFolders() = load("Couldn’t refresh folders.", ::scanFolders, ::showFolders)
+
+    internal fun linkFolder(tree: Uri) {
+        // A restored picker may deliver its result during the initial scan.
+        viewModelScope.launch {
+            snapshotFlow { busy }.first { !it }
+            saveFolder(tree)
+        }
+    }
+
+    private fun saveFolder(tree: Uri) = load("Choose a local folder that allows persistent read access.", {
+        require(tree.scheme == "content" && Docs.isTreeUri(tree))
+        val name = displayName(Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree)))
+        resolver.takePersistableUriPermission(tree, FLAG_GRANT_READ_URI_PERMISSION)
+        trees.edit { putString(tree.toString(), name) }
+        scanFolders()
+    }) { showFolders(it); query = "" }
+
+    internal fun unlinkFolder(folder: ZimFolder) = load("Couldn’t unlink folder. Refresh and try again.", {
+        require(trees.contains(folder.tree.toString()))
+        updateChildren(folder.tree, emptySet())
+        try { resolver.releasePersistableUriPermission(folder.tree, FLAG_GRANT_READ_URI_PERMISSION) }
+        catch (_: SecurityException) { /* Already revoked. */ }
+        trees.edit { remove(folder.tree.toString()) }
+        scanFolders()
+    }, ::showFolders)
+
     fun unlink(book: LinkedBook) = load("Couldn’t remove the link.", {
-        require(book in linked)
+        require(book.folder == null && book in linked)
         index(book.uri.toString()).remove()
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         links.edit { remove(book.uri.toString()) }
         listLinks()
-    }) { linked = it }
+    }) { linked = it + folders.flatMap { folder -> folder.books } }
 
     internal fun sources() = files.map { file ->
         if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) }, findBodies = index(file.name)::search)
