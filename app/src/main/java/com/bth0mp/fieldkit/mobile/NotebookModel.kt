@@ -14,21 +14,44 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class Note(val id: Long, val text: String)
+data class Note(val id: Long, val text: String, val revision: Long = 0)
 
-private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 1) {
+private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
+        addHistory(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw SQLiteException("Unsupported notebook version")
+        if (oldVersion != 1 || newVersion != 2) throw SQLiteException("Unsupported notebook version")
+        addHistory(db)
+    }
+
+    private fun addHistory(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE notes ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE notes ADD COLUMN previous TEXT")
     }
 
     fun read(): List<Note> = readableDatabase.rawQuery(
-        "SELECT id, body FROM notes ORDER BY id DESC", null
+        "SELECT id, body, revision FROM notes ORDER BY id DESC", null
     ).use { rows ->
-        buildList { while (rows.moveToNext()) add(Note(rows.getLong(0), rows.getString(1))) }
+        buildList { while (rows.moveToNext()) add(Note(rows.getLong(0), rows.getString(1), rows.getLong(2))) }
+    }
+
+    fun previous(note: Note): String? = readableDatabase.rawQuery(
+        "SELECT previous FROM notes WHERE id = ? AND revision = ?", note.keys()
+    ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun Note.keys() = arrayOf(id.toString(), revision.toString())
+
+    // One statement rotates history and changes the body, or does neither.
+    fun replace(id: Long, revision: Long, body: String): Boolean = writableDatabase.compileStatement(
+        "UPDATE notes SET previous = body, body = ?, revision = revision + 1 WHERE id = ? AND revision = ?"
+    ).use {
+        it.bindString(1, body)
+        it.bindLong(2, id)
+        it.bindLong(3, revision)
+        it.executeUpdateDelete() == 1
     }
 
     fun add(body: String): Note {
@@ -36,9 +59,9 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
         return Note(writableDatabase.insertOrThrow("notes", null, values), body)
     }
 
-    fun remove(id: Long) {
-        if (writableDatabase.delete("notes", "id = ?", arrayOf(id.toString())) != 1) {
-            throw SQLiteException("Missing note")
+    fun remove(note: Note) {
+        if (writableDatabase.delete("notes", "id = ? AND revision = ?", note.keys()) != 1) {
+            throw SQLiteException("Missing or changed note")
         }
     }
 }
@@ -54,14 +77,57 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
     var draft by mutableStateOf<String?>(null)
     var selected by mutableStateOf<Note?>(null)
+        private set
+
+    internal fun select(note: Note?) {
+        if (busy || draft != null || transfer != null || previous != null) return
+        selected = note
+    }
+
+    internal fun edit(note: Note) {
+        if (!busy && selected == note && transfer == null && previous == null && draft == null) draft = note.text
+    }
 
     init { load() }
 
     fun load() = change(store::read) { notes = it }
 
+    internal var previous by mutableStateOf<String?>(null)
+        private set
+
     fun save() {
         val body = draft ?: return
-        insert(body) { draft = null }
+        val note = selected
+        if (note == null) insert(body) { draft = null } else update(note, body)
+    }
+
+    internal fun previewPrevious() {
+        val note = selected ?: return
+        if (note.revision == 0L || draft != null || transfer != null) return
+        change({ store.previous(note) }) { body ->
+            if (body == null || !canSave(body)) error = "Previous version unavailable. Reopen the app to refresh."
+            else previous = body
+        }
+    }
+
+    internal fun cancelPreview() { if (!busy) previous = null }
+
+    internal fun restore() {
+        update(selected ?: return, previous ?: return)
+    }
+
+    private fun update(note: Note, body: String) {
+        if (body == note.text || !canSave(body)) return
+        change({ note.revise(body, store::replace) }) { saved ->
+            if (saved == null) {
+                error = "Note changed or missing. Nothing saved. Copy any draft before reopening the app."
+            } else {
+                notes = notes?.map { if (it.id == note.id) saved else it }
+                selected = saved
+                draft = null
+                previous = null
+            }
+        }
     }
 
     private fun insert(body: String, saved: () -> Unit) {
@@ -78,7 +144,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         private set
 
     internal fun startTransfer() {
-        if (busy || transfer != null || draft != null) return
+        if (busy || transfer != null || draft != null || previous != null) return
         val note = selected
         transfer = when {
             note != null -> NoteTransferStep.Export(note)
@@ -156,7 +222,8 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     fun delete() {
         val note = selected ?: return
-        change({ store.remove(note.id) }) {
+        if (previous != null || draft != null || transfer != null) return
+        change({ store.remove(note) }) {
             notes = notes?.filterNot { it.id == note.id }
             selected = null
             if (notes.isNullOrEmpty()) query = ""

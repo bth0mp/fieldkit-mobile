@@ -9,7 +9,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,7 +109,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
             if (results.isEmpty()) item { Text("No matching lines. Try a shorter phrase.", color = Quiet) }
             items(results, key = { it.first.id }) { (note, line) ->
                 val lines = note.text.lineSequence()
-                Surface(onClick = { model.selected = note }, color = Panel, shape = RoundedCornerShape(18.dp)) {
+                Surface(onClick = { model.select(note) }, color = Panel, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Label(if (line == null) "NOTE  /  ${note.id}" else "NOTE  /  ${note.id}    LINE  $line")
                         val title = lines.first { it.isNotBlank() }
@@ -132,28 +134,43 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
 @Composable
 private fun ColumnScope.Editor(model: NotebookModel, draft: String) {
     var discard by remember { mutableStateOf(false) }
+    var rejected by remember(draft) { mutableStateOf(false) }
+    val note = model.selected
+    val changed = draft != note?.text.orEmpty()
+    val valid = canSave(draft)
     fun close() {
         if (model.busy) return
-        if (draft.isEmpty()) model.draft = null else discard = true
+        if (!changed) model.draft = null else discard = true
     }
     BackHandler { close() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = ::close) { Text("Cancel") }
-        Label("NEW NOTE")
+        Label(if (note == null) "NEW NOTE" else "EDIT NOTE ${note.id}")
     }
-    OutlinedTextField(draft, { model.draft = it }, Modifier.fillMaxWidth().weight(1f),
+    OutlinedTextField(draft, {
+        if (!model.busy) {
+            rejected = it.length > MAX_LENGTH
+            if (!rejected) model.draft = it
+        }
+    }, Modifier.fillMaxWidth().weight(1f),
         readOnly = model.busy, label = { Text("Write or paste text") },
-        supportingText = { Text("${draft.length} / $MAX_LENGTH") }, isError = draft.length > MAX_LENGTH)
-    Button(onClick = model::save, enabled = canSave(draft) && !model.busy,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) { Text("Save note") }
+        supportingText = { Text(when {
+            rejected -> "Too long. Change not added (limit $MAX_LENGTH)."
+            !valid && draft.isNotBlank() -> "Remove invalid characters before saving."
+            else -> "${draft.length} / $MAX_LENGTH"
+        }) }, isError = rejected || (!valid && draft.isNotBlank()))
+    Button(onClick = model::save, enabled = valid && changed && !model.busy,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) {
+        Text(if (note == null) "Save note" else "Save changes")
+    }
     if (discard) Confirm("Discard draft", { discard = false }) { model.draft = null }
 }
 
 @Composable
 private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
     var deleting by remember { mutableStateOf(false) }
-    fun close() { if (!model.busy) model.selected = null }
+    fun close() { model.select(null) }
     BackHandler { close() }
     val match = matchingLine(note.text, model.query)
     val lines = remember(note) { note.text.lines() }
@@ -173,8 +190,31 @@ private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
             }
         }
     }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = { model.edit(note) },
+            enabled = !model.busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Edit") }
+        if (note.revision > 0) OutlinedButton(onClick = model::previewPrevious, enabled = !model.busy,
+            modifier = Modifier.weight(2f).heightIn(min = 48.dp)) { Text("Previous version") }
+    }
     NoteTransferAction(model)
-    if (deleting) Confirm("Delete note", { deleting = false }) { deleting = false; model.delete() }
+    model.previous?.let { previous ->
+        AlertDialog(onDismissRequest = model::cancelPreview,
+            title = { Text("Previous version") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Restore to swap versions. You can swap back until your next edit.", color = Violet)
+                    Text(previous)
+                    Label("CURRENT VERSION")
+                    Text(note.text)
+                }
+            },
+            confirmButton = { TextButton(onClick = model::restore, enabled = !model.busy) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = model::cancelPreview, enabled = !model.busy) { Text("Cancel") } })
+    }
+    if (deleting) Confirm(if (note.revision > 0) "Delete both versions" else "Delete note", { deleting = false }) {
+        deleting = false
+        model.delete()
+    }
 }
 
 @Composable
