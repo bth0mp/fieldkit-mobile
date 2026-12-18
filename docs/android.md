@@ -49,7 +49,11 @@ With a chat model selected, type a draft and open **Chats → Reply settings →
 
 Use the edit or retry icons below an answer to start a separate conversation from that point with the same saved passage. Editing lets you review first; retry uses the current model. The copy button places the answer on the system clipboard. Only copy text you are comfortable sharing outside the app.
 
-**Chat history** → pencil lets you rename a conversation, pin it or group it under a project. Leave the name blank to use the first question. Pick a project to filter the list and search within it. Names and projects are local labels, not model instructions or shared context.
+**Chat history** → pencil lets you rename a conversation, pin it or group it under a project. Leave the name blank to use the first question. Pick a project to filter the list and search within it. Names are local labels; chats do not share conversation memory.
+
+**Chats → open a grouped chat → type your question → book icon (Project files)**. Pick up to 12 imported TXT/MD or copied or linked ZIM files. **Save versions** pins the current versions of all checked files for that exact, case-sensitive project name, even if you later move every chat out. **Search → Attach to draft → Send** uses only the selected files for retrieval, not notes. Close without saving to discard selection edits. Clear all and save to turn off project search. The short code distinguishes shelf identities, not versions. If access fails or a file changes, check Library before saving new versions. Text uses a full body digest; archives use header, size and available checksum metadata, not a full integrity scan.
+
+This is a search filter, not access control. Library browsing and Home searches remain global. Start an ungrouped chat for direct reader attachments. A reviewed attachment is a snapshot; detach or send before switching project or changing files. Moving chats retains their history, including existing answers and saved excerpts. Edit and retry start separate ungrouped chats with the saved text. Ordinary Send does not run a search.
 
 In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up to 1 MB. Source names and excerpts are off by default, but answers themselves may contain private text. Choose a local destination. Open it with the [desktop reader](../companions/README.md) after transferring it manually. The optional Chrome extension can save selected page text as a guide; it does not sync.
 
