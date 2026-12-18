@@ -106,13 +106,19 @@ internal fun chooseSources(question: String, matches: List<Passage>, selected: S
     if (picks.size == 1) return picks.single()
     val terms = questionTerms(question)
     if (terms.isEmpty()) return null
-    val budget = (950 - (picks.size * 4 + (picks.size - 1) * 2)) / picks.size
-    val parts = picks.map { p ->
+    val budget = sourceBudget(picks.size) / picks.size
+    return numberedSources(picks.map { p ->
         excerpt(p, terms, {}, budget)?.passage ?: return null
-    }
+    })
+}
+
+internal fun sourceBudget(count: Int) = 950 - (count * 4 + (count - 1) * 2)
+
+internal fun numberedSources(parts: List<Passage>): Passage {
+    require(parts.size in 2..3 && parts.sumOf { it.body.length } <= sourceBudget(parts.size))
     fun numbered(separator: String, field: (Passage) -> String) =
         parts.mapIndexed { i, p -> "[${i + 1}] ${field(p)}" }.joinToString(separator)
-    return Passage(numbered("\n") { it.title }, numbered("\n\n") { it.body }, picks.size, parts.flatMap { it.links })
+    return Passage(numbered("\n") { it.title }, numbered("\n\n") { it.body }, parts.size, parts.flatMap { it.links })
 }
 
 internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive: () -> Unit = {}): Evidence {

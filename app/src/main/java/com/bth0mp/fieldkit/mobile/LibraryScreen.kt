@@ -33,6 +33,7 @@ internal fun Find(value: String, label: String, focus: Boolean = false, set: (St
 
 @Composable
 private fun Bookmark(vm: LibraryModel, item: Passage) {
+    if (!vm.attaching) AddToComparison(vm.comparison, item)
     val saved = vm.saved
     when {
         item.body.isBlank() -> return
@@ -147,8 +148,9 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         vm.page = Page.Chats
         return null
     }
+    if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
-        PdfReader(::attachToChat) { pdf = false }
+        PdfReader(vm.comparison, ::attachToChat) { pdf = false }
         return
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
