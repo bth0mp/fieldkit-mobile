@@ -1,5 +1,17 @@
 package com.bth0mp.fieldkit.mobile
 
+internal val ThreadLog.label get() = title.ifBlank { turns.firstOrNull()?.question ?: "Empty chat" }
+
+internal fun ThreadLog.organized(name: String, pin: Boolean, folder: String = project): ThreadLog {
+    require(name.length <= 80 && folder.length <= 40)
+    return copy(title = name.trim(), pinned = pin, project = folder.trim())
+}
+
+internal fun List<ThreadLog>.pinnedFirst() = sortedByDescending { it.pinned }
+
+internal fun List<ThreadLog>.projects() = map { it.project }.filter { it.isNotEmpty() }.distinct().sorted()
+internal fun List<ThreadLog>.inProject(name: String?) = if (name == null) this else filter { it.project == name }
+
 internal data class HistoryHit(val log: ThreadLog, val index: Int, val field: String, val preview: String)
 
 // Inspect only stored strings. No inference, open document, additional index or network required.
@@ -22,6 +34,7 @@ internal fun searchTurns(logs: List<ThreadLog>, query: String, checkActive: () -
         }
         val hit = match("Question", turn.question) ?: match("Answer", turn.answer)
             ?: match("Source", turn.reference) ?: match("Passage", turn.excerpt)
+            ?: if (i == 0) match("Title", log.title) else null
         if (hit != null) yield(hit)
     }
 }

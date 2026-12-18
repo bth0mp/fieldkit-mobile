@@ -18,7 +18,8 @@ import java.io.File
 import java.util.UUID
 
 data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1)
-data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList())
+data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
+    val title: String = "", val pinned: Boolean = false, val project: String = "")
 data class Passage(val title: String, val body: String, val sourceCount: Int = 1)
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
@@ -156,7 +157,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
                             val row = rows.getJSONObject(i)
                             Turn(row.getString("q"), row.getString("a"), row.getString("m"), row.optString("r"), row.optString("excerpt"), row.optString("details"), row.optInt("sourceCount", 1).coerceIn(1, 3))
-                        })
+                        }, rows.optJSONObject(0)?.optString("title").orEmpty(),
+                            rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
+                            rows.optJSONObject(0)?.optString("project").orEmpty())
                     }.getOrNull()
                 }
             }
@@ -182,8 +185,27 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (retry) send()
     }
 
+    internal var organizing by mutableStateOf(false)
+        private set
+
+    internal fun organize(log: ThreadLog, name: String, pin: Boolean, project: String, done: () -> Unit) {
+        if (busy || organizing || log !in history || log.turns.isEmpty()) return
+        val updated = log.organized(name, pin, project)
+        organizing = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { save(updated) }
+                history = history.map { if (it.id == log.id) updated else it }
+                if (thread.id == log.id) thread = updated
+                done()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Couldn’t update this chat. Check free space and try again." }
+            finally { organizing = false }
+        }
+    }
+
     fun forget(log: ThreadLog) {
-        if (busy) return
+        if (busy || organizing) return
         AtomicFile(File(logs, "${log.id}.json")).delete()
         if (File(logs, "${log.id}.json").exists()) { error = "Could not remove this chat."; return }
         history = history - log
@@ -294,6 +316,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
         log.turns.forEach { rows.put(JSONObject().put("q", it.question).put("a", it.answer).put("m", it.model).put("r", it.reference).put("excerpt", it.excerpt).put("details", it.details).put("sourceCount", it.sourceCount)) }
+        rows.getJSONObject(0).put("title", log.title).put("pinned", log.pinned).put("project", log.project)
         val stream = output.startWrite()
         try {
             stream.write(rows.toString().toByteArray())
@@ -302,7 +325,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send() {
-        if (busy || draft.isBlank() || draft.length > 1500 || downloading != null) return
+        if (busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
         val model = active ?: run { models = true; return }
         if (rendering || !canRun(model)) return
         val question = draft.trim()
