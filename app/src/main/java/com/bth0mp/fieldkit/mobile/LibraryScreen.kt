@@ -104,9 +104,21 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         } else null
         val docs = vm.files.filter { it.name.contains(q, true) }
         val linked = vm.linked.filter { it.name.contains(q, true) }
+        val suggestion = if (vm.attaching && q.isEmpty()) suggestedGuide(vm.home.input) else null
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
         val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (suggestion != null) item {
+                Surface(onClick = { vm.passage = suggestion }, shape = RoundedCornerShape(18.dp), color = Panel) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Suggested for your question", color = Violet, fontSize = 13.sp)
+                            Text(suggestion.title, fontWeight = FontWeight.SemiBold)
+                        }
+                        Glyph(Mark.Next, Violet)
+                    }
+                }
+            }
             if (q.isEmpty()) item {
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -176,7 +188,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.page = Page.Notes
             } }
             if (manuals.isNotEmpty()) item { Text("Guides", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
-            items(manuals) { guide ->
+            items(manuals.filterNot { it == suggestion }) { guide ->
                 Text(guide.title, Modifier.fillMaxWidth().clickable { vm.passage = guide }.padding(vertical = 12.dp))
                 HorizontalDivider(color = Rule)
             }
