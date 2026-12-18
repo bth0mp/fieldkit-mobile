@@ -1,6 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
-import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -94,11 +94,17 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
             }
         }
     } else {
-        LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy) {
-            if (vm.busy || turns.isNotEmpty()) list.scrollToItem(if (vm.busy) turns.size else turns.lastIndex, 100000)
+        val jump = vm.historyJump
+        LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy, jump, vm.recent) {
+            if (vm.recent) return@LaunchedEffect
+            if (jump != null && jump in turns.indices) list.scrollToItem(jump)
+            else if (vm.busy || turns.isNotEmpty()) list.scrollToItem(if (vm.busy) turns.size else turns.lastIndex, 100000)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
-            items(turns) { Exchange(it) }
+            itemsIndexed(turns) { index, turn ->
+                if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
+                Exchange(turn)
+            }
             if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty())) }
         }
     }
@@ -170,15 +176,71 @@ fun ChatSheets(vm: ChatModel) {
 @Composable
 private fun History(vm: ChatModel) {
     var remove by remember { mutableStateOf<ThreadLog?>(null) }
+    var query by remember { mutableStateOf("") }
+    var replacement by remember { mutableStateOf<Pair<ThreadLog, Int?>?>(null) }
+    fun choose(log: ThreadLog, index: Int?) {
+        if (vm.draft.isNotEmpty() || vm.source != null) replacement = log to index
+        else vm.open(log, index)
+    }
+    replacement?.let { (log, index) ->
+        AlertDialog(onDismissRequest = { replacement = null }, title = { Text("Leave your draft?") },
+            text = { Text("Opening this chat discards your unsent message or attachment.") },
+            confirmButton = { TextButton({ replacement = null; vm.open(log, index) }) { Text("Discard and open") } },
+            dismissButton = { TextButton({ replacement = null }) { Text("Cancel") } })
+    }
     Text("Chat history", style = MaterialTheme.typography.headlineSmall)
-    if (vm.history.isEmpty()) Text("Conversations appear here after the first reply.", Modifier.padding(vertical = 18.dp), color = Quiet)
-    LazyColumn { items(vm.history, key = { it.id }) { log ->
-        Row(Modifier.fillMaxWidth().clickable { vm.open(log) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(log.turns.first().question, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Action(Mark.Close, "Delete chat") { remove = log }
+    if (vm.history.isEmpty()) {
+        Text("Conversations appear here after the first reply.", Modifier.padding(vertical = 18.dp), color = Quiet)
+    } else {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            singleLine = true, placeholder = { Text("Search chats and sources") },
+            leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
+            trailingIcon = { if (query.isNotEmpty()) Action(Mark.Close, "Clear search") { query = "" } },
+            shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
+        if (query.isBlank()) {
+            LazyColumn { items(vm.history, key = { it.id }) { log ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(log.turns.firstOrNull()?.question ?: "Empty chat", Modifier.weight(1f).clickable { choose(log, null) }
+                        .heightIn(min = 48.dp).padding(vertical = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Action(Mark.Close, "Delete chat") { remove = log }
+                }
+            } }
+        } else key(query, vm.history) {
+            HistoryMatches(vm.history, query) { choose(it.log, it.index) }
         }
-    } }
+    }
     remove?.let { AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete chat?") },
         confirmButton = { TextButton(onClick = { vm.forget(it); remove = null }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
+}
+
+@Composable
+private fun HistoryMatches(logs: List<ThreadLog>, query: String, open: (HistoryHit) -> Unit) {
+    var limit by remember { mutableIntStateOf(40) }
+    val hits by produceState<List<HistoryHit>?>(null, limit) {
+        val count = limit
+        delay(140)
+        value = withContext(Dispatchers.Default) {
+            searchTurns(logs, query) { ensureActive() }.take(count + 1).toList()
+        }
+    }
+    val results = hits
+    when {
+        results == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        results.isEmpty() -> Text("No matching messages or sources", color = Quiet, modifier = Modifier.padding(vertical = 16.dp))
+        else -> LazyColumn {
+            items(minOf(limit, results.size)) { i ->
+                val hit = results[i]
+                Column(Modifier.fillMaxWidth().clickable { open(hit) }.padding(vertical = 14.dp)) {
+                    Text("${hit.field}  ·  Turn ${hit.index + 1}  ·  ${hit.log.turns[hit.index].model}",
+                        color = Violet, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(hit.preview, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (hit.index != 0 || hit.field != "Question") Text(hit.log.turns.first().question,
+                        color = Quiet, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                HorizontalDivider(color = Rule)
+            }
+            if (results.size > limit) item { TextButton({ limit += 40 }) { Text("Show more matches") } }
+        }
+    }
 }

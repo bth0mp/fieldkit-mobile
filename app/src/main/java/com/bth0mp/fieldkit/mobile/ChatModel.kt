@@ -125,8 +125,12 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(log: ThreadLog = ThreadLog()) {
+    internal var historyJump by mutableStateOf<Int?>(null)
+        private set
+
+    fun open(log: ThreadLog = ThreadLog(), at: Int? = null) {
         if (busy) return
+        historyJump = at?.takeIf { it in log.turns.indices }
         thread = log; draft = ""; source = null; recent = false
     }
 
@@ -259,6 +263,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val previous = thread.turns.takeLast(2).flatMap {
             listOf(Message.user(it.question.take(300)), Message.model(it.answer.take(400)))
         }
+        historyJump = null
         pending = question; draft = ""; streaming = ""
         job = viewModelScope.launch {
             try {
