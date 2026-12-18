@@ -238,12 +238,22 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off
     ))
         private set
-    internal fun configure(value: ReplyOptions) {
-        if (busy || value.instructions.length > 500) return
+    private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
+    internal val activePreset get() = active?.preset(presets)
+
+    internal fun configure(value: ReplyOptions, model: LocalModel?, preset: ModelPreset?): Boolean {
+        if (busy || value.instructions.length > 500 || active != model) return false
         options = value.copy(instructions = value.instructions.trim())
-        prefs.edit().putString("recall", options.memory.name).putString("style", options.style.name)
-            .putString("length", options.length.name).putString("instructions", options.instructions)
-            .putString("battery", options.battery.name).apply()
+        prefs.edit {
+            putString("recall", options.memory.name)
+            putString("style", options.style.name)
+            putString("length", options.length.name)
+            putString("instructions", options.instructions)
+            putString("battery", options.battery.name)
+            if (model != null) putString(model.presetKey, preset?.encode())
+        }
+        presets = prefs.all.filterKeys { it.startsWith("reply:") }
+        return true
     }
 
     private val logs = File(root, "chats")
@@ -518,11 +528,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!canRun(model)) return
         val question = draft.trim()
         val ref = source
-        val prompt = sourcePrompt(ref, question)
         val systemSaver = power.isPowerSaveMode
         val limited = options.battery.active(systemSaver)
-        val settings = rules.resolve(options, thread.project).forPower(systemSaver)
-        val recalled = settings.history(thread.turns, prompt)
+        val plan = model.plan(options, activePreset, rules, thread, systemSaver, question, ref)
+        val (settings, prompt, recalled) = plan
         val start = android.os.SystemClock.elapsedRealtime()
         historyJump = null
         pending = question; draft = ""; streaming = ""
@@ -559,6 +568,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 success(model)
                 val seconds = (android.os.SystemClock.elapsedRealtime() - start) / 100
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
+                    "  ·  ${settings.style}  ·  ${plan.outputLabel}" +
                     if (limited) "  ·  Battery mode" else ""
                 val updated = thread.copy(turns = thread.turns + Turn(question, answer, model.name,
                     ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1, ref?.links.orEmpty()))

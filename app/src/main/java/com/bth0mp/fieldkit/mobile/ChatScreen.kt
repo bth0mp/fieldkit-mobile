@@ -103,7 +103,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             Spacer(Modifier.width(10.dp))
             Text(if (vm.downloading != null) "Downloading  ${vm.percent}%" else vm.active?.name ?: "Choose model",
                 Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (vm.active != null) Text("Local", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
+            if (vm.active != null) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
             Glyph(Mark.Down, Quiet, 18)
         }
     }
@@ -248,8 +248,8 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(turn.details, Modifier.weight(1f), color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
+    if (turn.details.isNotBlank()) Text(turn.details, color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { readAnswer(turn.answer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
             Text("Read aloud")
         }
