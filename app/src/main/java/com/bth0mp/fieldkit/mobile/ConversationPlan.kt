@@ -5,12 +5,22 @@ internal enum class Recall(val turns: Int, val bytes: Int) {
 }
 internal enum class Style(val heat: Double?) { Focused(0.2), Default(null), Creative(0.85) }
 internal enum class Length(val tokens: Int?) { Short(128), Medium(384), Default(null) }
+internal enum class BatteryMode {
+    Off, Auto, On;
+    fun active(saver: Boolean) = this == On || (this == Auto && saver)
+}
 internal data class ReplyOptions(
     val memory: Recall = Recall.Standard,
     val style: Style = Style.Default,
     val length: Length = Length.Default,
-    val instructions: String = ""
+    val instructions: String = "",
+    val battery: BatteryMode = BatteryMode.Off
 ) {
+    fun forPower(saver: Boolean) = if (!battery.active(saver)) this else copy(
+        memory = if (memory == Recall.Off) Recall.Off else Recall.Brief,
+        length = Length.Short
+    )
+
     // Input guard, not a tokenizer. Reserve space for each pair of template markers.
     fun history(turns: List<Turn>, prompt: String): List<Turn> {
         var room = memory.bytes - prompt.toByteArray().size - instructions.toByteArray().size

@@ -29,6 +29,6 @@ This is an engineering backlog, not a release announcement. The Android review b
 | Model servers | Optional connection to a user-owned inference host; clear local/remote labels, certificates, origin-scoped secrets, no silent fallback |
 | Integrations | MCP connections, files, calendar, mail and task systems; preview and approve each external action. Web access off by default. |
 | Companion apps | Desktop runtime, browser extension, user-approved browser tasks, meetings and transcripts, dictation, time reporting and optional screen recall. Separate clients, not Android features. |
-| Settings and accessibility | Storage and privacy controls, diagnostics, adjustable text, light and dark themes, reduced motion and TalkBack checks |
+| Settings and accessibility | Battery mode limits chat and pauses the fire. Still needed: battery benchmarks, storage and privacy controls, diagnostics, adjustable text, light and dark themes, broader reduced motion and TalkBack checks |
 
 For each item: design independently, test the feature and failure path with synthetic data, verify the real UI, and link the review. Do not import third-party application code or assets. Paid infrastructure, promotions and third-party license entitlements are not software capabilities we can grant.

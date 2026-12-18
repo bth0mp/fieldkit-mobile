@@ -14,6 +14,8 @@ Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a
 
 ## Android review build
 
+**Chats → Reply settings → Battery mode** is off by default. Choose Auto to follow Android Battery Saver, or On to try it manually. Save settings to apply. The fire stops animating on Home and in empty chats. New replies request up to 128 tokens and use at most two earlier exchanges (zero if memory is disabled). This does not switch models, change phone settings or interrupt a running response. Turn it off to resume your normal limits. Battery savings have not been measured.
+
 Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. From the repository root:
 
 ```sh
