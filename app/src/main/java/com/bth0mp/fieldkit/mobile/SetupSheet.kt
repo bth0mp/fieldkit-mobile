@@ -16,8 +16,9 @@ import androidx.compose.ui.unit.*
 fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
     val capacity = vm.capacity
     val saved = vm.savedHashes
-    val options = (catalog + pictureModel).filterNot { it.sha in saved }
-    val pick = capacity.recommended(saved)
+    // Keep rows stable while storage and available memory refresh in the background.
+    val pick = remember { capacity.recommended(saved) }
+    val options = setupOptions(pick, saved)
     var selection by remember { mutableStateOf(listOfNotNull(pick).filter { it in options }) }
     val plan = capacity.plan(selection, saved)
     val all = capacity.bundle(saved)
@@ -27,11 +28,11 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
             Text("Offline setup", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 item {
-                    Text("Use Wi-Fi and keep the app open. Files download one at a time from Hugging Face. Finished files stay on this phone.",
+                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Images are optional.",
                         Modifier.padding(top = 8.dp), color = Quiet, fontSize = 14.sp)
                     if (options.isEmpty()) Text("All suggested models are saved.", Modifier.padding(vertical = 16.dp))
                     else Row {
-                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel } }) { Text("All chats that fit") }
+                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel } }) { Text("Select all that fit") }
                         TextButton(onClick = { selection = emptyList() }) { Text("Clear") }
                     }
                 }
@@ -43,7 +44,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                         onValueChange = { selection = if (it) selection + model else selection - model }).padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            if (model == pick) Text("Recommended", fontSize = 12.sp, color = Violet)
+                            if (model == pick && fit.status == "Likely fits") Text("Recommended", fontSize = 12.sp, color = Violet)
                             Text(model.name, fontWeight = FontWeight.Medium)
                             Text(model.advice(), color = Quiet, fontSize = 13.sp)
                             Text("${model.label}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)

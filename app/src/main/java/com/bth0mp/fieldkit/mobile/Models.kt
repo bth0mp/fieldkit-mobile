@@ -12,11 +12,11 @@ fun safeModelPath(repo: String, file: String) = safeRepo(repo) && file.endsWith(
 
 data class LocalModel(val name: String, val repo: String, val revision: String, val file: String,
                       val size: Long, val sha: String) {
-    // Retain original filenames for the first three releases; new files share search's hash keys.
+    // Retain original filenames for the first three models; new files share search's hash keys.
     val key get() = if (this == pictureModel) "$sha.gguf" else
         originalModels.firstOrNull { it.sha == sha && it.repo == repo }?.file ?: "$sha.litertlm"
     fun location(root: File) = File(root, key)
-    val label get() = "${size / 1000000} MB"
+    val label get() = "${(size + 999_999L) / 1_000_000L} MB"
 
     fun download(root: File, progress: (Long) -> Unit) {
         val target = location(root)

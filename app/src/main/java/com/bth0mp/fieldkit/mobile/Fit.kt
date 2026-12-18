@@ -39,6 +39,9 @@ fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNu
     !it.name.startsWith("DeepSeek") && fit(it, it.sha in installed).status == "Likely fits"
 }
 
+fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel)
+    .filterNot { it.sha in saved }.sortedByDescending { it == pick }
+
 fun Capacity.bundle(installed: Set<String>): List<LocalModel> = buildList {
     for (model in catalog) {
         if (model.sha !in installed && fit(model).status == "Likely fits" && plan(this + model, installed).ready) add(model)

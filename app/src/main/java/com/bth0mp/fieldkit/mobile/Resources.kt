@@ -1,7 +1,7 @@
 package com.bth0mp.fieldkit.mobile
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,7 +63,7 @@ fun ResourceSheet(page: ResourcePage, close: () -> Unit) {
             items(if (files) kiwix else companions) { resource ->
                 HorizontalDivider(color = Rule)
                 Row(Modifier.fillMaxWidth().clickable {
-                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resource.url))) }
+                    try { context.startActivity(Intent(Intent.ACTION_VIEW, resource.url.toUri())) }
                     catch (_: android.content.ActivityNotFoundException) {
                         Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show()
                     }

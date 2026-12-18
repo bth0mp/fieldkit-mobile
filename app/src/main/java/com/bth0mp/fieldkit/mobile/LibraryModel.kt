@@ -2,6 +2,8 @@ package com.bth0mp.fieldkit.mobile
 
 import android.app.Application
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.os.ParcelFileDescriptor
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.provider.OpenableColumns
@@ -62,7 +64,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun listLinks() = links.all.mapNotNull { (key, value) ->
-        (value as? String)?.let { LinkedBook(Uri.parse(key), it) }
+        (value as? String)?.let { LinkedBook(key.toUri(), it) }
     }.sortedBy { it.name }
 
     private fun reader(uri: Uri) = Archive {
@@ -76,7 +78,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 require(name.endsWith(".zim", true))
                 reader(uri) // Check header and seek support before retaining access.
                 resolver.takePersistableUriPermission(uri, FLAG_GRANT_READ_URI_PERMISSION)
-                links.edit().putString(uri.toString(), name).apply()
+                links.edit { putString(uri.toString(), name) }
                 false
             } catch (_: Exception) { true }
         }
@@ -90,7 +92,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         require(book in linked)
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
-        links.edit().remove(book.uri.toString()).apply()
+        links.edit { remove(book.uri.toString()) }
         listLinks()
     }) { linked = it }
 

@@ -34,4 +34,12 @@ class OfflineTest {
         assertEquals(catalog.toSet(), large.bundle(emptySet()).toSet())
         assertTrue(catalog.all { it.sha.matches(Regex("[0-9a-f]{64}")) && it.revision.length == 40 })
     }
+
+    @Test fun makeDefaultSelectionVisibleAndRoundUpDownloads() {
+        val pick = large.recommended()!!
+        assertEquals(pick, setupOptions(pick, emptySet()).first())
+        assertFalse(pick in setupOptions(pick, setOf(pick.sha)))
+        assertEquals("143 MB", catalog.first().label)
+        assertEquals("2660 MB", pick.label)
+    }
 }
