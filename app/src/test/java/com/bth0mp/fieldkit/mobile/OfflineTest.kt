@@ -42,4 +42,12 @@ class OfflineTest {
         assertEquals("143 MB", catalog.first().label)
         assertEquals("2660 MB", pick.label)
     }
+
+    @Test fun compactQwenStillNeedsWorkingMemory() {
+        val qwen = catalog.filter { it.repo == "litert-community/Qwen3-0.6B" }
+        assertEquals(2, qwen.size)
+        val limited = Capacity(4_000_000_000L, 1_800_000_000L, 8_000_000_000L, false)
+        assertTrue(qwen.none { it in limited.bundle(emptySet()) })
+        assertEquals("SmolLM2 360M", limited.recommended()?.name)
+    }
 }

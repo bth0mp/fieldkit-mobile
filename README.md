@@ -26,6 +26,8 @@ On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-deb
 
 **Models** lists downloads and suggested files. Submit a name or `owner/repository` to search Hugging Face for public LiteRT-LM files. Only explicit search, repository lookup and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
+The [Qwen3 0.6B builds](https://huggingface.co/litert-community/Qwen3-0.6B) use float KV caches and need more working memory than their downloads suggest. Budget at least 2.5 GB of available memory for them.
+
 The displayed fit is a memory and disk estimate per file, not a benchmark. Capacity is refreshed before downloading or generating. “Ran here” is recorded by file digest only after a nonempty answer or nonuniform image, never on download. Current resource warnings override it. A model may still have unsupported operations or need more memory than predicted.
 
 **Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. The latest successful PNG stays in app storage; save a copy elsewhere before replacing it. No remote prompt submission, image-editing service or gallery.
@@ -44,8 +46,8 @@ Notes use this app’s own private database. Chat/guide storage has no additiona
 
 - [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (Apache-2.0), [jsoup](https://jsoup.org/) (MIT) and [zstd-jni](https://github.com/luben/zstd-jni) (BSD-2-Clause). Model files are downloaded separately; check their publisher and terms. Archive support follows the [openZIM specification](https://www.openzim.org/wiki/ZIM_file_format).
 
-- [Gradle](https://gradle.org/) 8.13 (Apache-2.0); generated wrapper with a pinned distribution checksum. [Android Gradle plugin](https://developer.android.com/build) 8.13.0 (Apache-2.0).
-- [Kotlin](https://kotlinlang.org/) and the Compose compiler 2.2.0 (Apache-2.0); [AndroidX](https://developer.android.com/jetpack/androidx) Activity, Lifecycle and Compose Material 3 (Apache-2.0). Versions are in `app/build.gradle.kts`.
+- [Gradle](https://gradle.org/) 8.13 (Apache-2.0); generated wrapper with a pinned distribution checksum. [Android Gradle plugin](https://developer.android.com/build) 8.13.2 (Apache-2.0).
+- [Kotlin](https://kotlinlang.org/) and the Compose compiler 2.3.20 (Apache-2.0); [AndroidX](https://developer.android.com/jetpack/androidx) Activity, Lifecycle and Compose Material 3 (Apache-2.0). Versions are in `app/build.gradle.kts`.
 - [JUnit](https://junit.org/junit4/) 4.13.2 (EPL-1.0) for local tests only. System fonts and original vector drawing. Review transitive notices before distribution.
 
 ## Development rules
