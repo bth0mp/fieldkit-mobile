@@ -14,7 +14,7 @@ internal val guides = listOf(
     Passage("Camping", """
         Before you go, save your reservation, directions and campground rules. Check drinking water, fire restrictions and food storage requirements. Bring a meal you can eat without cooking and a backup plan if the site is closed.
 
-        Walk the site in daylight. Pick a permitted, level tent spot away from dead branches, low spots and flood channels. Keep cooking separate from the sleeping area. Never use a fuel stove or charcoal grill inside a tent.
+        Walk the site in daylight. Pitch your tent on a permitted, level spot away from dead branches, low spots and flood channels. Keep cooking separate from the sleeping area. Never use a fuel stove or charcoal grill inside a tent.
 
         Before dark, put a light where you can reach it. Store food and rubbish as the site requires, using a wildlife locker where provided. Check the ground for scraps before leaving.
 
