@@ -2,49 +2,75 @@ package com.bth0mp.fieldkit.mobile
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun Campfire() {
-    val flicker = rememberInfiniteTransition(label = "Fire")
-    val phase by flicker.animateFloat(0f, 1f, infiniteRepeatable(tween(880), RepeatMode.Reverse), label = "Flame")
+    val pit = ImageBitmap.imageResource(R.drawable.hearth_pit)
+    val logs = ImageBitmap.imageResource(R.drawable.hearth_logs)
+    val renderer = remember { HearthRenderer() }
+    val loop = rememberInfiniteTransition(label = "Campfire")
+    val clock by loop.animateFloat(0f, Hearth.PERIOD_MS.toFloat(), infiniteRepeatable(
+        animation = tween(Hearth.PERIOD_MS.toInt(), easing = LinearEasing),
+        repeatMode = RepeatMode.Restart
+    ), label = "Embers")
     Canvas(Modifier.size(124.dp)) {
-        withTransform({ scale(size.width / 124f, size.height / 124f, Offset.Zero) }) {
-            val ember = Color(0xffff631f)
-            val c = Offset(62f, 64f)
-            drawCircle(Brush.radialGradient(listOf(ember.copy(.28f), Color.Transparent), c, 60f), 60f, c)
-            repeat(3) { drawCircle(ember.copy(.21f - .05f * it), 35f + it * 12f, c, style = Stroke(.7f)) }
-            for (s in listOf(-1, 1)) {
-                val start = Offset(62f - s * 22, 85f)
-                val end = Offset(62f + s * 22, 95f)
-                drawLine(Color(0xff783c2b), start, end, 8f, StrokeCap.Round)
-                drawLine(Color(0xffd77948), start, end, 2f, StrokeCap.Round)
-                drawCircle(Color(0xffffb271), 3.5f, end)
+        val scale = size.minDimension / 128f
+        withTransform({
+            translate((size.width - size.minDimension) / 2, (size.height - size.minDimension) / 2)
+            scale(scale, scale, Offset.Zero)
+        }) { renderer.draw(this, clock.toLong(), pit, logs) }
+    }
+}
+
+private class HearthRenderer {
+    private val fire = Hearth()
+    private val path = Path()
+    private val fills = arrayOf(
+        Brush.verticalGradient(listOf(Color(0xffffad38), Color(0xffff6021), Color(0xfffa3318), Color(0xffdb1433)), 17f, 90f),
+        Brush.verticalGradient(listOf(Color(0xffffcc36), Color(0xffff8815), Color(0xffffd84a)), 34f, 89f),
+        Brush.verticalGradient(listOf(Color(0xffffd94d), Color(0xfffff4ac)), 48f, 89f),
+        Brush.verticalGradient(listOf(Color(0xfffff1ac), Color(0xfffffff3)), 62f, 88f)
+    )
+    private val embers = arrayOf(Color(0xffffab41), Color(0xffff6927), Color(0xffffdf84))
+    private val halo = Brush.radialGradient(listOf(Color(0xafff6815), Color(0x50ff4608), Color(0x00ff3407)), Offset(64f, 66f), 60f)
+    private val light = Brush.radialGradient(listOf(Color(0xbaffc145), Color(0x66ff6c19), Color(0x00ff4610)), Offset(64f, 87f), 43f)
+    private val artOffset = IntOffset(0, 72)
+    private val artSize = IntSize(128, 48)
+
+    fun draw(scope: DrawScope, time: Long, pit: ImageBitmap, logs: ImageBitmap) = with(scope) {
+        fire.step(time)
+        drawRect(halo, alpha = fire.light)
+        drawImage(pit, dstOffset = artOffset, dstSize = artSize)
+        fire.sparks.forEachIndexed { i, spark ->
+            val color = embers[i % embers.size]
+            val center = Offset(spark.x, spark.y)
+            drawCircle(color, spark.radius * 2.6f, center, alpha = spark.alpha * .1f)
+            val tip = Offset(spark.lean * spark.radius * .6f, -spark.radius)
+            drawLine(color, center, center + tip, spark.radius * 1.45f, StrokeCap.Round, alpha = spark.alpha)
+        }
+        fire.flames.forEachIndexed { layer, points ->
+            path.rewind()
+            path.moveTo(points[0], points[1])
+            for (i in 2 until points.size step 6) {
+                path.cubicTo(points[i], points[i+1], points[i+2], points[i+3], points[i+4], points[i+5])
             }
-            val f = phase * 6f
-            val flame = Path().apply {
-                moveTo(61f, 85f)
-                cubicTo(33f, 83f, 42f, 61f, 44f, 52f + f)
-                quadraticTo(47f, 60f, 51f, 59f)
-                cubicTo(45f, 44f, 66f + f, 39f, 58f + f, 21f)
-                cubicTo(82f, 37f, 64f, 51f, 74f, 56f)
-                quadraticTo(79f, 53f, 80f, 44f - f)
-                cubicTo(92f, 65f, 82f, 86f, 61f, 85f)
-            }
-            drawPath(flame, Brush.verticalGradient(listOf(Color(0xffffbf47), ember, Color(0xffef3524)), 23f, 86f))
-            drawPath(Path().apply {
-                moveTo(62f, 84f); cubicTo(44f, 79f, 66f, 60f, 59f, 48f - f)
-                cubicTo(83f, 72f, 70f, 83f, 62f, 84f)
-            }, Color(0xffffe298))
-            drawCircle(ember, 1.5f, Offset(42f + f, 38f - f))
-            drawCircle(Color(0xffffbf47), 1f, Offset(77f, 18f + f))
+            path.close()
+            drawPath(path, fills[layer])
+        }
+        drawImage(logs, dstOffset = artOffset, dstSize = artSize)
+        withTransform({ scale(1f, .48f, Offset(64f, 87f)) }) {
+            drawRect(light, alpha = fire.light * .72f)
         }
     }
 }

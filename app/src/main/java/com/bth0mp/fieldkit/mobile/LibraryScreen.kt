@@ -38,6 +38,12 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     val archive = vm.archive
     var remove by remember { mutableStateOf<File?>(null) }
     BackHandler(current != null || archive != null) { if (!vm.busy) vm.close() }
+    if (vm.attaching) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Choose a passage for Home", Modifier.weight(1f), color = Violet, fontSize = 15.sp)
+            TextButton({ vm.attaching = false; vm.page = Page.Home }) { Text("Cancel") }
+        }
+    }
     if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) }, confirmButton = {
         TextButton(onClick = { vm.error = null }) { Text("OK") }
@@ -57,9 +63,17 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
             items(matches) { i ->
                 SelectionContainer { Text(chunks[i], style = MaterialTheme.typography.bodyLarge) }
-                TextButton(enabled = !chat.busy, onClick = {
-                    chat.source = Passage("${current.title} · ${i+1}", chunks[i]); vm.page = Page.Chats
-                }) { Text("Ask about this passage") }
+                TextButton(enabled = vm.attaching || !chat.busy, onClick = {
+                    val excerpt = Passage("${current.title} · ${i+1}", chunks[i])
+                    if (vm.attaching) {
+                        vm.home.attach(excerpt)
+                        vm.attaching = false
+                        vm.page = Page.Home
+                    } else {
+                        chat.source = excerpt
+                        vm.page = Page.Chats
+                    }
+                }) { Text(if (vm.attaching) "Attach passage" else "Ask about this passage") }
                 HorizontalDivider(color = Rule)
             }
         }
@@ -76,13 +90,13 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
-        Find(vm.query, "Search guides, files and notes", vm.focusSearch) { vm.query = it }
+        Find(vm.query, if (vm.attaching) "Search guides and files" else "Search guides, files and notes", vm.focusSearch) { vm.query = it }
         LaunchedEffect(Unit) { vm.focusSearch = false }
         val q = vm.query.trim()
         val docs = vm.files.filter { it.name.contains(q, true) }
         val linked = vm.linked.filter { it.name.contains(q, true) }
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
-        val count = notes.count { it.text.contains(q, true) }
+        val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (q.isEmpty()) item {
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
@@ -123,7 +137,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 }
                 HorizontalDivider(color = Rule)
             }
-            if (q.isEmpty() || count > 0) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
+            if (!vm.attaching && (q.isEmpty() || count > 0)) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }
