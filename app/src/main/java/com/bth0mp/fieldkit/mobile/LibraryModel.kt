@@ -43,6 +43,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     var query by mutableStateOf("")
     var articleQuery by mutableStateOf("")
+    internal var titlesOnly by mutableStateOf(false)
+    internal var titlePosition by mutableStateOf(TitlePosition())
     var book by mutableStateOf<String?>(null)
         private set
     var archive by mutableStateOf<Archive?>(null)
@@ -214,12 +216,13 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private fun openArchive(name: String, key: String, identity: String, reader: () -> Archive) {
         val target = index(key)
         load("Can’t read this archive. Check its format, location and access.", {
-            val source = reader().also { it.lookup("") }
+            val source = reader()
             source to target.status(source)
         }) { (source, state) ->
             currentIndex = target; status = state
             currentIdentity = identity
             book = name; archive = source; articleQuery = ""
+            titlePosition = TitlePosition(); titlesOnly = false
         }
     }
 
@@ -294,13 +297,23 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }, ::openGuide)
     }
 
-    fun article(item: Archive.Article) {
+    internal fun article(item: Archive.Article, position: TitlePosition) {
         val selected = archive ?: return
         val source = activeSource()
+        val originalQuery = articleQuery
+        val originalPosition = titlePosition
+        val originalMode = titlesOnly
         val title = "${item.name} · $book"
-        load("Could not read this article. Large, split and XZ clusters are not supported.", {
+        load("Could not read this article. Check archive access, edition and cluster format.", {
+            require(selected.stamp() == position.edition)
             source.document(title, selected.read(item).also { require(it.isNotBlank()) }, selected, item)
-        }) { fullGuide = false; passage = it }
+                .also { require(it.links.single().edition == position.edition) }
+        }) { document ->
+            if (archive === selected && articleQuery == originalQuery &&
+                titlePosition == originalPosition && titlesOnly == originalMode) {
+                titlePosition = position; fullGuide = false; passage = document
+            }
+        }
     }
 
     fun showIndex(search: Boolean) {
