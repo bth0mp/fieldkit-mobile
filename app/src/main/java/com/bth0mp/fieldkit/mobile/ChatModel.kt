@@ -203,7 +203,28 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     // Scrolling quickly should not allocate a full set of compressed buffers at once.
     private val previewIO = Dispatchers.IO.limitedParallelism(1)
     internal suspend fun preview(entry: Gallery.Entry, sample: Int) = withContext(previewIO) {
-        decodeGalleryImage(gallery.read(entry), sample)
+        val bytes = gallery.read(entry)
+        GalleryPreview(GallerySource(entry, bytes), decodeGalleryImage(bytes, sample))
+    }
+
+    internal suspend fun editPreview(original: GalleryPreview, effect: GalleryEffect) = withContext(previewIO) {
+        val image = original.image
+        require(image.width == 384 && image.height == 384)
+        val pixels = IntArray(384 * 384)
+        image.getPixels(pixels, 0, 384, 0, 0, 384, 384)
+        val result = android.graphics.Bitmap.createBitmap(effect.applyTo(pixels), 384, 384, android.graphics.Bitmap.Config.ARGB_8888)
+        GalleryPreview(original.source, result)
+    }
+
+    internal fun keepEdit(edit: GalleryPreview) {
+        if (edit.source.entry !in kept) {
+            error = "Original no longer available."
+            return
+        }
+        imageAction("Couldn’t save the edit. Check storage and reopen the original.") {
+            val entry = withContext(Dispatchers.IO) { gallery.keepEdit(edit.source, edit.image::writePng) }
+            kept = listOf(entry) + kept
+        }
     }
 
     internal fun beginExport(image: android.graphics.Bitmap) = exports.begin(image)
