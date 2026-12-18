@@ -148,7 +148,7 @@ private fun ColumnScope.TitleResults(vm: LibraryModel, archive: Archive, query: 
     LazyColumn(Modifier.weight(1f), state = rememberLazyListState(position.row)) {
         if (page.hits.isEmpty()) item { Text("No matching supported titles in this range.") }
         itemsIndexed(page.hits) { index, entry ->
-            Text(entry.name, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !vm.busy) {
+            Text(entry.label, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !vm.busy) {
                 vm.article(entry, position.copy(edition = page.edition, row = index))
             }.padding(vertical = 15.dp))
             HorizontalDivider(color = Rule)
