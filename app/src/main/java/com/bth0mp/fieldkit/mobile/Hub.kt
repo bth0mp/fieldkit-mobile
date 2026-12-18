@@ -25,17 +25,29 @@ private fun api(path: String): String {
     } finally { conn.disconnect() }
 }
 
-internal fun searchHub(query: String, tab: ModelTab): List<HubHit> {
-    if (safeRepo(query)) return listOf(HubHit(query, tab, "Direct lookup · task unknown"))
+private fun JSONObject.counter(key: String) = optLong(key, -1L).takeIf { it >= 0L }
+
+internal fun searchHub(query: String, tab: ModelTab, order: Ranking = Ranking.Smart): List<HubHit> {
+    if (safeRepo(query)) return listOf(HubHit(query, tab, "Direct lookup · task unknown", stats = null))
     val q = URLEncoder.encode(query, "UTF-8")
     return tab.filters.flatMap { (tag, task) ->
-        val data = JSONArray(api("?search=$q&filter=$tag&limit=40&sort=downloads&direction=-1"))
-        (0 until data.length()).mapNotNull {
-            val item = data.getJSONObject(it)
+        val data = JSONArray(api("?search=$q&filter=$tag&limit=40&sort=${order.apiField}&direction=-1"))
+        (0 until data.length()).mapNotNull { index ->
+            val item = data.getJSONObject(index)
             val id = item.optString("id")
-            if (safeRepo(id) && item.optString("gated", "false") == "false") HubHit(id, tab, task) else null
+            if (!safeRepo(id) || item.optString("gated", "false") != "false" || item.optBoolean("private")) return@mapNotNull null
+            val labels = item.optJSONArray("tags")
+            val tags = List(minOf(labels?.length() ?: 0, 256)) { labels?.optString(it).orEmpty().lowercase() }
+            val profile = buildList {
+                add(task)
+                if (tab == ModelTab.Text && ("image-text-to-text" in tags || "multimodal" in tags)) add("Vision · text input only here")
+                if ("reasoning" in tags) add("Reasoning")
+            }.joinToString(" · ")
+            val stats = Popularity(item.counter("downloads"), item.counter("likes"), item.counter("trendingScore"),
+                item.optString("createdAt").take(10).takeIf { it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) }.orEmpty())
+            HubHit(id, tab, profile, stats, multilingual(id) || multipleLanguages(tags))
         }
-    }.distinctBy { it.repo }
+    }.distinctBy { it.repo }.ranked(order) { it.stats }
 }
 
 fun modelFiles(repo: String): List<LocalModel> {

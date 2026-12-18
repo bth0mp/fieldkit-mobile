@@ -16,15 +16,16 @@ internal fun LocalModel.profile(): String {
         this in catalog -> "Text"
         else -> "LiteRT-LM · untested"
     }
-    return "$task · ${loadLabel()} load"
+    return "$task · ${loadLabel()} load" + if (multilingual(repo)) " · Multilingual" else ""
 }
 
 internal fun LocalModel.matchesModel(term: String) = listOf(name, repo, file, advice(), profile()).any {
     it.contains(term.trim(), ignoreCase = true)
 }
 
-internal data class HubHit(val repo: String, val tab: ModelTab, val task: String) {
-    fun matches(term: String) = "$repo $task".contains(term.trim(), ignoreCase = true)
+internal data class HubHit(val repo: String, val tab: ModelTab, val task: String,
+    val stats: Popularity? = snapshots[repo], val multi: Boolean = multilingual(repo)) {
+    fun matches(term: String) = "$repo $task ${if (multi) "multilingual" else ""}".contains(term.trim(), ignoreCase = true)
 }
 
 // These are reference cards, never files passed to the text or diffusion engine.
