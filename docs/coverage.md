@@ -20,6 +20,8 @@ A merged feature is not a finished phase. The acceptance test remains a cold sta
 
 ## First priority: everyday on-device work
 
+Phase 1: Home can hold an editable question and guide for a chosen catalog chat download, including retry. Explicit send requires the matching active file. No automatic send or restored queue after process death. Verify interruption, resume and model switching during setup on a phone.
+
 Phases 3/4: save up to 30 distinct reader excerpts (950 UTF-16 units each). Clear Library search and open Saved passages to read, ask, attach or confirm deletion. Only the text is copied, not source names or provider links. Private copies survive source removal and are not an encrypted vault. Deleting a copy does not erase chat attachments. Restart persistence is file-tested, not yet phone-tested.
 
 Phase 2 reader: open a TXT, Markdown or previously saved guide directly and type up to 128 UTF-16 units. Previous and Next cycle through the first 1,000 non-overlapping, case-insensitive literal matches. Ask or attach uses the displayed excerpt. Clear Find to read normally. Shelf previews and ZIM articles keep their passage filter. Phone scrolling and keyboard behavior still need testing.

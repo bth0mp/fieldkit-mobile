@@ -28,7 +28,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
         mode == HomeMode.Chat && chat.busy -> "Reply in progress"
         mode == HomeMode.Chat && chat.rendering -> "Creating an image"
         mode == HomeMode.Chat && chat.importing -> "Import in progress"
-        mode == HomeMode.Chat && chat.downloading != null -> "Download in progress"
+        mode == HomeMode.Chat && chat.downloading != null && chat.downloading !in catalog -> "Download in progress"
         mode == HomeMode.Library && books.busy -> "Opening a file…"
         mode == HomeMode.Image && chat.rendering -> "Creating an image"
         mode == HomeMode.Note && notes.busy -> "Updating notes…"
@@ -36,11 +36,25 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
         else -> null
     }
     var conflict by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf<LocalModel?>(null) }
+    val transfer = chat.downloading
+    val choose = mode == HomeMode.Chat && (chat.active == null || transfer != null)
+    val waiting = home.waitingFor.takeIf { mode == HomeMode.Chat }
+    if (choosing) FirstQuestion(home, chat, joining) { choosing = false }
     fun submit(replace: Boolean = false) {
-        if (!home.ready || hint != null) return
+        if (!home.ready || hint != null || home.mode != mode) return
         focus.clearFocus()
         when (mode) {
             HomeMode.Chat -> {
+                if (home.waitingFor != null) return
+                if (choose) {
+                    chat.refresh()
+                    joining = transfer
+                    choosing = true
+                    return
+                }
+                if (!chat.engineIdle || chat.active == null || chat.organizing) return
                 if (!replace && (chat.draft.isNotEmpty() || chat.source != null)) {
                     conflict = true
                     return
@@ -49,13 +63,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                 chat.draft = home.input
                 chat.source = home.attachment
                 home.consume()
-                if (chat.active == null) {
-                    chat.showTab(ModelTab.Text)
-                    go(Page.Models)
-                } else {
-                    go(Page.Chats)
-                    chat.send()
-                }
+                go(Page.Chats)
+                chat.send()
             }
             HomeMode.Library -> {
                 books.showIndex(false)
@@ -128,7 +137,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 18.sp),
                     cursorBrush = SolidColor(Violet),
                     keyboardOptions = KeyboardOptions(imeAction = when (mode) {
-                        HomeMode.Chat -> ImeAction.Send
+                        HomeMode.Chat -> if (waiting == null) ImeAction.Send else ImeAction.Done
                         HomeMode.Library -> ImeAction.Search
                         else -> ImeAction.Default
                     }), keyboardActions = KeyboardActions(onSend = { submit() }, onSearch = { submit() }),
@@ -145,7 +154,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                         hint != null -> Text(hint, fontSize = 13.sp, color = Violet)
                         mode == HomeMode.Chat -> FlowRow(verticalArrangement = Arrangement.Center) {
                             GuideChip(books, go)
-                            if (home.attachment == null) TextButton(onClick = {
+                            if (home.attachment == null && waiting == null) TextButton(onClick = {
                                 focus.clearFocus()
                                 lookup = home.input
                             }, enabled = home.ready && !books.busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
@@ -159,8 +168,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                         }, color = Quiet, fontSize = 13.sp)
                     }
                 }
-                val action = if (mode == HomeMode.Chat && chat.active == null) "Choose model" else mode.action
-                FilledIconButton({ submit() }, Modifier.size(46.dp).semantics { contentDescription = action },
+                val action = if (choose) "Choose model" else mode.action
+                if (waiting == null) FilledIconButton({ submit() }, Modifier.size(48.dp).semantics { contentDescription = action },
                     enabled = home.ready && hint == null, colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = Violet, disabledContainerColor = Violet.copy(alpha = .72f))) {
                     Glyph(when (mode) {
@@ -169,6 +178,10 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                         else -> Mark.Next
                     }, Ink, 22)
                 }
+            }
+            if (waiting != null) WaitingQuestion(home, chat, waiting) {
+                focus.clearFocus()
+                go(Page.Chats)
             }
         }
     }
