@@ -5,10 +5,12 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,12 +61,96 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     fun save() {
         val body = draft ?: return
+        insert(body) { draft = null }
+    }
+
+    private fun insert(body: String, saved: () -> Unit) {
         val current = notes ?: return
         if (!canSave(body) || current.size >= 100) return
         change({ store.add(body) }) {
             notes = listOf(it) + current
             query = ""
-            draft = null
+            saved()
+        }
+    }
+
+    internal var transfer by mutableStateOf<NoteTransferStep?>(null)
+        private set
+
+    internal fun startTransfer() {
+        if (busy || transfer != null || draft != null) return
+        val note = selected
+        transfer = when {
+            note != null -> NoteTransferStep.Export(note)
+            (notes?.size ?: 100) < 100 -> NoteTransferStep.Import
+            else -> null
+        }
+    }
+
+    internal fun cancelTransfer() { if (!busy) transfer = null }
+
+    internal fun openTransfer(uri: Uri?) {
+        if (transfer != NoteTransferStep.Import || busy) return
+        transfer = uri?.let { NoteTransferStep.Unlock(it) }
+    }
+
+    internal fun submitPassword(password: CharArray, confirmation: CharArray) {
+        val step = transfer
+        val allowed = !busy && (step is NoteTransferStep.Unlock ||
+            step is NoteTransferStep.Export && NoteTransfer.confirmed(password, confirmation))
+        confirmation.fill('\u0000')
+        if (!allowed) {
+            password.fill('\u0000')
+            return
+        }
+        runTransfer(password) {
+            when (step) {
+                is NoteTransferStep.Export -> NoteTransferStep.Destination(NoteTransfer.encrypt(step.note.text, password))
+                is NoteTransferStep.Unlock -> {
+                    require(step.uri.scheme == "content")
+                    val resolver = getApplication<Application>().contentResolver
+                    checkNotNull(resolver.openInputStream(step.uri)).use {
+                        NoteTransferStep.Review(NoteTransfer.decrypt(it, password))
+                    }
+                }
+                else -> error("Invalid transfer step")
+            }
+        }
+    }
+
+    internal fun writeTransfer(uri: Uri?) {
+        val step = transfer as? NoteTransferStep.Destination ?: return
+        if (busy) return
+        if (uri == null) return cancelTransfer()
+        runTransfer {
+            require(uri.scheme == "content")
+            val resolver = getApplication<Application>().contentResolver
+            checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(step.bytes) }
+            NoteTransferStep.Exported
+        }
+    }
+
+    internal fun saveReviewedNote() {
+        val review = transfer as? NoteTransferStep.Review ?: return
+        insert(review.body) { transfer = null }
+    }
+
+    private fun runTransfer(password: CharArray? = null, work: () -> NoteTransferStep) {
+        busy = true
+        viewModelScope.launch {
+            try {
+                transfer = withContext(Dispatchers.IO) { work() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = if (transfer is NoteTransferStep.Unlock) {
+                    "Could not open this note. Check the password and file."
+                } else "Could not export this note. Check the destination and try again."
+                if (transfer !is NoteTransferStep.Unlock) transfer = null
+            } finally {
+                password?.fill('\u0000')
+                busy = false
+            }
         }
     }
 

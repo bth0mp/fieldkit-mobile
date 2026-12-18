@@ -121,6 +121,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
             }
         }
     }
+    NoteTransferAction(model)
     if (notes.size < 100) {
         Button(onClick = { model.draft = "" }, modifier = Modifier.padding(vertical = 14.dp).fillMaxWidth().heightIn(min = 58.dp)) {
             Text("New note", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -172,6 +173,7 @@ private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
             }
         }
     }
+    NoteTransferAction(model)
     if (deleting) Confirm("Delete note", { deleting = false }) { deleting = false; model.delete() }
 }
 
