@@ -50,14 +50,17 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     var archive by mutableStateOf<Archive?>(null)
         private set
-    var passage by mutableStateOf<Passage?>(null)
+    internal var reading by mutableStateOf<ArticlePage?>(null)
         private set
+    private var preview by mutableStateOf<Passage?>(null)
+    val passage: Passage? get() = reading?.document ?: preview
     var fullGuide by mutableStateOf(false)
         private set
 
     fun openGuide(guide: Passage) {
         fullGuide = true
-        passage = guide
+        reading = null
+        preview = guide
     }
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
@@ -180,7 +183,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
         fullGuide = false
-        passage = it
+        reading = null
+        preview = it
     }
 
     private var currentIndex: ArticleIndex? = null
@@ -304,25 +308,36 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val originalQuery = articleQuery
         val originalPosition = titlePosition
         val originalMode = titlesOnly
-        val title = "${item.name} · $book"
         load("Could not read this article. Check archive access, edition and cluster format.", {
-            require(selected.stamp() == position.edition)
-            source.document(title, selected.read(item).also { require(it.isNotBlank()) }, selected, item)
-                .also { require(it.links.single().edition == position.edition) }
-        }) { document ->
+            selected.reader(source, item, requireNotNull(position.edition))
+        }) { result ->
             if (archive === selected && articleQuery == originalQuery &&
-                titlePosition == originalPosition && titlesOnly == originalMode) {
-                titlePosition = position; fullGuide = false; passage = document
+                titlePosition == originalPosition && titlesOnly == originalMode && passage == null) {
+                titlePosition = position; fullGuide = false; reading = result
             }
         }
     }
 
+    internal suspend fun follow(from: ArticlePage, target: String) {
+        val selected = archive ?: return
+        if (reading !== from || busy) return
+        val source = activeSource()
+        val result = withContext(Dispatchers.IO) {
+            selected.follow(source, from, target) { ensureActive() }
+        }
+        if (archive === selected && reading === from && !busy) reading = result
+    }
+
     fun showIndex(search: Boolean) {
-        passage = null; archive = null; book = null
+        reading = null; preview = null; archive = null; book = null
         query = ""; focusSearch = search
     }
 
     fun close() {
-        if (passage != null) passage = null else { archive = null; book = null }
+        when {
+            reading != null -> reading = reading?.previous
+            preview != null -> preview = null
+            else -> { archive = null; book = null }
+        }
     }
 }
