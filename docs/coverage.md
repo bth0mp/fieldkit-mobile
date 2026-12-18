@@ -20,6 +20,8 @@ A merged feature is not a finished phase. The acceptance test remains a cold sta
 
 ## First priority: everyday on-device work
 
+Phase 2 reader: open a TXT, Markdown or included guide directly and type up to 128 UTF-16 units. Previous and Next cycle through the first 1,000 non-overlapping, case-insensitive literal matches. Ask or attach uses the displayed excerpt. Clear Find to read normally. Shelf previews and ZIM articles keep their passage filter. Phone scrolling and keyboard behavior still need testing.
+
 | Area | In the review build | Still needed |
 | --- | --- | --- |
 | Chat | Pin, rename and filter chats by project, local CPU generation, streaming, stop control, more than one saved thread, history search with jumps to matching turns and saved sources, model selection, edit and retry in new chats, copy, bounded history, response style, default instructions, reply limit, elapsed time, UTF-8 transcript export | Direct sharing, exact token budgeting and per-model presets |

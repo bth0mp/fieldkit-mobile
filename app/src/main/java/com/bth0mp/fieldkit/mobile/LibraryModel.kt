@@ -44,6 +44,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var archive by mutableStateOf<Archive?>(null)
         private set
     var passage by mutableStateOf<Passage?>(null)
+        private set
+    var fullGuide by mutableStateOf(false)
+        private set
+
+    fun openGuide(guide: Passage) {
+        fullGuide = true
+        passage = guide
+    }
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
@@ -110,6 +118,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search) }
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
+        fullGuide = false
         passage = it
     }
 
@@ -219,7 +228,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun open(file: File) {
         if (file.extension.equals("zim", true)) {
             openArchive(file.name, file.name) { Archive(file) }
-        } else load("Could not read this text file.", { file.readText() }) { passage = Passage(file.name, it) }
+        } else load("Could not read this text file.", { file.readText() }) { openGuide(Passage(file.name, it)) }
     }
 
     fun article(item: Archive.Article) {
@@ -227,7 +236,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val title = "${item.name} · $book"
         load("Could not read this article. Large, split and XZ clusters are not supported.", {
             selected.read(item).also { require(it.isNotBlank()) }
-        }) { passage = Passage(title, it) }
+        }) { fullGuide = false; passage = Passage(title, it) }
     }
 
     fun showIndex(search: Boolean) {
