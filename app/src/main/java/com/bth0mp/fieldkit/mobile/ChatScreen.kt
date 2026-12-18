@@ -24,6 +24,9 @@ val Soft = Color(0xff201f27)
 enum class Mark(val d: String) {
     Home("M3 10L12 3L21 10V19Q21 21 19 21H15V14H9V21H5Q3 21 3 19Z"),
     Next("M9 6L15 12L9 18"),
+    Copy("M9 9H20V21H9ZM15 6V3H4V15H6"),
+    Retry("M4 11A8 8 0 1 1 6 17M4 5V11H10"),
+    Tune("M3 7H6M10 7H21M3 17H14M18 17H21M6 7A2 2 0 1 0 10 7A2 2 0 1 0 6 7M14 17A2 2 0 1 0 18 17A2 2 0 1 0 14 17"),
     Photo("M6 3H18Q21 3 21 6V18Q21 21 18 21H6Q3 21 3 18V6Q3 3 6 3ZM3 17L9 11L13 15L16 12L21 17M16 7A1 1 0 1 0 16 9A1 1 0 1 0 16 7"),
     Models("M12 3L22 8L12 13L2 8ZM2 12L12 17L22 12M2 16L12 21L22 16"),
     Chats("M8 4H16Q21 4 21 9V13Q21 18 16 18H10L4 21L5 17Q3 16 3 13V9Q3 4 8 4ZM8 10H16M8 13.5H13"),
@@ -68,7 +71,10 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
     val list = rememberLazyListState()
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var controls by remember { mutableStateOf(false) }
+    if (controls) ReplyControls(vm) { controls = false }
     Heading("Chats") {
+        Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
         Action(Mark.Photo, "Create image", !vm.busy, images)
         Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
         Action(Mark.Compose, "New chat", !vm.busy && (turns.isNotEmpty() || vm.source != null)) { vm.open() }
@@ -103,7 +109,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
-                Exchange(turn)
+                Exchange(turn) { TurnButtons(vm, index, turn) }
             }
             if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty())) }
         }
@@ -137,7 +143,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
 }
 
 @Composable
-private fun Exchange(turn: Turn) {
+private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxWidth()) {
         var reading by remember(turn) { mutableStateOf(false) }
         if (turn.excerpt.isNotEmpty()) {
@@ -156,7 +162,37 @@ private fun Exchange(turn: Turn) {
         SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question) }
         Text(turn.model, Modifier.padding(top = 20.dp, bottom = 6.dp), color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge) }
-        Spacer(Modifier.height(20.dp))
+        actions()
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+@Composable
+private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
+    val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(turn.details, Modifier.weight(1f), color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
+        CompositionLocalProvider(LocalContentColor provides Quiet) {
+            Action(Mark.Copy, "Copy answer") {
+                try {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Answer", turn.answer))
+                } catch (_: RuntimeException) { vm.error = "Could not copy this answer." }
+            }
+            Action(Mark.Compose, "Edit in new chat", ready) { prompt = false }
+            Action(Mark.Retry, "Retry in new chat", ready && !vm.rendering && vm.downloading == null && vm.active != null) { prompt = true }
+        }
+    }
+    prompt?.let { retry ->
+        AlertDialog(onDismissRequest = { prompt = null },
+            title = { Text(if (retry) "Retry in new chat?" else "Edit in new chat?") },
+            text = { Text("Keep the original chat and copy the earlier turns and any saved passage." +
+                if (retry) " Send this question to ${vm.active?.name} now." else " Review the question before sending it.") },
+            confirmButton = { TextButton({ prompt = null; vm.revisit(index, retry) }, enabled = ready) {
+                Text(if (retry) "Retry" else "Edit question")
+            } }, dismissButton = { TextButton({ prompt = null }) { Text("Cancel") } })
     }
 }
 
