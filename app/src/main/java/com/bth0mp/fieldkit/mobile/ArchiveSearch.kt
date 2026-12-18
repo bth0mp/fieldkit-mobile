@@ -55,13 +55,19 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
                 Text("$count articles processed. Pause to keep your progress and finish later.")
             } }, confirmButton = { TextButton({ stopping = true; vm.pauseIndex() }, enabled = !stopping) { Text("Pause") } })
     }
-    Find(vm.articleQuery, if (hasIndex) "Search titles and article text" else "Search article titles") { vm.articleQuery = it }
+    if (hasIndex) FilterChip(selected = vm.titlesOnly, onClick = { vm.titlesOnly = !vm.titlesOnly },
+        label = { Text("Titles only · paged") })
+    val combined = hasIndex && !vm.titlesOnly
+    Find(vm.articleQuery, if (combined) "Search titles and article text" else "Search article titles") {
+        vm.articleQuery = it
+        vm.titlePosition = TitlePosition()
+    }
+    if (vm.articleQuery.length > 950) {
+        Text("Use 950 characters or fewer.", color = Quiet)
+        return
+    }
     val q = vm.articleQuery.trim()
-    if (hasIndex && q.isNotEmpty()) {
-        if (q.length > 950) {
-            Text("Use 950 characters or fewer.", color = Quiet)
-            return
-        }
+    if (combined && q.isNotEmpty()) {
         val source = remember(archive, vm.status) { vm.activeSource() }
         val result = key(q, source) {
             produceState<ShelfResult?>(null) {
@@ -92,14 +98,60 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
             }
         }
     } else {
-        val entries = remember(archive, vm.articleQuery) { archive.lookup(vm.articleQuery) }
-        Text(if (archive.partial) "First 30,000 entries only · Up to 80 results" else "Article titles · Up to 80 results", color = Quiet, fontSize = 13.sp)
-        LazyColumn(Modifier.weight(1f)) {
-            if (entries.isEmpty()) item { Text("No matching titles in the index.") }
-            items(entries) { entry ->
-                Text(entry.name, Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.article(entry) }.padding(vertical = 15.dp))
-                HorizontalDivider(color = Rule)
-            }
+        key(archive, q, vm.titlePosition) { TitleResults(vm, archive, q, vm.titlePosition) }
+    }
+}
+
+internal data class TitlePosition(val first: Int = 0, val edition: String? = null,
+                                  val history: List<Int> = emptyList(), val row: Int = 0) {
+    fun next(page: Archive.TitlePage): TitlePosition {
+        require(page.first == first && page.more && (edition == null || edition == page.edition))
+        return TitlePosition(page.through, page.edition, (history + first).takeLast(100))
+    }
+
+    fun previous() = TitlePosition(history.last(), edition, history.dropLast(1))
+}
+
+@Composable
+private fun ColumnScope.TitleResults(vm: LibraryModel, archive: Archive, query: String, position: TitlePosition) {
+    var result by remember { mutableStateOf<Archive.TitlePage?>(null) }
+    var stopped by remember { mutableStateOf<String?>(null) }
+    if (stopped == null) {
+        LaunchedEffect(Unit) {
+            if (query.isNotEmpty() && position.first == 0) delay(300)
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    archive.titlePage(query, position.first, position.edition) { ensureActive() }
+                }
+                if (stopped == null) result = loaded
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { stopped = "Search incomplete. Check access or reopen a changed archive." }
+            catch (_: OutOfMemoryError) { stopped = "Not enough memory. Close other apps and retry." }
+        }
+    }
+    val page = result
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (position.first > 0) TextButton({ vm.titlePosition = TitlePosition() }) { Text("First") }
+        if (position.history.isNotEmpty()) TextButton({ vm.titlePosition = position.previous() }) { Text("Previous") }
+        when {
+            stopped != null -> TextButton({ stopped = null }) { Text("Retry") }
+            page == null -> TextButton({ if (result == null) stopped = "Search stopped." }) { Text("Cancel") }
+            page.more -> TextButton({ vm.titlePosition = position.next(page) }) { Text("Next") }
+        }
+    }
+    if (page == null) {
+        stopped?.let { Text(it, color = Violet) } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val status = if (page.more) "More to check" else "End of directory"
+    Text("Entries ${page.first + 1}–${page.through} of ${page.total} · $status", color = Quiet, fontSize = 13.sp)
+    LazyColumn(Modifier.weight(1f), state = rememberLazyListState(position.row)) {
+        if (page.hits.isEmpty()) item { Text("No matching supported titles in this range.") }
+        itemsIndexed(page.hits) { index, entry ->
+            Text(entry.name, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !vm.busy) {
+                vm.article(entry, position.copy(edition = page.edition, row = index))
+            }.padding(vertical = 15.dp))
+            HorizontalDivider(color = Rule)
         }
     }
 }

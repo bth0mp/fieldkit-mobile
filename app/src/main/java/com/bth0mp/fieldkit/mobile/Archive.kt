@@ -17,7 +17,10 @@ class Archive(private val open: () -> FileInputStream) {
     private val clusters = header.getInt(28)
     private val paths = header.getLong(32)
     private val offsets = header.getLong(48)
-    val partial get() = entries > 30000
+    internal data class TitlePage(val first: Int, val through: Int, val total: Int, val edition: String,
+                                  val hits: List<Article>) {
+        val more get() = through < total
+    }
 
     init {
         require(header.getInt(0) == 72173914 && header.getShort(4).toInt() == 6)
@@ -32,14 +35,26 @@ class Archive(private val open: () -> FileInputStream) {
         return ByteBuffer.wrap(ByteArray(length).also { DataInputStream(this).readFully(it) }).order(LITTLE_ENDIAN)
     }
 
-    private val index by lazy { scanTitles("", 30000, {}, minOf(entries, 30000)) }
+    internal fun titlePage(query: String, first: Int = 0, expected: String? = null,
+                           checkActive: () -> Unit): TitlePage {
+        require(first in 0 until entries && query.length <= 950)
+        checkActive()
+        val edition = stamp()
+        require(expected == null || expected == edition)
+        val end = first + minOf(entries - first, 50000)
+        var through = first
+        val hits = scanTitles(query.trim(), 80, checkActive, end, first, scanned = { through = it })
+        checkActive()
+        require(stamp() == edition)
+        return TitlePage(first, through, entries, edition, hits)
+    }
 
     internal fun sampleTitle(query: String, checkActive: () -> Unit) =
         scanTitles(query, 1, checkActive, minOf(entries, 30000)).firstOrNull()
 
     // Keep only a pointer page and a directory window, even for multi-GB files.
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
-                            first: Int = 0, visit: ((Article, Int) -> Unit)? = null): List<Article> {
+                            first: Int = 0, scanned: (Int) -> Unit = {}, visit: ((Article, Int) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
@@ -82,11 +97,12 @@ class Archive(private val open: () -> FileInputStream) {
                         }
                     }
                 }
+                scanned(i)
             }
         }
     }
 
-    fun lookup(query: String) = index.asSequence().filter { it.name.contains(query.trim(), true) }.take(80).toList()
+    fun lookup(query: String) = titlePage(query) {}.hits
 
     internal data class Coverage(val count: Int, val skipped: Int, val nextEntry: Int = 0)
 
