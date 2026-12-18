@@ -14,7 +14,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-enum class ResourcePage { Kiwix, Apps }
+enum class ResourcePage { Kiwix, Apps, Guides }
+
+internal fun android.content.Context.openResource(url: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: android.content.ActivityNotFoundException) {
+        Toast.makeText(this, "No browser available.", Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(this, "This phone blocked the link.", Toast.LENGTH_SHORT).show()
+    }
+}
+
 private data class Resource(val name: String, val use: String, val url: String)
 private val kiwix = listOf(
     Resource("Kiwix library", "Browse and download ZIM files", "https://browse.library.kiwix.org/"),
@@ -35,6 +46,10 @@ private val companions = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ResourceSheet(page: ResourcePage, close: () -> Unit) {
+    if (page == ResourcePage.Guides) {
+        GuideDirectorySheet(close)
+        return
+    }
     val context = LocalContext.current
     val files = page == ResourcePage.Kiwix
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -63,10 +78,7 @@ fun ResourceSheet(page: ResourcePage, close: () -> Unit) {
             items(if (files) kiwix else companions) { resource ->
                 HorizontalDivider(color = Rule)
                 Row(Modifier.fillMaxWidth().clickable {
-                    try { context.startActivity(Intent(Intent.ACTION_VIEW, resource.url.toUri())) }
-                    catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show()
-                    }
+                    context.openResource(resource.url)
                 }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(resource.name, fontWeight = FontWeight.SemiBold, color = Violet)

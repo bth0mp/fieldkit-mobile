@@ -97,14 +97,13 @@ private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
 
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
-    if (vm.showDownloads) DownloadGuidesSheet(vm)
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
     vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
     val linker = rememberLauncherForActivityResult(remember { LocalFolder() }) { it?.let(vm::linkFolder) }
     var detach by remember { mutableStateOf<ZimFolder?>(null) }
     var unlink by remember { mutableStateOf<LinkedBook?>(null) }
-    var help by remember { mutableStateOf<ResourcePage?>(null) }
+    var help by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ResourcePage?>(null) }
     val current = vm.passage
     val archive = vm.archive
     var remove by remember { mutableStateOf<File?>(null) }
@@ -208,13 +207,12 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
-                            vm.guideResults.clear()
-                            vm.showDownloads = true
+                            help = ResourcePage.Guides
                         }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(Mark.Download, Violet)
+                            Glyph(Mark.Book, Violet)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text("Download guides", fontWeight = FontWeight.SemiBold)
-                                Text("Hiking, camping and weather safety", color = Quiet, fontSize = 13.sp)
+                                Text("Guide resources", fontWeight = FontWeight.SemiBold)
+                                Text("${guideSites.size} sites · Manuals, maps, health and more", color = Quiet, fontSize = 13.sp)
                             }
                             Glyph(Mark.Next, Violet)
                         }
