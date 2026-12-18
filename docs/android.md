@@ -1,0 +1,102 @@
+# Fieldkit AI · Android handbook
+
+[Back to Fieldkit AI](../README.md)
+
+> I want someone to be able to take a five-year-old phone, prepare it once over Wi-Fi, put it in airplane mode, and have a genuinely useful AI assistant and an entire searchable reference library available wherever they go.
+
+That is our acceptance test, not a claim that all phones or archives work today. See [what works and what is left](coverage.md).
+
+Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a passage into a conversation. No subscription or paid feature switches.
+
+## Prepare once over Wi-Fi
+
+1. In **Models → Offline setup**, start with one chat model that fits. Keep the app open. You can add more later.
+2. Open **Library → Guide resources** to find sites and save files over Wi-Fi. Use **Import guide pack** for UTF-8 `.txt` or `.md` files (up to 20 files, 1 MB each, 5 MB total). Existing files are not replaced. For Kiwix, use **Link ZIM folder** and build the article index while you have power.
+3. Scroll down on **Home → Offline readiness**. Run the checks to verify the active model’s size and SHA-256, sample your files and check storage. This samples one article per ZIM; it does not validate every entry or run inference.
+4. Before relying on the phone, switch it to airplane mode yourself, make sure Wi-Fi is off, reopen the app, search for a known passage, and ask a question. Compare the answer to the saved excerpt. Check that any linked storage will travel with you.
+
+## Follow the build
+
+- [Open work](https://github.com/bth0mp/fieldkit-mobile/issues) defines what each feature must do.
+- [Pull requests](https://github.com/bth0mp/fieldkit-mobile/pulls) show the changes and verification evidence.
+- [Merged work](https://github.com/bth0mp/fieldkit-mobile/pulls?q=is%3Apr+is%3Amerged) records what reached `main`.
+
+## Android review build
+
+**Chats → Reply settings → Battery mode** is off by default. Choose Auto to follow Android Battery Saver, or On to try it manually. Save settings to apply. The fire stops animating on Home and in empty chats. New replies request up to 128 tokens and use at most two earlier exchanges (zero if memory is disabled). This does not switch models, change phone settings or interrupt a running response. Turn it off to resume your normal limits. Battery savings have not been measured.
+
+Use JDK 17, Android SDK 36, NDK 27.1.12297006, CMake 3.22.1 and `ANDROID_HOME`. From the repository root:
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+On Windows use `gradlew.bat`. The output is `app/build/outputs/apk/debug/app-debug.apk`. The only configured app ID is `com.bth0mp.fieldkit.mobile.review`. The first native build fetches two checksum-pinned source archives. This is an ARM64 debug build, not a release.
+
+**Home** opens first. The fire-pit banner shows the phone’s date. Tap its search button to search the library. Use **Chat** to ask a new question directly or **Attach a guide** to pick a passage first. **Library** searches saved material. **Image** and **Note** open the prompt or editor for review before generating or saving. Switching modes keeps each draft separate in memory. Tap a model tile to manage chat models or open the image workspace. Counts reflect what is stored on this phone.
+
+**Home → Chat → Ask library** finds up to three candidate passages for your question. It looks for the main English keywords together in previously saved guides and imported text/Markdown files. It checks up to twelve article candidates per indexed archive. With an incomplete or missing index it also checks up to four candidates by title. It reopens the archive to check the actual passage. Large collections can take time; cancel to keep your draft. Notes are excluded unless you opt in for that search. Select one to three matches. With several checked, the app shortens the passages around the keywords to share one 950-character budget. If the keywords cannot fit, select fewer sources. Review the numbered passages before sending. Tap the source count above the answer to inspect the exact text saved with the chat, even if you later remove the originals. The model is asked to cite numbers, but may omit or misuse them. Tap the reminder under an answer to compare the saved text. It checks standalone `[n]` markers for missing or out-of-range numbers, not factual accuracy. If no passage matches, edit your question; no model or network fallback runs. Keyword matches are not proof that a source supports the answer.
+
+**Chats** stays one tap away. Choose a downloaded model or open **Models**. The composer sends to the local CPU only. Chat history retains completed turns in private app storage; the model receives a bounded recent context, not a complete replay. Stop cancels an in-progress turn. Local models can be wrong.
+
+**Chats → Reply settings** controls how many recent exchanges the AI sees: Off, Brief (up to 2), Standard (8) or Longer (16). A second input budget counts UTF-8 bytes and includes the new question, instructions and any new excerpt. An exchange that does not fit and everything before it stay in history but are not sent. Only prior question and answer text is replayed, not earlier attachments. This is not a token count or long-term memory. New replies show elapsed time including load, and how much prior conversation was supplied. Style, reply limit and default instructions apply to future replies across chats. Reset, then save to restore model defaults. Some models may not support all controls.
+
+Use the edit or retry icons below an answer to start a separate conversation from that point with the same saved passage. Editing lets you review first; retry uses the current model. The copy button places the answer on the system clipboard. Only copy text you are comfortable sharing outside the app.
+
+**Chat history** → pencil lets you rename a conversation, pin it or group it under a project. Leave the name blank to use the first question. Pick a project to filter the list and search within it. Names and projects are local labels, not model instructions or shared context.
+
+In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up to 1 MB. Source names and excerpts are off by default, but answers themselves may contain private text. Choose a local destination. Open it with the [desktop reader](../companions/README.md) after transferring it manually. The optional Chrome extension can save selected page text as a guide; it does not sync.
+
+**Read aloud** asks before sending an answer to the installed Android speech engine. Use an engine you trust. Only voices marked installed and offline are eligible. Stop playback or leave the chat to end it. No microphone is required.
+
+**Chat history** searches custom names, saved questions, answers, source titles and attached excerpts on the phone. Use a word or exact phrase, then tap a result to jump to that exchange. Each matching turn appears once. Clear the search to see conversations or delete a thread. This does not search the rest of an archive, contact a server or require a loaded model.
+
+## Choosing a model
+
+In **Models → Text**, tap **Which model?** to see available RAM, the suggested chat model and a smaller alternative. **Smart** puts the recommendation and likely fits first in the local catalog. Try **Fits now**, **Low RAM**, **On this phone** or **Multilingual** to narrow your options. RAM estimates include working space. A small download can still need a lot of memory. **Ran here** means the file produced output on this phone before, not that it will always fit.
+
+**Trending**, **Most downloaded**, **Most liked** and **Newest** sort by Hugging Face repository within each section. Downloads cover the last 30 days across all files in a repository, not installs of a particular variant. Trending uses the Hub score, breaking ties by downloads. Offline figures are a dated snapshot from the [Hugging Face Hub API](https://huggingface.co/docs/hub/api), not a live feed.
+
+Pick a sort, then use **Browse online** for current listings or **Search online** for a specific term. **Check files** shows the available text files and their individual estimates. Switching sort returns to the offline catalog. Language and capability tags help with discovery; check the publisher’s model card for supported languages and limitations.
+
+**Models → Offline setup** offers 14 chat files from SmolLM2 135M through Phi-4 Mini, plus an optional image download. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
+
+**Models → Text / Voice / Image** keeps search above the list. Typing filters locally. Tap the search icon or submit to search Hugging Face. Tap a name marked ↗ to open its publisher page. Use the separate button to download or select a model. **Text** supports public LiteRT-LM files and `owner/repository` lookup. **Voice** links to Android’s voice installer for offline read-aloud. Hugging Face speech, transcription, vision and additional image results are for browsing, not installed runtimes. **Image** supports local generation with the listed Stable Diffusion model, not camera input. Low, Medium and High describe estimated memory demand (under 1.6 GB, under 3 GB, or at least 3 GB), not intelligence. Online browsing, model searches, repository lookups and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
+
+The [Qwen3 0.6B builds](https://huggingface.co/litert-community/Qwen3-0.6B) use float KV caches and need more working memory than their downloads suggest. Budget at least 2.5 GB of available memory for them.
+
+The displayed fit is a memory and disk estimate per file, not a benchmark. Capacity is refreshed before downloading or generating. “Ran here” is recorded by file digest only after a nonempty answer or nonuniform image, never on download. Current resource warnings override it. A model may still have unsupported operations or need more memory than predicted.
+
+**Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. Tap **Keep in gallery** before generating again to preserve up to 24 images in the app. Tap a thumbnail to view, save a copy or remove that gallery item. No remote prompt submission or image-editing service.
+
+## Using your library
+
+**Library → Guide resources** searches a [directory of collections](guides.md) by site, subject or format. Filtering is local. Tapping a site opens it outside Fieldkit; the publisher sees the visit. Downloads are not automatically imported. Use a separate reader for PDF, EPUB and maps. Previously saved text guides stay in Library.
+
+**Library → Link ZIM folder** opens Android’s folder picker. Choose a dedicated folder like `Downloads/Kiwix` on local storage or an SD card. Keep single-file, seekable `.zim` archives directly inside it. Fieldkit lists up to 256 per folder at startup. Tap **Refresh** after adding, moving or removing files. Subfolders aren’t scanned. Earlier individual links can still be opened and unlinked separately. The app retains read access until you unlink; it never deletes the original. Moving a file or removing its SD card may break the link. **Get ZIM files** explains the [Kiwix catalog](https://browse.library.kiwix.org/) and links to [Kiwix Android](https://github.com/kiwix/kiwix-android). **Offline apps** lists companion tools. External links open only on request.
+
+The **+** button still keeps local copies of selected UTF-8 text, Markdown and single-file ZIMs. Search from Home or Library across linked and copied archives by article title and indexed text, plus the contents of text and Markdown guides. This scans directory pages on demand, including entries beyond 30,000; large archives can take time. Up to 12 hits per archive, one excerpt per text file and 60 file hits overall. Narrow the search if results are limited. Tap a match to read or ask about a passage. Browsing inside one archive still lists up to 80 titles from the first 30,000 entries. Supports ordinary v6 HTML/text entries and uncompressed or Zstandard clusters within reader limits. Copies up to 4 GB for ZIM or 1 MB for guides. Set `ZIM_SAMPLE` to a local WikiCiv English November 2025 archive for the real-file regression test.
+
+**Library → open a ZIM → Index article text** makes a local word index for that edition, without changing the original. Keep the app open, preferably on power. Indexing checks for 150 MB of free space periodically; the index itself can take considerably more. **Pause** saves your place. Open the same archive and choose **Resume indexing** to continue, or **Discard** to delete the unfinished index. Title search remains available while paused; article text becomes searchable only when the entire build finishes. Each batch of 64 supported entries is saved with its directory position, so an interrupted build may repeat the last unfinished batch. This does not run as a background service. An incompatible or unreadable checkpoint must be removed before rebuilding. **Remove index** keeps the archive and title search. Unlinking or removing a private copy also removes its index. Search data includes words and article locations; treat it as sensitive.
+
+Try a whole-word phrase like `simple arithmetic` to find **Abacus** in WikiCiv. Title matches come first. For article text the app looks up at most 12 candidates using normalized words, then checks the literal phrase, ignoring case, against the original text. Try up to 32 distinct words, each at most 128 characters. Partial results can mean skipped articles or candidate limits; a missed result does not prove a phrase is absent. Only supported HTML and plain text entries are indexed. Search still scans titles on demand. Large encyclopedias and older hardware need separate benchmarks.
+
+**Notes → Import encrypted note** previews a decrypted file before adding it as a new note. Open a note to **Export encrypted note**. Keep the passphrase safe: there is no recovery. Only the exported `.fknt` file is encrypted by this feature. Local notes are stored in a private, unencrypted app database. Android backup rules exclude app data; do not depend on automatic restoration or device transfer. Chat/guide storage has no additional application encryption. Use test data only. Drafts are not persisted. See [Feature coverage](coverage.md).
+
+**Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
+
+## Build inputs
+
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml), MIT; exact revisions in `app/src/main/cpp/CMakeLists.txt`. Native notices and model licenses are in `app/src/main/assets/`. No weights bundled.
+
+- [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (Apache-2.0), [jsoup](https://jsoup.org/) (MIT) and [zstd-jni](https://github.com/luben/zstd-jni) (BSD-2-Clause). Model files are downloaded separately; check their publisher and terms. Archive support follows the [openZIM specification](https://www.openzim.org/wiki/ZIM_file_format).
+
+- [Gradle](https://gradle.org/) 8.13 (Apache-2.0); generated wrapper with a pinned distribution checksum. [Android Gradle plugin](https://developer.android.com/build) 8.13.2 (Apache-2.0).
+- [Kotlin](https://kotlinlang.org/) and the Compose compiler 2.3.20 (Apache-2.0); [AndroidX](https://developer.android.com/jetpack/androidx) Activity, Lifecycle and Compose Material 3 (Apache-2.0). Versions are in `app/build.gradle.kts`.
+- [JUnit](https://junit.org/junit4/) 4.13.2 (EPL-1.0) for local tests only. System fonts and original vector drawing. Review transitive notices before distribution.
+
+## Development rules
+
+Write the application and artwork from scratch. Do not import previous application sources, history, content or assets. Standard tooling and independently selected libraries must have a known origin and license. Keep the search and evidence rules independent of platform APIs. Android is the first client.
+
+Use one feature branch per reviewable change. Test with synthetic data. Never commit private notebooks, credentials, signing materials, model weights, phone captures or build outputs. Merge by pull request after approval, preserving the review history. A merge is not a release.

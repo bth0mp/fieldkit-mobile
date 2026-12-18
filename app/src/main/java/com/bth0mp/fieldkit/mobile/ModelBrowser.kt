@@ -36,8 +36,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     val focus = LocalFocusManager.current
     val repo = vm.repo
     val repos = vm.repos
-    fun find() { focus.clearFocus(); vm.findModels() }
-    fun reset() { vm.clearSearch(); vm.keywords = ""; focus.clearFocus() }
+    fun reset() { vm.editSearch(""); focus.clearFocus() }
     fun choose(model: LocalModel) {
         val local = vm.installed.find { it.sha == model.sha }
         if (vm.busy || vm.rendering) { vm.error = "Wait for the current reply to finish."; return }
@@ -46,11 +45,22 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         else download = model
     }
     val tab = vm.browserTab
+    var ranking by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Ranking.Smart) }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable(tab) { mutableStateOf(BrowseFilter.All) }
+    var guide by remember { mutableStateOf(false) }
     val query = vm.keywords.trim()
+    val pick = vm.capacity.recommended(vm.savedHashes)
+    val live = repos != null
+    fun find() {
+        focus.clearFocus()
+        if (filter in listOf(BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Light)) filter = BrowseFilter.All
+        vm.findModels(order = ranking)
+    }
+    if (guide) ModelAdvice(vm.capacity, pick) { guide = false }
     fun back() { if (repo != null && !vm.searching) vm.repo = null else reset() }
     BackHandler(repos != null || vm.searching || vm.keywords.isNotEmpty()) { back() }
     Heading("Models") {
-        if (vm.keywords.isNotEmpty()) TextButton(onClick = ::reset) { Text("Clear") }
+        if (vm.keywords.isNotEmpty() || live || vm.searching) TextButton(onClick = ::reset) { Text("Clear") }
         else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.downloading == null && !vm.busy && !vm.rendering) {
             Text("Offline setup")
         }
@@ -62,14 +72,19 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             }, text = { Text(type.name) }, unselectedContentColor = Quiet)
         }
     }
-    OutlinedTextField(vm.keywords, { vm.clearSearch(); vm.keywords = it.take(140) },
+    OutlinedTextField(vm.keywords, vm::editSearch,
         Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
         placeholder = { Text("Search ${tab.name.lowercase()} models", fontSize = 15.sp) },
         shape = RoundedCornerShape(17.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }),
         trailingIcon = { Action(Mark.Search, "Search Hugging Face", query.isNotEmpty() && !vm.searching) { find() } })
-    if (query.isNotEmpty() && repos == null && !vm.searching) {
-        TextButton(::find) { Text("Search Hugging Face online →") }
+    if (repo == null) {
+        DiscoveryControls(tab, ranking, filter, live || vm.searching, {
+            if (ranking != it) {
+                ranking = it
+                if (live || vm.searching) vm.clearSearch()
+            }
+        }, { filter = it })
     }
     if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     val transfer = vm.downloading
@@ -82,62 +97,91 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
     }
     val scroll = rememberLazyListState()
-    LaunchedEffect(tab, query, repo, repos) { scroll.scrollToItem(0) }
+    LaunchedEffect(tab, query, repo, repos, ranking, filter) { scroll.scrollToItem(0) }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, contentPadding = PaddingValues(vertical = 12.dp)) {
         if (repo != null) {
-            item { Row(verticalAlignment = Alignment.CenterVertically) {
-                Action(Mark.Back, "Back to results", !vm.searching) { back() }
-                RepoLink(repo, repo)
-            } }
-            if (!vm.searching && vm.choices.isEmpty()) item { Text("No public LiteRT-LM files under 4 GB with a checksum.", color = Quiet) }
-            items(vm.choices) { model ->
-                ModelRow(vm, model, model.file, { choose(model) })
+            val hit = repos?.find { it.repo == repo }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Action(Mark.Back, "Back to results", !vm.searching) { back() }
+                    RepoLink(repo, repo)
+                }
+                hit?.stats?.let { Text(it.caption(ranking), color = Quiet, fontSize = 13.sp) }
             }
+            if (!vm.searching && vm.choices.isEmpty()) item { Text("No public LiteRT-LM files under 4 GB with a checksum.", color = Quiet) }
+            items(vm.choices) { model -> ModelRow(vm, model, model.file, { choose(model) }) }
         } else {
-            if (tab == ModelTab.Voice && query.isEmpty()) item { SystemVoice() }
-            val shelf = when (tab) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ guide = true }) { Text("Which model?") }
+                    Spacer(Modifier.weight(1f))
+                    if (live) TextButton({ vm.clearSearch() }) { Text("Back to catalog") }
+                    else TextButton(::find, enabled = !vm.searching) {
+                        Text(if (query.isBlank()) "Browse online ↗" else "Search online ↗")
+                    }
+                }
+                val capacity = vm.capacity
+                Text("${ramLabel(capacity.total)} RAM · ${ramLabel(capacity.available)} available · ${ramLabel(capacity.disk)} free storage",
+                    color = Quiet, style = MaterialTheme.typography.bodySmall)
+                if (!live && tab == ModelTab.Text && query.isEmpty() && filter == BrowseFilter.All) {
+                    Text(pick?.let { "Recommended: ${it.name} · ~${ramLabel(it.memoryBudget(), true)} RAM" }
+                        ?: "No clear fit right now. Check memory and storage.",
+                        Modifier.padding(top = 5.dp), color = Violet, fontSize = 14.sp)
+                }
+                val source = when {
+                    !live -> "Catalog · Hugging Face stats $snapshotDate"
+                    safeRepo(query) -> "Direct lookup · check the publisher page"
+                    else -> "Hugging Face · live results · ${ranking.label}"
+                }
+                Text(source, Modifier.padding(top = 5.dp), color = Quiet, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!live && tab == ModelTab.Voice && query.isEmpty() && filter == BrowseFilter.All) item { SystemVoice() }
+            val shelf = if (live) emptyList() else when (tab) {
                 ModelTab.Text -> vm.installed + vm.pausedModels.filterNot { it == pictureModel } + catalog
                 ModelTab.Image -> listOf(pictureModel)
                 ModelTab.Voice -> emptyList()
-            }.distinctBy { it.sha }.filter { it.matchesModel(query) }
-            val pick = vm.capacity.recommended(vm.savedHashes)
-            if (tab != ModelTab.Voice && query.isEmpty()) item {
-                val ram = vm.capacity.available / 100_000_000L
-                Text("${ram / 10}.${ram % 10} GB RAM available   ·   ${vm.capacity.disk / 1_000_000_000} GB free", color = Quiet, fontSize = 13.sp)
-            }
+            }.distinctBy { it.sha }.filter { it.matchesModel(query) && it.accepts(filter, vm.present(it), vm.fit(it)) }
             val (local, missing) = shelf.partition(vm::present)
             val (paused, options) = missing.partition { vm.capacity.savedBytes(it) > 0 }
             if (local.isNotEmpty()) item { Section("On this phone") }
-            items(local) { model -> ModelRow(vm, model, model.name, { choose(model) }, { remove = model }) }
-            if (paused.isNotEmpty()) item { Section(if (transfer == null) "Paused downloads" else "Saved progress") }
-            items(paused) { model -> ModelRow(vm, model, model.name, { choose(model) }, { discard = model }) }
-            if (options.isNotEmpty()) item { Section(if (tab == ModelTab.Image) "Image generation" else "Suggested downloads") }
-            items(options.sortedByDescending { it == pick }) { model ->
-                if (model == pick) Text("Recommended for this phone", fontSize = 13.sp, color = Violet)
-                ModelRow(vm, model, model.name, { choose(model) })
+            items(local.sortedByDescending { it == vm.active }.rankedFiles(ranking)) { model ->
+                ModelRow(vm, model, model.name, { choose(model) }, { remove = model }, ranking)
             }
-            val links = repos ?: exploreModels.filter { it.tab == tab && it.matches(query) }
+            if (paused.isNotEmpty()) item { Section(if (transfer == null) "Paused downloads" else "Saved progress") }
+            items(paused.rankedFiles(ranking)) { model -> ModelRow(vm, model, model.name, { choose(model) }, { discard = model }, ranking) }
+            if (options.isNotEmpty()) item { Section(if (tab == ModelTab.Image) "Image generation" else "Available to download") }
+            val smart = options.sortedBy { model -> when {
+                model == pick -> 0
+                vm.fit(model).status == "Likely fits" -> 1
+                vm.fit(model).allowed -> 2
+                else -> 3
+            } }
+            items(smart.rankedFiles(ranking)) { model ->
+                ModelRow(vm, model, model.name, { choose(model) }, order = ranking)
+            }
+            val links = (repos ?: exploreModels.filter { it.tab == tab && it.matches(query) })
+                .filter { it.accepts(filter) }.ranked(ranking) { it.stats }
             if (links.isNotEmpty()) {
                 item {
                     Section("Hugging Face")
-                    if (tab != ModelTab.Text) Text("Browse only · these models don’t run in this app.", color = Quiet, fontSize = 14.sp)
+                    Text(if (tab == ModelTab.Text) "Check files for size, RAM and compatibility."
+                        else "Browse only · these models don’t run in this app.", color = Quiet, fontSize = 14.sp)
                 }
                 items(links) { hit ->
-                    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            RepoLink(hit.repo, hit.repo.substringAfter('/'))
-                            Text("${hit.repo.substringBefore('/')} · ${hit.task}", color = Quiet, fontSize = 13.sp)
-                        }
-                        if (tab == ModelTab.Text) TextButton({ vm.findModels(hit.repo) }) { Text("Check files") }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        RepoLink(hit.repo, hit.repo.substringAfter('/'))
+                        Text("${hit.repo.substringBefore('/')} · ${hit.task}" + if (hit.multi) " · Multilingual" else "",
+                            color = Violet, fontSize = 13.sp)
+                        hit.stats?.let { Text(it.caption(ranking), color = Quiet, fontSize = 13.sp) }
+                        if (tab == ModelTab.Text) TextButton({ vm.findModels(hit.repo) }, enabled = !vm.searching) { Text("Check files") }
                     }
                     HorizontalDivider(color = Rule)
                 }
-            } else if (repos != null || (shelf.isEmpty() && query.isNotEmpty() && !vm.searching)) item {
-                Text(if (repos != null) "No public results on Hugging Face." else "No local matches. Try another name or search online.", color = Quiet)
-            }
-            if (tab != ModelTab.Voice) item {
-                Text("Load estimates memory demand, not answer quality. Fit depends on available RAM and storage. “Ran here” means this phone produced a reply or image.",
-                    Modifier.padding(top = 16.dp), color = Quiet, style = MaterialTheme.typography.bodySmall)
+            } else if (shelf.isEmpty() && !vm.searching) item {
+                Text(if (filter != BrowseFilter.All) "No matches for this filter."
+                    else if (live) "No public results on Hugging Face." else "No local matches. Try a different name or search online.",
+                    Modifier.padding(vertical = 16.dp), color = Quiet)
+                if (filter != BrowseFilter.All) TextButton({ filter = BrowseFilter.All }) { Text("Clear filter") }
             }
         }
     }
@@ -153,7 +197,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         AlertDialog(onDismissRequest = { download = null }, title = { Text("$action ${model.label}?") },
             text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 RepoLink(model.repo, model.repo)
-                Text("${model.file}\n\n${model.profile()} · ${vm.fit(model).status}\n${model.advice()}")
+                Text("${model.file}\n~${ramLabel(model.memoryBudget(), true)} RAM\n\n${model.profile()} · ${vm.fit(model).status}\n${model.advice()}")
                 if (saved in 1 until model.size) Text("\n${vm.capacity.downloadLabel(model)}. If the server can’t resume, the full file will download again.")
                 Text("\nKeep the app open until verification finishes.")
                 Text("\nOnly use publishers you trust. A checksum verifies the transfer, not safety or compatibility.")
@@ -192,7 +236,7 @@ internal fun RepoLink(repo: String, title: String) {
 }
 
 @Composable
-private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null) {
+private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: () -> Unit, remove: (() -> Unit)? = null, order: Ranking = Ranking.Smart) {
     val local = vm.present(model)
     val fit = vm.fit(model)
     val enabled = vm.downloading == null && !vm.busy && !vm.rendering
@@ -206,6 +250,8 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
         RepoLink(model.repo, title)
         Text(model.profile(), color = Violet, fontSize = 13.sp)
         Text(model.advice(), color = Quiet, fontSize = 14.sp)
+        Text("~${ramLabel(model.memoryBudget(), true)} RAM · ${model.repo.substringBefore('/')}", color = Quiet, fontSize = 13.sp)
+        if (vm.repo == null) snapshots[model.repo]?.let { Text(it.caption(order), color = Quiet, fontSize = 13.sp) }
         if (remove != null && !local) Text(model.file, color = Quiet, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             val size = if (local) model.label else vm.capacity.downloadLabel(model)

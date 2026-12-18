@@ -366,11 +366,17 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     var keywords by mutableStateOf("")
+        private set
+
+    internal fun editSearch(value: String) {
+        clearSearch()
+        keywords = value.take(140)
+    }
+
     internal var browserTab by mutableStateOf(ModelTab.Text)
         private set
     internal fun showTab(tab: ModelTab) {
-        clearSearch()
-        keywords = ""
+        editSearch("")
         browserTab = tab
     }
     internal var repos by mutableStateOf<List<HubHit>?>(null)
@@ -383,14 +389,14 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         lookup?.cancel(); searching = false; repos = null; choices = emptyList(); repo = null
     }
 
-    fun findModels(id: String? = null) {
+    internal fun findModels(id: String? = null, order: Ranking = Ranking.Smart) {
         val query = keywords.trim()
         val tab = browserTab
-        if (searching || query.isEmpty()) return
+        if (searching) return
         searching = true; repo = id; choices = emptyList()
         lookup = viewModelScope.launch {
             try {
-                if (id == null) repos = withContext(Dispatchers.IO) { searchHub(query, tab) }
+                if (id == null) repos = withContext(Dispatchers.IO) { searchHub(query, tab, order) }
                 else choices = withContext(Dispatchers.IO) { modelFiles(id) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { ensureActive(); error = "Couldn’t access Hugging Face. Check the name and your connection."; repo = null }
