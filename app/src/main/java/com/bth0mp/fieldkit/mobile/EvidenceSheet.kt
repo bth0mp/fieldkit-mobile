@@ -2,7 +2,6 @@ package com.bth0mp.fieldkit.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,8 +25,9 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
             value = withContext(Dispatchers.IO) { retrieve(question, sources) { ensureActive() } }
         }
         val found = result
-        var index by remember { mutableIntStateOf(0) }
-        val selected = found?.matches?.getOrNull(index)
+        var picks by remember { mutableStateOf(setOf(0)) }
+        val available = found?.matches.orEmpty()
+        val selected = remember(available, picks) { chooseSources(question, available, picks) }
         AlertDialog(onDismissRequest = close, containerColor = Panel,
             title = { Text("Ask library") },
             text = {
@@ -43,32 +43,47 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("Searching guides, files and Kiwix archives…")
                         }
-                        selected == null -> {
+                        available.isEmpty() -> {
                             Text("No matching passage", fontWeight = FontWeight.SemiBold)
                             Text("Try fewer words or index article text in Library. Unindexed archives use titles first. Nothing was sent to the model.")
                         }
                         else -> {
-                            Text("Check the match. Only the selected passage goes into your new chat and stays in its history.", color = Quiet)
-                            found.matches.forEachIndexed { i, passage ->
-                                Surface(color = if (i == index) Soft else Ink, shape = RoundedCornerShape(14.dp)) {
-                                    Row(Modifier.fillMaxWidth().selectable(i == index, role = Role.RadioButton) { index = i }
-                                        .padding(12.dp).heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        RadioButton(i == index, onClick = null)
+                            Text("Choose passages to save with this chat. Review the exact text below.", color = Quiet)
+                            available.forEachIndexed { i, passage ->
+                                val checked = i in picks
+                                Surface(color = if (checked) Soft else Ink, shape = RoundedCornerShape(14.dp)) {
+                                    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                                        picks = if (it) picks + i else picks - i
+                                    }.padding(12.dp).heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked, onCheckedChange = null)
                                         Text(passage.title, Modifier.padding(start = 10.dp), color = Violet)
                                     }
                                 }
                             }
+                            if (selected == null) Text(if (picks.isEmpty()) "Select at least one passage."
+                                else "The matches are too far apart to fit. Select fewer passages.", color = Violet)
                         }
                     }
                     if (found != null && found.unavailable > 0) Text("Couldn’t read ${found.unavailable} file(s) or article(s).", color = Violet)
                     if (found?.limited == true) Text("Limited results. Narrow your question to try another match.", color = Quiet)
-                    if (selected != null) Text(selected.body, color = LocalContentColor.current, lineHeight = 21.sp)
+                    if (selected != null) {
+                        if (selected.sourceCount > 1) {
+                            HorizontalDivider(color = Rule)
+                            Text(selected.title, color = Violet, fontWeight = FontWeight.Medium)
+                        }
+                        Text(selected.body, color = LocalContentColor.current, lineHeight = 21.sp)
+                    }
                 }
             },
             confirmButton = {
-                if (selected != null) Button(onClick = { ask(selected) }) { Text(if (hasModel) "Ask with source" else "Choose model") }
-                else TextButton(onClick = close) { Text(if (found == null) "Cancel" else "Edit question") }
+                if (available.isNotEmpty()) Button(enabled = selected != null, onClick = { selected?.let(ask) }) {
+                    Text(when {
+                        !hasModel -> "Choose model"
+                        picks.size > 1 -> "Ask with ${picks.size} sources"
+                        else -> "Ask with source"
+                    })
+                } else TextButton(onClick = close) { Text(if (found == null) "Cancel" else "Edit question") }
             },
-            dismissButton = { if (selected != null) TextButton(onClick = close) { Text("Cancel") } })
+            dismissButton = { if (available.isNotEmpty()) TextButton(onClick = close) { Text("Cancel") } })
     }
 }
