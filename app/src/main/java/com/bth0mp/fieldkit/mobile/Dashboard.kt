@@ -15,8 +15,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.*
 
 internal enum class Page(val title: String) {
-    Images("Images"), Chats("Chats"), Models("Models"), Library("Library"), Tools("Tools"), Notes("Notes"),
+    Home("Home"), Images("Images"), Chats("Chats"), Models("Models"), Library("Library"), Tools("Tools"), Notes("Notes"),
     Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal")
+}
+
+internal val mainTabs = listOf(Page.Home, Page.Chats, Page.Models, Page.Library, Page.Tools)
+
+internal fun Page.backTo(origin: Page): Page = when (this) {
+    Page.Notes -> if (origin == Page.Home) Page.Home else Page.Library
+    Page.Images -> if (origin == Page.Home || origin == Page.Models) origin else Page.Chats
+    Page.Codes, Page.Units, Page.Signal -> Page.Tools
+    else -> Page.Home
 }
 
 @Composable
@@ -25,17 +34,16 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
         if (chat.models) { books.page = Page.Models; chat.models = false }
     }
     val page = books.page
-    fun go(target: Page) { books.page = target }
-    BackHandler(page != Page.Chats) {
-        go(when (page) {
-            Page.Notes -> Page.Library
-            Page.Codes, Page.Units, Page.Signal -> Page.Tools
-            else -> Page.Chats
-        })
+    fun go(target: Page) {
+        if (target != page) books.shortcutFrom = page
+        books.page = target
     }
+    fun up() = go(page.backTo(books.shortcutFrom))
+    BackHandler(page != Page.Home) { up() }
     when (page) {
+        Page.Home -> HomeScreen(chat, books, notes.size, ::go)
         Page.Chats -> Chats(chat, { go(Page.Images) }) { go(Page.Library) }
-        Page.Images -> Images(chat, { go(Page.Chats) }, { go(Page.Models) })
+        Page.Images -> Images(chat, ::up, { go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
         Page.Notes -> Notes(model, notes) { go(Page.Library) }
@@ -64,13 +72,13 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
     }
     HorizontalDivider(color = Rule)
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        for (tab in listOf(Page.Chats, Page.Models, Page.Library, Page.Tools)) {
+        for (tab in mainTabs) {
             val active = page == tab || (page == Page.Images && tab == Page.Chats) || (page == Page.Notes && tab == Page.Library)
             val color = if (active) Violet else Quiet
             Surface(onClick = { go(tab) }, modifier = Modifier.weight(1f).semantics { selected = active }, color = Ink) {
                 Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(Mark.valueOf(tab.name), color, 24)
-                    Text(tab.title, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(tab.title, color = color, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

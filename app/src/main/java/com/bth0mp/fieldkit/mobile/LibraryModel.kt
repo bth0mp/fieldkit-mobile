@@ -15,8 +15,9 @@ val guides = listOf(
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val root = File(app.noBackupFilesDir, "library")
-    internal var page by mutableStateOf(Page.Chats)
-        internal set
+    internal var page by mutableStateOf(Page.Home)
+    internal var shortcutFrom = Page.Home
+    internal var focusSearch by mutableStateOf(false)
     var files by mutableStateOf(listFiles())
         private set
     var query by mutableStateOf("")
@@ -93,6 +94,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         load("Could not read this article. Large, split and XZ clusters are not supported.", {
             selected.read(item).also { require(it.isNotBlank()) }
         }) { passage = Passage(title, it) }
+    }
+
+    fun showIndex(search: Boolean) {
+        passage = null; archive = null; book = null
+        query = ""; focusSearch = search
     }
 
     fun close() {
