@@ -27,6 +27,8 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     }
     val active = chat.active
     val transfer = chat.downloading
+    var drafts by remember { mutableStateOf(false) }
+    if (drafts) DraftDialog(books.recovery, books.home) { drafts = false }
     var preflight by remember { mutableStateOf(false) }
     if (preflight) {
         PreflightSheet(chat, books, close = { preflight = false }) { target ->
@@ -41,6 +43,19 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { FireBanner(chat.lightMode) { library(true) } }
         item { AskPanel(chat, books, notebook, go) }
+        item {
+            val recovery = books.recovery
+            TextButton({ drafts = true }, Modifier.fillMaxWidth()) {
+                Text(when {
+                    recovery.failed -> "Draft recovery · check storage"
+                    recovery.pending.isNotEmpty() -> "Review saved drafts · ${recovery.pending.size}"
+                    recovery.enabled && recovery.invalid.isNotEmpty() -> "Draft recovery · some text not saved"
+                    recovery.saving -> "Draft recovery · updating…"
+                    recovery.enabled -> "Draft recovery · on"
+                    else -> "Draft recovery · off"
+                })
+            }
+        }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Models", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)

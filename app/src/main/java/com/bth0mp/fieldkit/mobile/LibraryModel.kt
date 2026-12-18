@@ -33,6 +33,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var linked by mutableStateOf(listLinks())
         private set
     internal val home = HomeComposer()
+    internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, "home-drafts-v1")), viewModelScope)
+        .apply { load() }
     internal var attaching by mutableStateOf(false)
     internal var page by mutableStateOf(Page.Home)
     internal var shortcutFrom = Page.Home
