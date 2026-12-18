@@ -21,17 +21,22 @@ internal data class ReplyOptions(
         length = Length.Short
     )
 
+    val ggufLimit get() = length.tokens ?: 384
+    fun inputCost(prompt: String) = prompt.toByteArray().size + instructions.toByteArray().size
+
     // Input guard, not a tokenizer. Reserve space for each pair of template markers.
     fun history(turns: List<Turn>, prompt: String): List<Turn> {
-        var room = memory.bytes - prompt.toByteArray().size - instructions.toByteArray().size
+        var room = memory.bytes - inputCost(prompt)
         var first = turns.size
         while (first > 0 && turns.size - first < memory.turns && room > 0) {
             val turn = turns[first - 1]
             if (turn.question.length > room || turn.answer.length > room) break
-            room -= turn.question.toByteArray().size + turn.answer.toByteArray().size + 80
+            room -= turn.recallCost()
             if (room < 0) break
             first--
         }
         return turns.subList(first, turns.size)
     }
 }
+
+internal fun Turn.recallCost() = question.toByteArray().size + answer.toByteArray().size + 80

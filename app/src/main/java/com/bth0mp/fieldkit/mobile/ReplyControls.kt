@@ -60,11 +60,38 @@ private fun ProjectSettings(vm: ChatModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
+    val model = remember { vm.active }
+    var preset by remember { mutableStateOf(vm.activePreset) }
     var draft by remember { mutableStateOf(vm.options) }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp)) {
             Text("Reply settings", style = MaterialTheme.typography.headlineSmall)
-            Text("Applies to future replies on this phone. Reset changes only the defaults below.", color = Quiet, fontSize = 14.sp)
+            if (model != vm.active) Text("The selected model changed. Close and reopen settings.", color = Violet)
+            else if (model != null) {
+                Text(model.name, color = Violet, fontWeight = FontWeight.SemiBold)
+                Text(if (preset == null) "Using phone defaults." else "This file has its own settings. Reset preset to follow phone defaults.",
+                    color = Quiet, fontSize = 14.sp)
+                TextButton({ preset = if (preset == null) draft.preset() else null }) {
+                    Text(if (preset == null) "Customize this model" else "Reset preset")
+                }
+                preset?.let { current ->
+                    Choices("Model memory", Recall.entries, current.memory) { preset = current.copy(memory = it) }
+                    Choices("Model style", Style.entries, current.style) { preset = current.copy(style = it) }
+                    Choices("Model reply limit", Length.entries, current.length) { preset = current.copy(length = it) }
+                    TextButton({ preset = ModelPreset.quick }) { Text("Quick · Brief memory, Default style, Short replies") }
+                }
+                if (vm.draft.length <= 1500 && draft.instructions.length <= 500) {
+                    val plan = model.plan(draft, preset, vm.rules, vm.thread, vm.saver, vm.draft, vm.source)
+                    Text("With this draft · ${plan.settings.style} · ${plan.outputLabel}", fontWeight = FontWeight.SemiBold)
+                    Text(plan.memoryLabel, color = Violet)
+                    Text("The question, attachment and instructions come first. Only whole exchanges that fit are added. " +
+                        if (model.isGgufChat()) "The engine checks the 4,096-token total when you send." else "The engine checks its own context limit.",
+                        color = Quiet, fontSize = 14.sp)
+                } else Text("Shorten the draft or instructions to preview memory.", color = Quiet)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 14.dp))
+            Text("Phone defaults", style = MaterialTheme.typography.titleMedium)
+            Text("Presets override memory, style and reply limit. Memory Off here blocks recall for every model. Reset defaults keeps presets and project instructions.", color = Quiet, fontSize = 14.sp)
             Choices("Battery mode", BatteryMode.entries, draft.battery) { draft = draft.copy(battery = it) }
             Text(if (draft.battery.active(vm.saver))
                 "Active when saved: still fire, up to 2 exchanges (none if memory is off) and 128 reply tokens. Your usual settings stay saved."
@@ -84,9 +111,11 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 placeholder = { Text("Use short steps and metric units.") },
                 isError = draft.instructions.length > 500,
                 supportingText = { Text("${draft.instructions.length} / 500 · Stored locally") })
+            TextButton({ draft = ReplyOptions() }) { Text("Reset defaults") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ draft = ReplyOptions() }) { Text("Reset") }
-                Button({ vm.configure(draft); close() }, enabled = !vm.busy && draft.instructions.length <= 500) { Text("Save settings") }
+                TextButton(close) { Text("Cancel") }
+                Button({ if (vm.configure(draft, model, preset)) close() },
+                    enabled = model == vm.active && !vm.busy && draft.instructions.length <= 500) { Text("Save settings") }
             }
             ProjectSettings(vm)
         }

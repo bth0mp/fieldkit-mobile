@@ -19,7 +19,7 @@ internal fun chatMl(system: String, history: List<Turn>, prompt: String) = build
 }.encodeToByteArray()
 
 internal suspend fun LocalModel.replyGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
-                                         limit: Int = options.length.tokens ?: 384, requireComplete: Boolean = false,
+                                         limit: Int = options.ggufLimit, requireComplete: Boolean = false,
                                          display: (String) -> Unit): String {
     var pieces = 0
     val task = currentCoroutineContext()
