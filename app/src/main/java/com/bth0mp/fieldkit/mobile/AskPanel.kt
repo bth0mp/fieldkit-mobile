@@ -158,11 +158,11 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                                 focus.clearFocus()
                                 lookup = home.input
                             }, enabled = home.ready && !books.busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("Ask library", fontSize = 13.sp)
+                                Text(if (books.searchFiles == null) "Ask library" else "Ask library · all files", fontSize = 13.sp)
                             }
                         }
                         else -> Text(when (mode) {
-                            HomeMode.Library -> "Search on this phone"
+                            HomeMode.Library -> books.searchFiles?.let { "Selected files only (${it.size})" } ?: "Search on this phone"
                             HomeMode.Image -> "Review before generating"
                             else -> "Review before saving"
                         }, color = Quiet, fontSize = 13.sp)

@@ -5,7 +5,9 @@ import java.util.concurrent.CancellationException
 internal data class BodyMatches(val articles: List<Archive.Article>, val limited: Boolean)
 internal class ShelfSource(val name: String, val text: (() -> String)? = null, val archive: (() -> Archive)? = null,
                            val findBodies: ((Archive, Set<String>) -> BodyMatches?)? = null, val identity: String = "copy:$name")
-internal class ShelfHit(val book: String, val label: String, val preview: String? = null, val read: () -> Passage)
+internal class ShelfHit(val source: ShelfSource, val label: String, val preview: String? = null, val read: () -> Passage) {
+    val book get() = source.name
+}
 internal class ShelfResult(val hits: List<ShelfHit>, val unavailable: List<String>, val limited: Boolean)
 
 // The index folds plurals, but a literal search must still match the complete words.
@@ -23,7 +25,7 @@ internal fun articleOffset(body: String, term: String): Int {
     return -1
 }
 
-private fun guideMatch(document: Passage, term: String, whole: Boolean = false, source: ShelfSource? = null): ShelfHit? {
+private fun guideMatch(document: Passage, term: String, source: ShelfSource, whole: Boolean = false): ShelfHit? {
     val book = document.title
     val body = document.body
     val at = if (whole) articleOffset(body, term) else body.indexOf(term, ignoreCase = true)
@@ -34,7 +36,8 @@ private fun guideMatch(document: Passage, term: String, whole: Boolean = false, 
     var stop = minOf(body.length, start + 950)
     if (body[stop - 1].isHighSurrogate()) stop--
     val title = if (body.length <= 950) book else "$book · from character ${start + 1}"
-    val excerpt = (source?.document(book, body) ?: document).slice(title, start, stop)
+    // Archive reads already carry their edition and article coordinates.
+    val excerpt = (if (source.archive == null) source.document(book, body) else document).slice(title, start, stop)
     // Prefer the matching line; trim long context at spaces, not mid-word.
     val end = at + term.length
     val before = body.substring(maxOf(0, at - 56), at).substringAfterLast('\n')
@@ -42,7 +45,7 @@ private fun guideMatch(document: Passage, term: String, whole: Boolean = false, 
     val left = if (before.length == 56 && at > 56) "… " + before.substringAfter(' ', "") else before
     val right = if (after.length == 72 && end + 72 < body.length) after.substringBeforeLast(' ', "") + "…" else after
     val preview = left + body.substring(at, end) + right
-    return ShelfHit(book, preview.trim().replace(Regex("\\s+"), " ")) { excerpt }
+    return ShelfHit(source, preview.trim().replace(Regex("\\s+"), " ")) { excerpt }
 }
 
 internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive: () -> Unit = {}): ShelfResult {
@@ -65,7 +68,7 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
                 val articles = archive.scanTitles(term, room + 1, checkActive)
                 if (articles.size > room) limited = true
                 for (item in articles.take(room)) {
-                    hits.add(ShelfHit(book, item.name) {
+                    hits.add(ShelfHit(source, item.name) {
                         source.document("${item.name} · $book", archive.read(item).also { require(it.isNotBlank()) }, archive, item)
                     })
                 }
@@ -76,10 +79,10 @@ internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive:
                     if (item in articles) continue
                     if (hits.size >= ceiling) { limited = true; break }
                     val title = "${item.name} · $book"
-                    val preview = guideMatch(Passage(title, archive.read(item)), term, whole = true)?.label ?: continue
-                    hits.add(ShelfHit(book, item.name, preview) {
+                    val preview = guideMatch(Passage(title, archive.read(item)), term, source, whole = true)?.label ?: continue
+                    hits.add(ShelfHit(source, item.name, preview) {
                         val document = source.document(title, archive.read(item), archive, item)
-                        requireNotNull(guideMatch(document, term, whole = true)).read()
+                        requireNotNull(guideMatch(document, term, source, whole = true)).read()
                     })
                 }
             }
