@@ -10,6 +10,8 @@ internal fun hubPage(repo: String) = if (safeRepo(repo)) "https://huggingface.co
 
 internal fun LocalModel.profile(): String {
     val task = when {
+        isGgufChat() -> "Text · GGUF · llama.cpp"
+        this == voiceModel -> "Transcription · whisper.cpp"
         this == pictureModel -> "Image generation"
         name.startsWith("DeepSeek") || name == "Phi-4 Mini" -> "Text · Reasoning"
         repo.contains("VLM", true) || file.contains("-VL_", true) -> "Vision · text input only here"

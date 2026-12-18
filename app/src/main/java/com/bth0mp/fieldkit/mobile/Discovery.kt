@@ -6,6 +6,8 @@ import java.util.Locale
 internal const val snapshotDate = "2026-12-18"
 internal data class Popularity(val downloads: Long?, val likes: Long?, val trend: Long?, val created: String)
 internal val snapshots = mapOf(
+    "Qwen/Qwen2.5-0.5B-Instruct-GGUF" to Popularity(856715, 174, 1, "2024-09-17"),
+    "bartowski/SmolLM2-135M-Instruct-GGUF" to Popularity(212878, 25, 1, "2024-10-31"),
     "litert-community/SmolLM2-135M-Instruct" to Popularity(3325, 4, 0, "2026-05-06"),
     "litert-community/SmolLM2-360M-Instruct" to Popularity(8633, 4, 0, "2026-05-06"),
     "litert-community/Qwen2.5-1.5B-Instruct" to Popularity(240045, 62, 0, "2025-04-30"),
@@ -21,6 +23,7 @@ internal val snapshots = mapOf(
     "litert-community/Qwen3-4B-Instruct-2507" to Popularity(3895, 6, 0, "2026-06-04"),
     "mpastusiak/sd-1.5-lcm-merged-gguf" to Popularity(1916, 0, 0, "2026-11-07"),
     "hexgrad/Kokoro-82M" to Popularity(13842753, 7549, 40, "2024-12-26"),
+    "ggerganov/whisper.cpp" to Popularity(0, 1729, 4, "2023-03-22"),
     "openai/whisper-tiny" to Popularity(1138547, 463, 2, "2022-09-26"),
     "litert-community/FastVLM-0.5B" to Popularity(3088, 18, 0, "2025-12-02"),
     "litert-community/SmolVLM-256M-Instruct" to Popularity(259, 14, 0, "2025-06-28")
@@ -56,10 +59,11 @@ internal fun ramLabel(bytes: Long, roundUp: Boolean = false): String {
 
 // Language support of known base model families, not a claim about every conversion.
 internal fun multilingual(repo: String): Boolean = repo in setOf(
+    "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
     "litert-community/Qwen2-0.5B-Instruct", "litert-community/Qwen2.5-1.5B-Instruct",
     "litert-community/Qwen3-0.6B", "litert-community/Qwen3-4B-Instruct-2507",
     "litert-community/SmolLM3-3B", "litert-community/Phi-4-mini-instruct",
-    "litert-community/LFM2.5-1.2B-Instruct", "hexgrad/Kokoro-82M", "openai/whisper-tiny"
+    "litert-community/LFM2.5-1.2B-Instruct", "hexgrad/Kokoro-82M", "openai/whisper-tiny", "ggerganov/whisper.cpp"
 )
 
 internal fun multipleLanguages(tags: List<String>): Boolean = "multilingual" in tags ||
@@ -67,14 +71,14 @@ internal fun multipleLanguages(tags: List<String>): Boolean = "multilingual" in 
 
 internal enum class BrowseFilter(val label: String) {
     All("All models"), Fits("Fits now"), Installed("On this phone"), Multi("Multilingual"),
-    Light("Low RAM"), Reasoning("Reasoning"), Vision("Vision"), Speech("Speech synthesis"),
+    Gguf("GGUF"), Light("Low RAM"), Reasoning("Reasoning"), Vision("Vision"), Speech("Speech synthesis"),
     Transcription("Transcription"), Generate("Image generation")
 }
 
 internal fun ModelTab.filtersForTab() = when (this) {
     ModelTab.Text -> listOf(BrowseFilter.All, BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Multi,
-        BrowseFilter.Light, BrowseFilter.Reasoning, BrowseFilter.Vision)
-    ModelTab.Voice -> listOf(BrowseFilter.All, BrowseFilter.Multi, BrowseFilter.Speech, BrowseFilter.Transcription)
+        BrowseFilter.Light, BrowseFilter.Gguf, BrowseFilter.Reasoning, BrowseFilter.Vision)
+    ModelTab.Voice -> listOf(BrowseFilter.All, BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Multi, BrowseFilter.Speech, BrowseFilter.Transcription)
     ModelTab.Image -> listOf(BrowseFilter.All, BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Vision, BrowseFilter.Generate)
 }
 

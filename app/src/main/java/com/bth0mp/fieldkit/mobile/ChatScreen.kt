@@ -25,6 +25,7 @@ val Rule = Color(0xff29292f)
 val Soft = Color(0xff201f27)
 
 enum class Mark(val d: String) {
+    Mic("M9 6A3 3 0 0 1 15 6V11A3 3 0 0 1 9 11ZM5 11A7 7 0 0 0 19 11M12 18V21M9 21H15"),
     Home("M3 10L12 3L21 10V19Q21 21 19 21H15V14H9V21H5Q3 21 3 19Z"),
     Next("M9 6L15 12L9 18"),
     Copy("M9 9H20V21H9ZM15 6V3H4V15H6"),
@@ -75,6 +76,8 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var controls by remember { mutableStateOf(false) }
+    var showMic by remember(vm.thread.id) { mutableStateOf(false) }
+    if (showMic) DictationDialog(vm) { showMic = false }
     if (controls) ReplyControls(vm) { controls = false }
     Heading("Chats") {
         Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
@@ -82,7 +85,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
         Action(Mark.Compose, "New chat", !vm.busy && (turns.isNotEmpty() || vm.source != null)) { vm.open() }
     }
-    Surface(onClick = { vm.models = true }, color = Panel, enabled = !vm.busy,
+    Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
         shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
         Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
@@ -111,7 +114,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         }
     } else {
         val jump = vm.historyJump
-        val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent) { SpeechControls(vm) }
+        val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent, showMic) { SpeechControls(vm) }
         LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy, jump, vm.recent) {
             if (vm.recent) return@LaunchedEffect
             if (jump != null && jump in turns.indices) list.scrollToItem(jump)
@@ -142,7 +145,11 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", color = Quiet); inner() }
                 })
-            val enabled = vm.busy || (!vm.rendering && vm.draft.isNotBlank() && vm.draft.length <= 1500 && vm.downloading == null)
+            Action(Mark.Mic, "Dictate", !vm.busy && !vm.rendering && vm.downloading == null && !vm.dictating) {
+                focus.clearFocus()
+                showMic = true
+            }
+            val enabled = vm.busy || (!vm.dictating && !vm.rendering && vm.draft.isNotBlank() && vm.draft.length <= 1500 && vm.downloading == null)
             IconButton(onClick = { if (vm.busy) vm.stop() else { focus.clearFocus(); vm.send() } }, enabled = enabled,
                 modifier = Modifier.semantics { contentDescription = if (vm.busy) "Stop" else "Send" }) {
                 Box(Modifier.size(38.dp).background(if (enabled) Violet else Rule, CircleShape), contentAlignment = Alignment.Center) {
@@ -265,7 +272,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatSheets(vm: ChatModel) {
-    if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = false; vm.recent = false },
+    if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             History(vm)

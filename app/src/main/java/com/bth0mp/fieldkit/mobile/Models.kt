@@ -13,8 +13,11 @@ fun safeModelPath(repo: String, file: String) = safeRepo(repo) && file.endsWith(
 data class LocalModel(val name: String, val repo: String, val revision: String, val file: String,
                       val size: Long, val sha: String) {
     // Retain original filenames for the first three models; new files share search's hash keys.
-    val key get() = if (this == pictureModel) "$sha.gguf" else
-        originalModels.firstOrNull { it.sha == sha && it.repo == repo }?.file ?: "$sha.litertlm"
+    val key get() = when {
+        this == voiceModel -> "$sha.bin"
+        this == pictureModel || isGgufChat() -> "$sha.gguf"
+        else -> originalModels.firstOrNull { it.sha == sha && it.repo == repo }?.file ?: "$sha.litertlm"
+    }
     fun location(root: File) = File(root, key)
     val label get() = "${(size + 999_999L) / 1_000_000L} MB"
 
@@ -48,7 +51,18 @@ private val originalModels = listOf(
         "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm", 1597922856, "c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e")
 )
 
-val catalog = (originalModels + listOf(
+internal val ggufChat = listOf(
+    LocalModel("SmolLM2 135M · GGUF Q4", "bartowski/SmolLM2-135M-Instruct-GGUF",
+        "09816acd5d99df7be770d85ea30822623dab342c", "SmolLM2-135M-Instruct-Q4_K_M.gguf", 105454432L,
+        "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"),
+    LocalModel("Qwen 2.5 0.5B · GGUF Q4", "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+        "9217f5db79a29953eb74d5343926648285ec7e67", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 491400032L,
+        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db")
+)
+
+internal fun LocalModel.isGgufChat() = this in ggufChat
+
+val catalog = (originalModels + ggufChat + listOf(
     LocalModel("LFM2.5 350M", "litert-community/LFM2.5-350M", "a51120746117f97216916a3302e10987c577170e",
         "LFM2.5-350M_int8_v0200.litertlm", 406388736L, "86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53"),
     LocalModel("Granite 4.0 350M", "litert-community/granite-4.0-350m-litert-lm", "6f1e9bce89b174930a79de82d0dcdede708f8c34",

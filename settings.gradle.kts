@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "FieldkitMobile"
-include(":app")
+include(":app", ":engines")

@@ -31,6 +31,8 @@ Turn a spare Android phone into a local assistant and a searchable library. Pick
 2. **Add something you want to read.** In **Library**, import text or Markdown guides, or use **Link ZIM folder** for [Kiwix archives](https://library.kiwix.org/). Index article text while the phone is plugged in.
 3. **Test before you go.** Run **Home → Offline readiness**. Turn on airplane mode, switch Wi-Fi off and reopen Fieldkit. Find a passage, tap **Ask about this passage**, then compare the reply with the source.
 
+**Prefer to speak?** Download Whisper Tiny in **Models → Voice**. Tap the microphone in **Chats** to dictate up to 30 seconds. Edit the draft before sending. [See the offline voice and chat guide](docs/android.md#offline-voice-and-gguf-chat).
+
 **What stays on the phone?** Chat runs locally, and searching your saved files needs no connection. Online model searches and downloads contact Hugging Face. Guide links open external sites. If you use **Read aloud**, the installed Android voice engine receives the answer.
 
 ## Explore further
@@ -41,7 +43,7 @@ Turn a spare Android phone into a local assistant and a searchable library. Pick
 
 ## Credits
 
-[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) runs local chat. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See [libraries and licenses](docs/android.md#build-inputs) for the full build list.
+[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run local chat. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles dictation. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See [libraries and licenses](docs/android.md#build-inputs) for the full build list.
 
 <p align="center">
   <strong>Built by PowerWaifuTechSolutions</strong><br><br>

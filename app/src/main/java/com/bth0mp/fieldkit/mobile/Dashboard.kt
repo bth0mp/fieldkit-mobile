@@ -31,7 +31,7 @@ internal fun Page.backTo(origin: Page): Page = when (this) {
 @Composable
 fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel) {
     LaunchedEffect(chat.models) {
-        if (chat.models) { chat.showTab(ModelTab.Text); books.page = Page.Models; chat.models = false }
+        chat.models?.let { chat.showTab(it); books.page = Page.Models; chat.models = null }
     }
     val page = books.page
     fun go(target: Page) {

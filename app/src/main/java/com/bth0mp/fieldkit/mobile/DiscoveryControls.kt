@@ -20,7 +20,7 @@ internal fun DiscoveryControls(tab: ModelTab, ranking: Ranking, filter: BrowseFi
                 label = { Text(if (filter == BrowseFilter.All) "Filter ▾" else "${filter.label} ▾") })
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 for (option in tab.filtersForTab()) {
-                    if (live && option in listOf(BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Light)) continue
+                    if (live && option in listOf(BrowseFilter.Fits, BrowseFilter.Installed, BrowseFilter.Gguf, BrowseFilter.Light)) continue
                     DropdownMenuItem(text = { Text(option.label, color = if (option == filter) Violet else MaterialTheme.colorScheme.onSurface) },
                         onClick = { narrow(option); menu = false })
                 }

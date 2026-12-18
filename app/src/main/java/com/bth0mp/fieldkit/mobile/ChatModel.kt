@@ -39,6 +39,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     var capacity by mutableStateOf(app.capacity())
         private set
     fun refresh() { capacity = getApplication<Application>().capacity() }
+    internal var dictating by mutableStateOf(false)
+    internal var voiceReady by mutableStateOf(voiceModel.location(root).length() == voiceModel.size)
+        private set
     var pictureReady by mutableStateOf(pictureModel.location(root).length() == pictureModel.size)
         private set
     var rendering by mutableStateOf(false)
@@ -51,7 +54,22 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         ran = ran + model.sha
         prefs.edit().putStringSet("ran", ran).apply()
     }
-    fun present(model: LocalModel) = if (model == pictureModel) pictureReady else installed.any { it.sha == model.sha }
+    fun present(model: LocalModel) = when (model) {
+        voiceModel -> voiceReady
+        pictureModel -> pictureReady
+        else -> installed.any { it.sha == model.sha }
+    }
+
+    internal suspend fun transcribe(pcm: ShortArray): String {
+        check(dictating && voiceReady && audible(pcm) && canRun(voiceModel))
+        val text = withContext(Dispatchers.Default) {
+            check(checkModel(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
+            ensureActive()
+            NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm).decodeToString().trim()
+        }
+        if (text.isNotEmpty()) success(voiceModel)
+        return text
+    }
     fun fit(model: LocalModel) = capacity.fit(model, present(model), model.sha in ran)
     private fun canRun(model: LocalModel): Boolean {
         refresh()
@@ -69,7 +87,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private val exports = GalleryExport<android.graphics.Bitmap>()
 
     fun createPicture() {
-        if (imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
+        if (dictating || imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
         val prompt = description.trim()
         rendering = true
         viewModelScope.launch {
@@ -190,7 +208,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     var percent by mutableIntStateOf(0)
         private set
     var error by mutableStateOf<String?>(null)
-    var models by mutableStateOf(false)
+    internal var models by mutableStateOf<ModelTab?>(null)
     var recent by mutableStateOf(false)
     private var job: Job? = null
     private var transfer: Job? = null
@@ -276,21 +294,25 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (model !in installed || busy) return
         active = model
         prefs.edit().putString("model", model.key).apply()
-        models = false
+        models = null
     }
 
     var progressLabel by mutableStateOf("")
         private set
-    val savedHashes get() = installed.map { it.sha }.toSet() + if (pictureReady) setOf(pictureModel.sha) else emptySet()
+    val savedHashes get() = buildSet {
+        addAll(installed.map { it.sha })
+        if (pictureReady) add(pictureModel.sha)
+        if (voiceReady) add(voiceModel.sha)
+    }
 
     // Keep the pinned source for search results even after leaving the search or restarting.
     private var pendingModels by mutableStateOf(prefs.getStringSet("pendingModels", emptySet()).orEmpty()
         .mapNotNull(::parseModel).filter { it.revision.matches(Regex("[0-9a-f]{40}")) && it.partial(root).length() > 0 })
-    val pausedModels get() = (catalog + pictureModel + pendingModels).distinctBy { it.key }
+    val pausedModels get() = (catalog + pictureModel + voiceModel + pendingModels).distinctBy { it.key }
         .filter { (capacity.partials[it.key] ?: 0L) > 0 && !present(it) }
 
     private fun rememberTransfer(model: LocalModel, keep: Boolean) {
-        if (model in catalog || model == pictureModel) return
+        if (model in catalog || model == pictureModel || model == voiceModel) return
         pendingModels = pendingModels.filterNot { it.key == model.key } + listOfNotNull(model.takeIf { keep })
         prefs.edit().putStringSet("pendingModels", pendingModels.map { it.metadata() }.toSet()).apply()
     }
@@ -305,7 +327,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
     fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
-        if (downloading != null || busy || rendering) return
+        if (dictating || downloading != null || busy || rendering) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
@@ -330,7 +352,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         // Cancellation can arrive after the verified file was renamed.
                         if (model.partial(root).length() == 0L) rememberTransfer(model, false)
                         if (model.location(root).length() == model.size && !present(model)) {
-                            if (model == pictureModel) pictureReady = true else {
+                            if (model == voiceModel) voiceReady = true
+                            else if (model == pictureModel) pictureReady = true else {
                                 installed = installed + model
                                 persistModels()
                                 if (activate || active == null) select(model)
@@ -353,9 +376,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun uninstall(model: LocalModel) {
-        if (busy || rendering || downloading != null || !present(model)) return
+        if (dictating || busy || rendering || downloading != null || !present(model)) return
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
         refresh()
+        if (model == voiceModel) { voiceReady = false; return }
         if (model == pictureModel) { pictureReady = false; return }
         installed = installed - model
         if (active == model) {
@@ -424,8 +448,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send() {
-        if (busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
-        val model = active ?: run { models = true; return }
+        if (dictating || busy || organizing || draft.isBlank() || draft.length > 1500 || downloading != null) return
+        val model = active ?: run { models = ModelTab.Text; return }
         if (rendering || !canRun(model)) return
         val question = draft.trim()
         val ref = source
@@ -434,13 +458,14 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val limited = options.battery.active(systemSaver)
         val settings = rules.resolve(options, thread.project).forPower(systemSaver)
         val recalled = settings.history(thread.turns, prompt)
-        val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
         val start = android.os.SystemClock.elapsedRealtime()
         historyJump = null
         pending = question; draft = ""; streaming = ""
         job = viewModelScope.launch {
             try {
                 val answer = withContext(Dispatchers.Default) {
+                    if (model.isGgufChat()) return@withContext model.replyGguf(root, settings, recalled, prompt) { streaming = it }
+                    val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
                     val cfg = EngineConfig(modelPath = model.location(root).absolutePath,
                         backend = Backend.CPU(), cacheDir = getApplication<Application>().cacheDir.path)
                     Engine(cfg).use { engine ->
@@ -479,9 +504,13 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: CancellationException) {
                 draft = question; throw e
+            } catch (_: LinkageError) {
+                draft = question; error = "The local chat engine isn’t available on this phone. Try another model."
             } catch (e: Exception) {
                 android.util.Log.w("FieldkitChat", "Local inference: ${e.javaClass.simpleName}")
-                error = "The model couldn’t reply. Try a shorter message or a different model."
+                error = if (model.isGgufChat() && e is IllegalArgumentException)
+                    "Too much context. Shorten the question or reduce chat memory."
+                else "The model couldn’t reply. Try a shorter message or a different model."
                 draft = question
             } finally { pending = ""; streaming = "" }
         }
