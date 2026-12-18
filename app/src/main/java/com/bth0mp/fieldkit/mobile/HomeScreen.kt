@@ -79,7 +79,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notes:
                 Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress" else count(chat.history.size, "chat")) {
                     go(Page.Chats); if (!chat.busy) chat.recent = true
                 }
-                Shortcut(Mark.Book, "Offline library", count(books.files.size, "file") + " · " + count(guides.size, "guide")) { library() }
+                Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file") + " · " + count(guides.size, "guide")) { library() }
                 Shortcut(Mark.Compose, "Notes", count(notes, "note")) { go(Page.Notes) }
                 Shortcut(Mark.Photo, "Images", when {
                     chat.rendering -> "Creating…"

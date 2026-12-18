@@ -29,6 +29,11 @@ private fun Find(value: String, label: String, focus: Boolean = false, set: (Str
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
+    val linker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) vm.link(it)
+    }
+    var unlink by remember { mutableStateOf<LinkedBook?>(null) }
+    var help by remember { mutableStateOf<ResourcePage?>(null) }
     val current = vm.passage
     val archive = vm.archive
     var remove by remember { mutableStateOf<File?>(null) }
@@ -40,7 +45,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     if (current != null || archive != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Action(Mark.Back, "Back", !vm.busy) { vm.close() }
-            Text(current?.title ?: vm.book?.name.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(current?.title ?: vm.book.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
     if (current != null) {
@@ -75,11 +80,40 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         LaunchedEffect(Unit) { vm.focusSearch = false }
         val q = vm.query.trim()
         val docs = vm.files.filter { it.name.contains(q, true) }
+        val linked = vm.linked.filter { it.name.contains(q, true) }
         val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
         val count = notes.count { it.text.contains(q, true) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-            if (docs.isEmpty() && q.isEmpty()) item {
-                ToolLink("Add a file", "Kiwix (.zim), plain text or Markdown") { picker.launch(arrayOf("*/*")) }
+            if (q.isEmpty()) item {
+                Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { linker.launch(arrayOf("*/*")) }
+                            .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Mark.Book, Violet)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("Link ZIM files", fontWeight = FontWeight.SemiBold)
+                                Text("Read in place without a second copy", color = Quiet, fontSize = 13.sp)
+                            }
+                            Glyph(Mark.Plus, Violet)
+                        }
+                        HorizontalDivider(color = Rule)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton({ help = ResourcePage.Kiwix }, Modifier.weight(1f)) { Text("Get ZIM files") }
+                            TextButton({ help = ResourcePage.Apps }, Modifier.weight(1f)) { Text("Offline apps") }
+                        }
+                    }
+                }
+            }
+            items(linked) { link ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(link) }, verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Mark.Book, Violet)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Linked", color = Violet, fontSize = 13.sp)
+                    }
+                    Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
+                }
+                HorizontalDivider(color = Rule)
             }
             items(docs) { file ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(file) }, verticalAlignment = Alignment.CenterVertically) {
@@ -98,9 +132,14 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 Text(guide.title, Modifier.fillMaxWidth().clickable { vm.passage = guide }.padding(vertical = 12.dp))
                 HorizontalDivider(color = Rule)
             }
-            if (manuals.isEmpty() && count == 0 && docs.isEmpty()) item { Text("Nothing found. Open a Kiwix file to search its articles.", color = Quiet) }
+            if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty()) item { Text("Nothing found. Open a Kiwix file to search its articles.", color = Quiet) }
         }
     }
+    help?.let { ResourceSheet(it) { help = null } }
+    unlink?.let { link -> AlertDialog(onDismissRequest = { unlink = null }, title = { Text("Remove link?") },
+        text = { Text("${link.name} will stay in its original location.") },
+        confirmButton = { TextButton({ vm.unlink(link); unlink = null }) { Text("Unlink") } },
+        dismissButton = { TextButton({ unlink = null }) { Text("Cancel") } }) }
     remove?.let { file -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this copy?") },
         text = { Text("The original file won’t change.") }, confirmButton = { TextButton(onClick = { vm.remove(file); remove = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }

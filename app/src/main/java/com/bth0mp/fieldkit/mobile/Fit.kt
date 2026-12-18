@@ -8,11 +8,41 @@ val pictureModel = LocalModel("Stable Diffusion 1.5 · LCM", "mpastusiak/sd-1.5-
     "84dcd46827cf0d82efe6a440e635603c2482da47adcca8ebf563e33f0c7d524f")
 
 fun LocalModel.advice() = when (this) {
-    catalog[0] -> "Smallest download • simple prompts"
-    catalog[1] -> "Quick chats and short passages"
-    catalog[2] -> "For longer answers and writing"
     pictureModel -> "Offline images • 384 × 384"
-    else -> "Community file • features may vary"
+    else -> when (name) {
+        "SmolLM2 135M" -> "Smallest download • simple prompts"
+        "SmolLM2 360M" -> "Quick chats and short passages"
+        "Qwen 2.5 1.5B" -> "For longer answers and writing"
+        "Qwen3 0.6B · Q4" -> "Compact option for older phones"
+        "Qwen3 0.6B · Standard" -> "Everyday questions in multiple languages"
+        "OLMo 2 1B" -> "English chat on midrange phones"
+        "DeepSeek R1 · Qwen 1.5B" -> "Reasoning tasks • slower replies"
+        "SmolLM3 3B" -> "Summarize guides on newer phones"
+        "Qwen3 4B Instruct" -> "Detailed answers • high-memory phones"
+        else -> "Community file • features may vary"
+    }
+}
+
+data class DownloadPlan(val files: List<LocalModel>, val ready: Boolean) {
+    val bytes get() = files.sumOf { it.size }
+}
+
+fun Capacity.plan(chosen: List<LocalModel>, installed: Set<String>): DownloadPlan {
+    val files = chosen.distinctBy { it.sha }.filterNot { it.sha in installed }
+    val ready = files.isNotEmpty() && files.all { fit(it).allowed } &&
+        files.sumOf { it.size } + 150_000_000L < disk
+    return DownloadPlan(files, ready)
+}
+
+// Pick a general chat model; users can opt in to the specialist reasoning model.
+fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNull {
+    !it.name.startsWith("DeepSeek") && fit(it, it.sha in installed).status == "Likely fits"
+}
+
+fun Capacity.bundle(installed: Set<String>): List<LocalModel> = buildList {
+    for (model in catalog) {
+        if (model.sha !in installed && fit(model).status == "Likely fits" && plan(this + model, installed).ready) add(model)
+    }
 }
 
 data class Fit(val status: String, val allowed: Boolean = true)

@@ -30,4 +30,20 @@ class ArchiveTest {
         assertFalse(archive.read(item).lines().any { it.isNotEmpty() && it.isBlank() })
         assertTrue(archive.lookup("").isNotEmpty())
     }
+
+    @Test fun linkedFileReopensAndReleasesEachStream() {
+        val sample = System.getenv("ZIM_SAMPLE")
+        assumeTrue(sample != null)
+        val streams = mutableListOf<java.io.FileInputStream>()
+        var revoked = false
+        val archive = Archive {
+            if (revoked) throw SecurityException()
+            File(sample!!).inputStream().also { streams.add(it) }
+        }
+        val article = archive.lookup("Abacus").first { it.name == "Abacus" }
+        assertTrue(archive.read(article).contains("abacus", true))
+        assertTrue(streams.size >= 3 && streams.none { it.channel.isOpen })
+        revoked = true
+        assertThrows(SecurityException::class.java) { archive.read(article) }
+    }
 }

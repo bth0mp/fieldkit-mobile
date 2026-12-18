@@ -1,0 +1,69 @@
+package com.bth0mp.fieldkit.mobile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
+    val capacity = vm.capacity
+    val saved = vm.savedHashes
+    val options = (catalog + pictureModel).filterNot { it.sha in saved }
+    val pick = capacity.recommended(saved)
+    var selection by remember { mutableStateOf(listOfNotNull(pick).filter { it in options }) }
+    val plan = capacity.plan(selection, saved)
+    val all = capacity.bundle(saved)
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Panel, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
+            Text("Offline setup", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                item {
+                    Text("Use Wi-Fi and keep the app open. Files download one at a time from Hugging Face. Finished files stay on this phone.",
+                        Modifier.padding(top = 8.dp), color = Quiet, fontSize = 14.sp)
+                    if (options.isEmpty()) Text("All suggested models are saved.", Modifier.padding(vertical = 16.dp))
+                    else Row {
+                        TextButton(enabled = all.isNotEmpty(), onClick = { selection = all + selection.filter { it == pictureModel } }) { Text("All chats that fit") }
+                        TextButton(onClick = { selection = emptyList() }) { Text("Clear") }
+                    }
+                }
+                items(options, key = { it.sha }) { model ->
+                    val fit = vm.fit(model)
+                    val selected = model in selection
+                    HorizontalDivider(color = Rule)
+                    Row(Modifier.fillMaxWidth().toggleable(selected, enabled = fit.allowed || selected, role = Role.Checkbox,
+                        onValueChange = { selection = if (it) selection + model else selection - model }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            if (model == pick) Text("Recommended", fontSize = 12.sp, color = Violet)
+                            Text(model.name, fontWeight = FontWeight.Medium)
+                            Text(model.advice(), color = Quiet, fontSize = 13.sp)
+                            Text("${model.label}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
+                        }
+                        Checkbox(selected, null, enabled = fit.allowed || selected)
+                    }
+                }
+            }
+            HorizontalDivider(color = Rule)
+            if (pictureModel in selection) {
+                TextButton(onClick = terms) { Text("Read both licenses · RAIL restrictions apply") }
+            }
+            val hint = when {
+                plan.files.isEmpty() -> "Choose files above"
+                plan.bytes + 150_000_000L >= capacity.disk -> "Not enough storage. Select fewer files."
+                !plan.ready -> "Check memory warnings above."
+                else -> "${plan.files.size} selected  ·  ${(plan.bytes + 999999) / 1000000} MB total"
+            }
+            Text(hint, Modifier.padding(vertical = 10.dp), fontSize = 14.sp)
+            Button({ vm.downloadBatch(plan.files); close() }, Modifier.fillMaxWidth(), enabled = plan.ready) { Text("Download selected") }
+        }
+    }
+}
