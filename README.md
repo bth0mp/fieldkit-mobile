@@ -6,6 +6,13 @@ That is our acceptance test, not a claim that all phones or archives work today.
 
 Chat with a model on your phone. Search a Kiwix archive, read a guide or bring a passage into a conversation. No subscription or paid feature switches.
 
+## Prepare once over Wi-Fi
+
+1. In **Models → Offline setup**, start with one chat model that fits. Keep the app open. You can add more later.
+2. In **Library**, link a local Kiwix archive or choose **Import guide pack**. Review up to 20 UTF-8 `.txt` or `.md` files (1 MB per file, 5 MB total). Import copies only the accepted files. Existing files are not replaced. For ZIM body search, build the article index while you have power.
+3. Scroll down on **Home → Offline readiness**. Run the checks to verify the active model’s size and SHA-256, sample your files and check storage. This samples one article per ZIM; it does not validate every entry or run inference.
+4. Before relying on the phone, switch it to airplane mode yourself, make sure Wi-Fi is off, reopen the app, search for a known passage, and ask a question. Compare the answer to the saved excerpt. Check that any linked storage will travel with you.
+
 ## Follow the build
 
 - [Open work](https://github.com/bth0mp/fieldkit-mobile/issues) defines what each feature must do.
@@ -36,9 +43,13 @@ Use the edit or retry icons below an answer to start a separate conversation fro
 
 **Chat history** → pencil lets you rename a conversation, pin it or group it under a project. Leave the name blank to use the first question. Pick a project to filter the list and search within it. Names and projects are local labels, not model instructions or shared context.
 
+In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up to 1 MB. Source names and excerpts are off by default, but answers themselves may contain private text. Choose a local destination. Open it with the [desktop reader](companions/README.md) after transferring it manually. The optional Chrome extension can save selected page text as a guide; it does not sync.
+
+**Read aloud** asks before sending an answer to the installed Android speech engine. Use an engine you trust. Only voices marked installed and offline are eligible. Stop playback or leave the chat to end it. No microphone is required.
+
 **Chat history** searches custom names, saved questions, answers, source titles and attached excerpts on the phone. Use a word or exact phrase, then tap a result to jump to that exchange. Each matching turn appears once. Clear the search to see conversations or delete a thread. This does not search the rest of an archive, contact a server or require a loaded model.
 
-**Models → Offline setup** offers nine chat files from SmolLM2 135M through Qwen3 4B, plus an optional image download. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. A partially downloaded file restarts from zero. This build requires 64-bit ARM Android 8 or later, including on older phones.
+**Models → Offline setup** offers nine chat files from SmolLM2 135M through Qwen3 4B, plus an optional image download. It recommends a general-purpose model using current free memory and disk. **Select all that fit** selects missing chat files from smallest to largest, skipping memory warnings and reserving 150 MB. Review the total before starting. Use Wi-Fi and keep Fieldkit open: the queue runs in the app, not a background service. Stop or retry without losing completed files. Use **Pause** to stop the queue. In **Models → Paused downloads**, resume an individual file or discard it to reclaim space. Setup counts only missing bytes. If the host ignores range requests, the file restarts from zero. The complete file must pass verification before use. This build requires 64-bit ARM Android 8 or later, including on older phones.
 
 **Models** lists downloads and suggested files. Submit a name or `owner/repository` to search Hugging Face for public LiteRT-LM files. Only explicit search, repository lookup and downloads use the Internet. The server sees those requests. Downloads require confirmation and are checked against the listed size and SHA-256. Trust the publisher separately. Gated models, general GGUF chat files and automatic cloud fallback are not supported. Not every file works on every phone.
 
@@ -46,7 +57,7 @@ The [Qwen3 0.6B builds](https://huggingface.co/litert-community/Qwen3-0.6B) use 
 
 The displayed fit is a memory and disk estimate per file, not a benchmark. Capacity is refreshed before downloading or generating. “Ran here” is recorded by file digest only after a nonempty answer or nonuniform image, never on download. Current resource warnings override it. A model may still have unsupported operations or need more memory than predicted.
 
-**Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. The latest successful PNG stays in app storage; save a copy elsewhere before replacing it. No remote prompt submission, image-editing service or gallery.
+**Images** opens from the picture icon in Chats or the installed image model in Models. Download the optional [SD 1.5 LCM Q8 model](https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf) first. Both CreativeML Open RAIL-M and RAIL++-M use restrictions apply; see the download dialog. One 384 × 384 image is generated locally at a time, with four CPU sampling steps. Tap **Keep in gallery** before generating again to preserve up to 24 images in the app. Tap a thumbnail to view, save a copy or remove that gallery item. No remote prompt submission or image-editing service.
 
 **Library → Guides** includes day hiking, camping, power outages and an offline phone check. No download or model required. From Home, type a question and tap **Attach a guide** to see a suggested topic when available, then read before attaching. [Guide references](docs/guides.md).
 
@@ -58,9 +69,9 @@ The **+** button still keeps local copies of selected UTF-8 text, Markdown and s
 
 Try a whole-word phrase like `simple arithmetic` to find **Abacus** in WikiCiv. Title matches come first. For article text the app looks up at most 12 candidates using normalized words, then checks the literal phrase, ignoring case, against the original text. Try up to 32 distinct words, each at most 128 characters. Partial results can mean skipped articles or candidate limits; a missed result does not prove a phrase is absent. Only supported HTML and plain text entries are indexed. Search still scans titles on demand. Large encyclopedias and older hardware need separate benchmarks.
 
-Notes use this app’s own private database. Chat/guide storage has no additional application encryption. Use test data only. Drafts are not persisted. See [Feature coverage](docs/coverage.md).
+**Notes → Import encrypted note** previews a decrypted file before adding it as a new note. Open a note to **Export encrypted note**. Keep the passphrase safe: there is no recovery. Only the exported `.fknt` file is encrypted by this feature. Local notes are stored in a private, unencrypted app database. Android backup rules exclude app data; do not depend on automatic restoration or device transfer. Chat/guide storage has no additional application encryption. Use test data only. Drafts are not persisted. See [Feature coverage](docs/coverage.md).
 
-**Tools** includes a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
+**Tools** includes a calculator, a saved packing checklist, a radio alphabet, SOS timing reference and reversible unit conversions. These tools work without a model.
 
 ## Build inputs
 
