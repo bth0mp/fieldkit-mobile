@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel, go: (Page) -> Unit) {
     val home = books.home
@@ -80,6 +81,16 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
             }
         }
     }
+    var lookup by remember { mutableStateOf<String?>(null) }
+    lookup?.let { question ->
+        EvidenceSheet(question, books, notes.notes.orEmpty(), chat.active != null, { lookup = null }) { passage ->
+            lookup = null
+            if (mode == HomeMode.Chat && home.input == question && home.attachment == null && hint == null) {
+                home.attach(passage)
+                submit()
+            }
+        }
+    }
     if (conflict) {
         val (title, message) = when (mode) {
             HomeMode.Image -> "Replace image prompt?" to "Images already has a description."
@@ -131,7 +142,15 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                 Box(Modifier.weight(1f).padding(end = 8.dp)) {
                     when {
                         hint != null -> Text(hint, fontSize = 13.sp, color = Violet)
-                        mode == HomeMode.Chat -> GuideChip(books, go)
+                        mode == HomeMode.Chat -> FlowRow(verticalArrangement = Arrangement.Center) {
+                            GuideChip(books, go)
+                            if (home.attachment == null) TextButton(onClick = {
+                                focus.clearFocus()
+                                lookup = home.input
+                            }, enabled = home.ready && !books.busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                Text("Ask library", fontSize = 13.sp)
+                            }
+                        }
                         else -> Text(when (mode) {
                             HomeMode.Library -> "Search on this phone"
                             HomeMode.Image -> "Review before generating"

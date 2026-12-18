@@ -35,7 +35,8 @@ class Archive(private val open: () -> FileInputStream) {
     private val index by lazy { scanTitles("", 30000, {}, minOf(entries, 30000)) }
 
     // Keep only a pointer page and a directory window, even for multi-GB files.
-    internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries): List<Article> {
+    internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
+                            visit: ((Article) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
@@ -72,7 +73,8 @@ class Archive(private val open: () -> FileInputStream) {
                         if (last >= stop) continue
                         val title = data.decodeToString(start, last).ifBlank { data.decodeToString(offset + 16, pathEnd).replace('_', ' ') }
                         if (title.isNotBlank() && title.contains(query, true)) {
-                            add(Article(title, page.getInt(offset + 8), page.getInt(offset + 12), type == "text/html"))
+                            val item = Article(title, page.getInt(offset + 8), page.getInt(offset + 12), type == "text/html")
+                            if (visit == null) add(item) else visit(item)
                         }
                     }
                 }
