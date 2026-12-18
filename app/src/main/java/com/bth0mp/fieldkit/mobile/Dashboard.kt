@@ -43,7 +43,7 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
     BackHandler(page != Page.Home) { up() }
     when (page) {
         Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
-        Page.Chats -> Chats(chat, { go(Page.Images) }) { go(Page.Library) }
+        Page.Chats -> Chats(chat, books, notes, { go(Page.Images) }) { go(Page.Library) }
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)

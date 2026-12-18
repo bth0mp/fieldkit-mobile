@@ -13,7 +13,7 @@ internal class GuideHits(private val guide: Passage, private val length: Int, pr
         if (start > 0 && body[start].isLowSurrogate()) start++
         var end = minOf(body.length, start + 950)
         if (body[end - 1].isHighSurrogate()) end--
-        val excerpt = Passage("${guide.title} · from character ${start + 1}", body.substring(start, end))
+        val excerpt = guide.slice("${guide.title} · from character ${start + 1}", start, end)
         return GuideMatch(excerpt, (offset - start) until (offset - start + length))
     }
 }

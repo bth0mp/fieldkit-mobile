@@ -71,7 +71,7 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
 }
 
 @Composable
-fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
+fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, library: () -> Unit) {
     val list = rememberLazyListState()
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -134,9 +134,9 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
-                Exchange(turn) { TurnButtons(vm, index, turn, readAnswer) }
+                Exchange(turn, books, notes) { TurnButtons(vm, index, turn, readAnswer) }
             }
-            if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty())) }
+            if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty()), books, notes) }
         }
     }
     if (vm.source != null) {
@@ -172,7 +172,7 @@ fun ColumnScope.Chats(vm: ChatModel, images: () -> Unit, library: () -> Unit) {
 }
 
 @Composable
-private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
+private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, actions: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxWidth()) {
         var reading by remember(turn) { mutableStateOf(false) }
         if (turn.excerpt.isNotEmpty()) {
@@ -182,12 +182,7 @@ private fun Exchange(turn: Turn, actions: @Composable () -> Unit = {}) {
                 Text(if (turn.sourceCount > 1) "${turn.sourceCount} sources" else turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading) AlertDialog(onDismissRequest = { reading = false }, title = { Text(if (turn.sourceCount > 1) "Source passages" else "Source passage") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(turn.reference, color = Violet)
-                Spacer(Modifier.height(12.dp))
-                SelectionContainer { Text(turn.excerpt) }
-            } }, confirmButton = { TextButton(onClick = { reading = false }) { Text("Close") } })
+        if (reading) SourceDialog(turn, books, notes) { reading = false }
         SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question) }
         Text(turn.model, Modifier.padding(top = 20.dp, bottom = 6.dp), color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge) }

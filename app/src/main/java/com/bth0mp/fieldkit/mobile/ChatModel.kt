@@ -18,10 +18,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1)
+data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1, val links: List<SourceLink> = emptyList())
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
     val title: String = "", val pinned: Boolean = false, val project: String = "")
-data class Passage(val title: String, val body: String, val sourceCount: Int = 1)
+data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList())
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
@@ -293,7 +293,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
                         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
                             val row = rows.getJSONObject(i)
-                            Turn(row.getString("q"), row.getString("a"), row.getString("m"), row.optString("r"), row.optString("excerpt"), row.optString("details"), row.optInt("sourceCount", 1).coerceIn(1, 3))
+                            Turn(row.getString("q"), row.getString("a"), row.getString("m"), row.optString("r"), row.optString("excerpt"), row.optString("details"), row.optInt("sourceCount", 1).coerceIn(1, 3),
+                                decodeLinks(row.optString("linksV1")))
                         }, rows.optJSONObject(0)?.optString("title").orEmpty(),
                             rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
                             rows.optJSONObject(0)?.optString("project").orEmpty())
@@ -501,7 +502,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         logs.mkdirs()
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
-        log.turns.forEach { rows.put(JSONObject().put("q", it.question).put("a", it.answer).put("m", it.model).put("r", it.reference).put("excerpt", it.excerpt).put("details", it.details).put("sourceCount", it.sourceCount)) }
+        log.turns.forEach { rows.put(JSONObject().put("q", it.question).put("a", it.answer).put("m", it.model).put("r", it.reference).put("excerpt", it.excerpt).put("details", it.details).put("sourceCount", it.sourceCount)
+            .put("linksV1", it.links.encodeLinks())) }
         rows.getJSONObject(0).put("title", log.title).put("pinned", log.pinned).put("project", log.project)
         val stream = output.startWrite()
         try {
@@ -559,7 +561,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
                     if (limited) "  ·  Battery mode" else ""
                 val updated = thread.copy(turns = thread.turns + Turn(question, answer, model.name,
-                    ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1))
+                    ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1, ref?.links.orEmpty()))
                 thread = updated; source = null
                 history = listOf(updated) + history.filterNot { it.id == updated.id }
                 withContext(NonCancellable + Dispatchers.IO) {

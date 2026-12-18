@@ -170,7 +170,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal fun sources() = files.map { file ->
         if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) }, findBodies = index(file.name)::search)
         else importedText(file)
-    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search) }
+    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search,
+        identity = "link:${link.uri}") }
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
         fullGuide = false
@@ -207,21 +208,23 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun openArchive(name: String, key: String, reader: () -> Archive) {
+    private var currentIdentity = ""
+    private fun openArchive(name: String, key: String, identity: String, reader: () -> Archive) {
         val target = index(key)
         load("Can’t read this archive. Check its format, location and access.", {
             val source = reader().also { it.lookup("") }
             source to target.status(source)
         }) { (source, state) ->
             currentIndex = target; status = state
+            currentIdentity = identity
             book = name; archive = source; articleQuery = ""
         }
     }
 
     internal fun activeSource() = ShelfSource(requireNotNull(book), archive = requireNotNull(archive).let { source -> { source } },
-        findBodies = requireNotNull(currentIndex)::search)
+        findBodies = requireNotNull(currentIndex)::search, identity = currentIdentity)
 
-    fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString()) { reader(link.uri) }
+    fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString(), "link:${link.uri}") { reader(link.uri) }
 
     internal var guidePack by mutableStateOf<GuidePack?>(null)
         private set
@@ -282,16 +285,20 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun open(file: File) {
         if (file.extension.equals("zim", true)) {
-            openArchive(file.name, file.name) { Archive(file) }
-        } else load("Could not read this text file.", { file.readText() }) { openGuide(Passage(file.name, it)) }
+            openArchive(file.name, file.name, "copy:${file.name}") { Archive(file) }
+        } else load("Could not read this text file.", {
+            val source = importedText(file)
+            source.document(file.name, requireNotNull(source.text).invoke())
+        }, ::openGuide)
     }
 
     fun article(item: Archive.Article) {
         val selected = archive ?: return
+        val source = activeSource()
         val title = "${item.name} · $book"
         load("Could not read this article. Large, split and XZ clusters are not supported.", {
-            selected.read(item).also { require(it.isNotBlank()) }
-        }) { fullGuide = false; passage = Passage(title, it) }
+            source.document(title, selected.read(item).also { require(it.isNotBlank()) }, selected, item)
+        }) { fullGuide = false; passage = it }
     }
 
     fun showIndex(search: Boolean) {

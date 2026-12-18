@@ -11,7 +11,10 @@ private const val FILE_BYTES = 1_000_000
 private const val PACK_BYTES = 5_000_000
 private const val RESERVE = 100_000_000L
 
-internal fun importedText(file: File) = ShelfSource(file.name, text = { file.readText() })
+internal fun importedText(file: File) = ShelfSource(file.name, text = {
+    require(file.length() <= FILE_BYTES)
+    file.readBytes().decodeToString(throwOnInvalidSequence = true)
+})
 
 internal class GuideRow(val name: String, val status: String, val content: ByteArray? = null, val saved: Int = 0) {
     val size = content?.size ?: saved
