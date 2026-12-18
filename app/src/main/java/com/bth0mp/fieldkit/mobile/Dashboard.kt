@@ -16,7 +16,8 @@ import androidx.compose.ui.semantics.*
 
 internal enum class Page(val title: String) {
     Home("Home"), Images("Images"), Chats("Chats"), Models("Models"), Library("Library"), Tools("Tools"), Notes("Notes"),
-    Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal"), Sensors("Compass & sensors")
+    Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal"), Sensors("Compass & sensors"),
+    Distance("Distance & bearing")
 }
 
 internal val mainTabs = listOf(Page.Home, Page.Chats, Page.Models, Page.Library, Page.Tools)
@@ -24,7 +25,7 @@ internal val mainTabs = listOf(Page.Home, Page.Chats, Page.Models, Page.Library,
 internal fun Page.backTo(origin: Page): Page = when (this) {
     Page.Notes -> if (origin == Page.Home) Page.Home else Page.Library
     Page.Images -> if (origin == Page.Home || origin == Page.Models) origin else Page.Chats
-    Page.Codes, Page.Units, Page.Signal, Page.Sensors -> Page.Tools
+    Page.Codes, Page.Units, Page.Signal, Page.Sensors, Page.Distance -> Page.Tools
     else -> Page.Home
 }
 
@@ -51,6 +52,7 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
         Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Heading("Tools") }
             item { ToolLink(Page.Sensors.title, "Magnetic heading, level and air pressure") { go(Page.Sensors) } }
+            item { ToolLink(Page.Distance.title, "Measure between two coordinates offline") { go(Page.Distance) } }
             item { ToolLink("Unit converter", "Distance, weight and temperature") { go(Page.Units) } }
             item { ToolLink("Radio alphabet", "Spell a word over the radio") { go(Page.Codes) } }
             item { ToolLink("SOS signal", "Morse timing for light or sound") { go(Page.Signal) } }
@@ -62,6 +64,7 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
             }
             when (page) {
                 Page.Sensors -> SensorPanel()
+                Page.Distance -> DistancePanel()
                 Page.Units -> Converter()
                 Page.Codes -> Radio()
                 else -> {
