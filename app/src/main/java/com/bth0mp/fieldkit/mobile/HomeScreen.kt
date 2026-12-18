@@ -27,6 +27,17 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     }
     val active = chat.active
     val transfer = chat.downloading
+    var preflight by remember { mutableStateOf(false) }
+    if (preflight) {
+        PreflightSheet(chat, books, close = { preflight = false }) { target ->
+            preflight = false
+            when (target) {
+                Page.Models -> models()
+                Page.Library -> library()
+                else -> go(target)
+            }
+        }
+    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { FireBanner(chat.lightMode) { library(true) } }
         item { AskPanel(chat, books, notebook, go) }
@@ -56,6 +67,19 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                     chat.bitmap != null -> "Latest image"
                     else -> "Create image"
                 }, last = true) { go(Page.Images) }
+            }
+        }
+        item {
+            Surface(onClick = { preflight = true }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                shape = RoundedCornerShape(18.dp), color = Panel, border = BorderStroke(1.dp, Rule)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Mark.Search, Violet, 22)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text("Offline readiness", fontWeight = FontWeight.SemiBold)
+                        Text("Check your model, library and storage", color = Quiet, fontSize = 13.sp)
+                    }
+                    Glyph(Mark.Next, Quiet, 16)
+                }
             }
         }
     }

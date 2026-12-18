@@ -48,37 +48,81 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!fit.allowed) error = fit.status
         return fit.allowed
     }
-    private val latest = File(root, "latest.png")
+    private val gallery = Gallery(root)
+    internal var kept by mutableStateOf<List<Gallery.Entry>>(emptyList())
+        private set
+    internal var imageWorking by mutableStateOf(true)
+        private set
+    internal var keptLatest by mutableStateOf<Gallery.Entry?>(null)
+        private set
+    private val exports = GalleryExport<android.graphics.Bitmap>()
+
     fun createPicture() {
-        if (!pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
+        if (imageWorking || !pictureReady || description.isBlank() || rendering || busy || downloading != null || !canRun(pictureModel)) return
         val prompt = description.trim()
         rendering = true
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.Default) { Picture.generate(pictureModel.location(root), prompt) }
+                withContext(Dispatchers.IO) { gallery.saveLatest(result::writePng) }
                 bitmap = result
+                keptLatest = null
                 success(pictureModel)
-                withContext(Dispatchers.IO) {
-                    val file = AtomicFile(latest)
-                    val stream = file.startWrite()
-                    try { result.writePng(stream); file.finishWrite(stream) }
-                    catch (e: Exception) { file.failWrite(stream); throw e }
-                }
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { error = "The image engine isn’t available on this device." }
             catch (_: Exception) { error = "Couldn’t finish or save the image. Check storage and memory." }
             finally { rendering = false; refresh() }
         }
     }
-    fun export(uri: android.net.Uri) {
-        val image = bitmap ?: return
+    private fun imageAction(failure: String, action: suspend () -> Unit) {
+        if (imageWorking || rendering) return
+        imageWorking = true
         viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    checkNotNull(getApplication<Application>().contentResolver.openOutputStream(uri)).use { image.writePng(it) }
-                }
-            } catch (_: java.io.IOException) { error = "Couldn’t save a copy." }
-            catch (_: SecurityException) { error = "Choose a writable destination." }
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Gallery.Full) { error = "Gallery full. Remove a kept image first." }
+            catch (_: Exception) { error = failure }
+            finally { imageWorking = false; refresh() }
+        }
+    }
+
+    internal fun keepLatest(image: android.graphics.Bitmap) {
+        if (bitmap !== image || keptLatest != null) return
+        imageAction("Couldn’t keep this image. Check available storage.") {
+            val entry = withContext(Dispatchers.IO) { gallery.keep(image::writePng) }
+            keptLatest = entry
+            kept = listOf(entry) + kept
+        }
+    }
+
+    internal fun removeKept(entry: Gallery.Entry) {
+        if (entry !in kept) return
+        imageAction("Couldn’t remove this image.") {
+            withContext(Dispatchers.IO) { gallery.remove(entry) }
+            kept = kept - entry
+            if (keptLatest == entry) keptLatest = null
+        }
+    }
+
+    // Scrolling quickly should not allocate a full set of compressed buffers at once.
+    private val previewIO = Dispatchers.IO.limitedParallelism(1)
+    internal suspend fun preview(entry: Gallery.Entry, sample: Int) = withContext(previewIO) {
+        decodeGalleryImage(gallery.read(entry), sample)
+    }
+
+    internal fun beginExport(image: android.graphics.Bitmap) = exports.begin(image)
+
+    internal fun export(token: String?, uri: android.net.Uri?) {
+        val image = exports.take(token)
+        if (uri == null) return
+        if (image == null || imageWorking || rendering) {
+            error = "Couldn’t save a copy. Select the image again."
+            return
+        }
+        imageAction("Couldn’t save a copy. Choose a writable destination.") {
+            withContext(Dispatchers.IO) {
+                checkNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "wt")).use { image.writePng(it) }
+            }
         }
     }
     private val power = requireNotNull(app.getSystemService(PowerManager::class.java))
@@ -144,10 +188,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val image = withContext(Dispatchers.IO) {
-                runCatching { AtomicFile(latest).openRead().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
-            }
-            if (bitmap == null) bitmap = image
+            try {
+                bitmap = withContext(Dispatchers.IO) { gallery.readLatest()?.let { decodeGalleryImage(it, 1) } }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Couldn’t open the latest image." }
+            try {
+                kept = withContext(Dispatchers.IO) { gallery.entries() }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Couldn’t load the gallery." }
+            finally { imageWorking = false }
         }
         viewModelScope.launch {
             val previous = withContext(Dispatchers.IO) {
