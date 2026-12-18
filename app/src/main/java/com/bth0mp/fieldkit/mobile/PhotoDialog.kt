@@ -30,25 +30,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.*
 
-private object LocalPhoto : ActivityResultContracts.OpenDocument() {
+internal object LocalPhoto : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
 
-private suspend fun Context.preview(uri: Uri): Bitmap {
+internal suspend fun Context.preview(uri: Uri): Bitmap {
     require(uri.scheme == "content")
     val data = ByteArray(12_000_000)
-    var n = 0
-    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-        while (n < data.size) {
-            currentCoroutineContext().ensureActive()
-            val count = input.read(data, n, minOf(65536, data.size - n))
-            if (count < 0) break
-            require(count > 0)
-            n += count
-        }
-        if (n == data.size) require(input.read() == -1)
-    }
+    val n = readPhoto(requireNotNull(contentResolver.openInputStream(uri)), data)
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, n, options)
     require(options.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))

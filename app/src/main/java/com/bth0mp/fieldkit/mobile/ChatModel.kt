@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import androidx.core.content.edit
 import android.util.AtomicFile
 import androidx.compose.runtime.*
@@ -207,13 +208,25 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         GalleryPreview(GallerySource(entry, bytes), decodeGalleryImage(bytes, sample))
     }
 
-    internal suspend fun editPreview(original: GalleryPreview, effect: GalleryEffect) = withContext(previewIO) {
-        val image = original.image
-        require(image.width == 384 && image.height == 384)
+    internal suspend fun loadPhoto(uri: android.net.Uri) = withContext(previewIO) {
+        getApplication<Application>().preview(uri)
+    }
+
+    internal suspend fun editPreview(original: android.graphics.Bitmap, anchor: PhotoAnchor, effect: GalleryEffect?) = withContext(previewIO) {
+        val (x, y, side) = anchor.square(original.width, original.height)
+        val square = android.graphics.Bitmap.createBitmap(original, x, y, side, side)
+        val image = square.scale(384, 384, filter = true)
+        if (effect == null) return@withContext image
         val pixels = IntArray(384 * 384)
         image.getPixels(pixels, 0, 384, 0, 0, 384, 384)
-        val result = android.graphics.Bitmap.createBitmap(effect.applyTo(pixels), 384, 384, android.graphics.Bitmap.Config.ARGB_8888)
-        GalleryPreview(original.source, result)
+        android.graphics.Bitmap.createBitmap(effect.applyTo(pixels), 384, 384, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    internal fun keepPhoto(image: android.graphics.Bitmap) {
+        imageAction("Couldn’t keep the photo copy. Check available storage.") {
+            val entry = withContext(Dispatchers.IO) { gallery.keep(image::writePng) }
+            kept = listOf(entry) + kept
+        }
     }
 
     internal fun keepEdit(edit: GalleryPreview) {

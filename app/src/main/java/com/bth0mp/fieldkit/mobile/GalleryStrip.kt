@@ -33,20 +33,50 @@ internal fun decodeGalleryImage(bytes: ByteArray, sample: Int): Bitmap {
 internal class GalleryPreview(val source: GallerySource, val image: Bitmap)
 
 @Composable
-private fun preview(source: Any, variant: Any, load: suspend () -> GalleryPreview): Result<GalleryPreview>? = key(source, variant) {
+private fun <T> preview(source: Any, variant: Any, load: suspend () -> T): Result<T>? = key(source, variant) {
     // Never display or save a previous entry or effect while the next one loads.
-    produceState<Result<GalleryPreview>?>(null) {
+    produceState<Result<T>?>(null) {
         value = try { Result.success(load()) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
+        catch (e: OutOfMemoryError) { Result.failure(e) }
     }.value
 }
 
 @Composable
-private fun EditImage(vm: ChatModel, original: GalleryPreview, ready: Boolean, cancel: () -> Unit, save: (GalleryPreview) -> Unit) {
-    var effect by remember(original) { mutableStateOf(GalleryEffect.Silver) }
+private fun PhotoPicker(vm: ChatModel, ready: Boolean) {
+    var picked by remember { mutableStateOf<android.net.Uri?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(LocalPhoto) { picked = it }
+    Text("Local JPEG, PNG or WebP · Up to 12 MB · No model needed · 384 × 384 square copy up to 1 MiB", color = Quiet)
+    OutlinedButton(enabled = ready && picked == null && vm.kept.size < Gallery.LIMIT,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
+            try { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }
+            catch (_: RuntimeException) { vm.error = "Couldn’t open the photo picker." }
+        }) { Text("Edit a local photo") }
+    val uri = picked ?: return
+    val result = preview(uri, Unit) { vm.loadPhoto(uri) }
+    val photo = result?.getOrNull()
+    if (photo == null) {
+        AlertDialog(onDismissRequest = { picked = null }, containerColor = Panel,
+            text = { Text(if (result == null) "Reading photo…" else "Couldn’t open this photo. Try a smaller local file.") },
+            confirmButton = { TextButton(onClick = { picked = null }) { Text(if (result == null) "Cancel" else "Close") } })
+    } else {
+        EditImage(vm, photo, ready, imported = true, cancel = { picked = null }) { image ->
+            if (picked == uri) {
+                picked = null
+                vm.keepPhoto(image)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditImage(vm: ChatModel, original: Bitmap, ready: Boolean, imported: Boolean, cancel: () -> Unit, save: (Bitmap) -> Unit) {
+    var effect by remember(original) { mutableStateOf(if (imported) null else GalleryEffect.Silver) }
+    var anchor by remember(original) { mutableStateOf(PhotoAnchor.Center) }
     val chosen = effect
-    val result = preview(original, chosen) { vm.editPreview(original, chosen) }
+    val crop = anchor
+    val result = preview(original, crop to chosen) { vm.editPreview(original, crop, chosen) }
     val edit = result?.getOrNull()
     val full = vm.kept.size >= Gallery.LIMIT
     AlertDialog(onDismissRequest = cancel, containerColor = Panel,
@@ -56,16 +86,36 @@ private fun EditImage(vm: ChatModel, original: GalleryPreview, ready: Boolean, c
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Original")
-                        Image(original.image.asImageBitmap(), "Original image", Modifier.fillMaxWidth().aspectRatio(1f))
+                        Image(original.asImageBitmap(), "Original image", Modifier.fillMaxWidth().aspectRatio(1f))
                     }
                     Column(Modifier.weight(1f)) {
                         Text("Preview")
                         when {
                             result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                             edit == null -> Text("Preview unavailable.")
-                            else -> Image(edit.image.asImageBitmap(), chosen.label, Modifier.fillMaxWidth().aspectRatio(1f))
+                            else -> Image(edit.asImageBitmap(), chosen?.label ?: "Square crop", Modifier.fillMaxWidth().aspectRatio(1f))
                         }
                     }
+                }
+                if (imported) {
+                    Text("384 × 384 · White background · Original file stays unchanged")
+                    if (original.width != original.height) {
+                        val wide = original.width > original.height
+                        Text("Square crop")
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PhotoAnchor.entries.forEach { position ->
+                                val label = when (position) {
+                                    PhotoAnchor.Start -> if (wide) "Left" else "Top"
+                                    PhotoAnchor.Center -> "Center"
+                                    PhotoAnchor.End -> if (wide) "Right" else "Bottom"
+                                }
+                                FilterChip(selected = crop == position, onClick = { anchor = position },
+                                    label = { Text(label) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+                            }
+                        }
+                    }
+                    FilterChip(selected = chosen == null, onClick = { effect = null },
+                        label = { Text("No effect") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
                 }
                 GalleryEffect.entries.forEach { option ->
                     FilterChip(selected = chosen == option, onClick = { effect = option },
@@ -75,7 +125,7 @@ private fun EditImage(vm: ChatModel, original: GalleryPreview, ready: Boolean, c
             }
         },
         confirmButton = {
-            Button(enabled = ready && !full && edit != null, onClick = { if (chosen == effect) edit?.let(save) }) {
+            Button(enabled = ready && !full && edit != null, onClick = { if (chosen == effect && crop == anchor) edit?.let(save) }) {
                 Text("Keep edited copy")
             }
         },
@@ -92,6 +142,7 @@ internal fun GalleryStrip(vm: ChatModel, ready: Boolean, export: (Bitmap) -> Uni
         entries.isEmpty() -> "Images you keep here are private to this app."
         else -> "Private to this app. Tap an image to open it."
     }, color = Quiet)
+    PhotoPicker(vm, ready)
     val scroll = rememberLazyListState()
     LaunchedEffect(entries.firstOrNull()) {
         if (entries.isNotEmpty() && selected == null) scroll.scrollToItem(0)
@@ -118,10 +169,10 @@ internal fun GalleryStrip(vm: ChatModel, ready: Boolean, export: (Bitmap) -> Uni
     val image = original?.image
     var editing by remember(entry.id) { mutableStateOf(false) }
     if (editing && original != null) {
-        EditImage(vm, original, ready, cancel = { editing = false }) { edit ->
+        EditImage(vm, original.image, ready, imported = false, cancel = { editing = false }) { edit ->
             if (editing && selected == entry.id) {
                 selected = null
-                vm.keepEdit(edit)
+                vm.keepEdit(GalleryPreview(original.source, edit))
             }
         }
         return
