@@ -2,6 +2,10 @@ package com.bth0mp.fieldkit.mobile
 
 import android.app.Application
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.content.edit
+import android.os.ParcelFileDescriptor
+import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.provider.OpenableColumns
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
@@ -13,8 +17,14 @@ val guides = listOf(
     Passage("Check an answer against a source", "Open a guide or article. Tap the question button below a passage, then ask a specific question about that text.\n\nCompare names, dates and units in the reply with the original passage. A language model can invent details even when given a source.")
 )
 
+data class LinkedBook(val uri: Uri, val name: String)
+
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val root = File(app.noBackupFilesDir, "library")
+    private val resolver = app.contentResolver
+    private val links = app.getSharedPreferences("linked-zims", 0)
+    var linked by mutableStateOf(listLinks())
+        private set
     internal var page by mutableStateOf(Page.Home)
     internal var shortcutFrom = Page.Home
     internal var focusSearch by mutableStateOf(false)
@@ -22,7 +32,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     var query by mutableStateOf("")
     var articleQuery by mutableStateOf("")
-    var book by mutableStateOf<File?>(null)
+    var book by mutableStateOf<String?>(null)
         private set
     var archive by mutableStateOf<Archive?>(null)
         private set
@@ -44,12 +54,54 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
-        val resolver = getApplication<Application>().contentResolver
+    private fun displayName(uri: Uri): String {
+        require(uri.scheme == "content")
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             require(it.moveToFirst()); it.getString(0)
         } ?: error("No filename")
         require(name.length in 1..180 && name.none { it == '/' || it == '\\' || it.isISOControl() })
+        return name
+    }
+
+    private fun listLinks() = links.all.mapNotNull { (key, value) ->
+        (value as? String)?.let { LinkedBook(key.toUri(), it) }
+    }.sortedBy { it.name }
+
+    private fun reader(uri: Uri) = Archive {
+        ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(resolver.openFileDescriptor(uri, "r")))
+    }
+
+    fun link(uris: List<Uri>) = load("Couldn’t save links. Try a local .zim file.", {
+        val failures = uris.distinct().count { uri ->
+            try {
+                val name = displayName(uri)
+                require(name.endsWith(".zim", true))
+                reader(uri) // Check header and seek support before retaining access.
+                resolver.takePersistableUriPermission(uri, FLAG_GRANT_READ_URI_PERMISSION)
+                links.edit { putString(uri.toString(), name) }
+                false
+            } catch (_: Exception) { true }
+        }
+        listLinks() to failures
+    }) { (updated, failures) ->
+        linked = updated; query = ""
+        if (failures > 0) error = "Couldn’t link $failures file(s). Choose single .zim files on local storage, or use + to copy."
+    }
+
+    fun unlink(book: LinkedBook) = load("Couldn’t remove the link.", {
+        require(book in linked)
+        try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
+        catch (_: SecurityException) { /* Already revoked. */ }
+        links.edit { remove(book.uri.toString()) }
+        listLinks()
+    }) { linked = it }
+
+    fun open(link: LinkedBook) = load("Can’t read this link. If the file moved, remove the link and select it again.", {
+        reader(link.uri).also { it.lookup("") }
+    }) { book = link.name; archive = it; articleQuery = "" }
+
+    fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
+        val name = displayName(uri)
         root.mkdirs()
         val file = File(root, name)
         require(file.canonicalFile.parentFile == root.canonicalFile && !file.exists())
@@ -84,13 +136,13 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (file.extension.equals("zim", true)) {
             load("This archive cannot be indexed. Try a single modern Kiwix text archive.", {
                 Archive(file).also { it.lookup("") }
-            }) { book = file; archive = it; articleQuery = "" }
+            }) { book = file.name; archive = it; articleQuery = "" }
         } else load("Could not read this text file.", { file.readText() }) { passage = Passage(file.name, it) }
     }
 
     fun article(item: Archive.Article) {
         val selected = archive ?: return
-        val title = "${item.name} · ${book?.name}"
+        val title = "${item.name} · $book"
         load("Could not read this article. Large, split and XZ clusters are not supported.", {
             selected.read(item).also { require(it.isNotBlank()) }
         }) { passage = Passage(title, it) }

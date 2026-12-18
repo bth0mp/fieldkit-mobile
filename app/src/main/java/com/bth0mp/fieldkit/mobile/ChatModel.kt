@@ -145,24 +145,47 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         models = false
     }
 
-    fun download(model: LocalModel) {
-        if (downloading != null || present(model) || busy || rendering || !canRun(model)) return
-        downloading = model; percent = 0
+    var progressLabel by mutableStateOf("")
+        private set
+    val savedHashes get() = installed.map { it.sha }.toSet() + if (pictureReady) setOf(pictureModel.sha) else emptySet()
+
+    fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
+
+    fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
+        if (downloading != null || busy || rendering) return
+        refresh()
+        val plan = capacity.plan(chosen, savedHashes)
+        if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
+        val files = plan.files
+        downloading = files.first()
         transfer = viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    model.download(root) { count ->
-                        ensureActive()
-                        percent = (count * 100 / model.size).toInt()
+                files.forEachIndexed { i, model ->
+                    ensureActive()
+                    downloading = model
+                    progressLabel = if (files.size > 1) "${i + 1}/${files.size}  ·  " else ""
+                    percent = 0
+                    try {
+                        withContext(Dispatchers.IO) {
+                            model.download(root) { count ->
+                                ensureActive()
+                                percent = (count * 100 / model.size).toInt()
+                            }
+                        }
+                    } finally {
+                        // Cancellation can arrive after the verified file was renamed.
+                        if (model.location(root).length() == model.size && !present(model)) {
+                            if (model == pictureModel) pictureReady = true else {
+                                installed = installed + model
+                                persistModels()
+                                if (activate || active == null) select(model)
+                            }
+                        }
                     }
                 }
-                if (model == pictureModel) { pictureReady = true; return@launch }
-                installed = installed + model
-                persistModels()
-                select(model)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Download failed. Check the connection and free space, then retry." }
-            finally { downloading = null; refresh() }
+            catch (_: Exception) { error = "Couldn’t download ${downloading?.name}. Completed files are saved. Check your connection and storage, then retry." }
+            finally { downloading = null; progressLabel = ""; refresh() }
         }
     }
 

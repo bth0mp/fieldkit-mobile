@@ -22,6 +22,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     LaunchedEffect(vm.downloading, vm.rendering) {
         while (true) { vm.refresh(); kotlinx.coroutines.delay(15000) }
     }
+    var setup by remember { mutableStateOf(false) }
     var terms by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var download by remember { mutableStateOf<LocalModel?>(null) }
@@ -52,7 +53,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     val transfer = vm.downloading
     if (transfer != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${transfer.name}  ·  ${vm.percent}%", Modifier.weight(1f), color = Violet)
+            Text("${vm.progressLabel}${transfer.name}  ·  ${vm.percent}%", Modifier.weight(1f), color = Violet)
             Action(Mark.Close, "Cancel download") { vm.cancelDownload() }
         }
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
@@ -83,6 +84,19 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             item {
                 val ram = vm.capacity.available / 100_000_000L
                 Text("${ram / 10}.${ram % 10} GB RAM available   ·   ${vm.capacity.disk / 1_000_000_000} GB free", color = Quiet, fontSize = 13.sp)
+            }
+            item {
+                val pick = vm.capacity.recommended(vm.savedHashes)
+                Surface(onClick = { vm.refresh(); setup = true }, enabled = transfer == null && !vm.busy && !vm.rendering,
+                    modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth(), color = Panel, shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Offline setup", fontWeight = FontWeight.SemiBold, color = Violet)
+                            Text(pick?.let { "Recommended: ${it.name}" } ?: "Choose models for this phone", fontSize = 14.sp)
+                        }
+                        Glyph(Mark.Download, Violet)
+                    }
+                }
             }
             if (vm.installed.isNotEmpty()) {
                 item { Section("On this phone") }
@@ -118,6 +132,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                 Modifier.padding(top = 20.dp), color = Quiet, style = MaterialTheme.typography.bodySmall) }
         }
     }
+    if (setup) SetupSheet(vm, { setup = false }, { terms = true })
     if (terms) {
         val licenses = remember { context.assets.open("image-terms.txt").bufferedReader().use { it.readText() } }
         AlertDialog(onDismissRequest = { terms = false }, title = { Text("Image model terms") },
