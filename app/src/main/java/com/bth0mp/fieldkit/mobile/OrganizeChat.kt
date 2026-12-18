@@ -42,6 +42,8 @@ internal fun OrganizeChat(vm: ChatModel, log: ThreadLog, projects: List<String>,
                 Checkbox(pinned, null, enabled = enabled)
                 Text("Pin to top", Modifier.padding(start = 12.dp))
             }
+            HorizontalDivider(color = Rule)
+            TranscriptAction(log, enabled)
         }
     }, confirmButton = {
         Button({ vm.organize(log, name, pinned, folder) { saved(folder.trim()) } }, enabled = enabled) {
