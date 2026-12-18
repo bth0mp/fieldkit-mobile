@@ -49,6 +49,16 @@ private val originalModels = listOf(
 )
 
 val catalog = (originalModels + listOf(
+    LocalModel("LFM2.5 350M", "litert-community/LFM2.5-350M", "a51120746117f97216916a3302e10987c577170e",
+        "LFM2.5-350M_int8_v0200.litertlm", 406388736L, "86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53"),
+    LocalModel("Granite 4.0 350M", "litert-community/granite-4.0-350m-litert-lm", "6f1e9bce89b174930a79de82d0dcdede708f8c34",
+        "granite-4.0-350m_q8_ekv1280.litertlm", 468209584L, "c8e9a29493f62b7c44461fb36980987c4c1454c75e95f57ba0539a8edc9dce76"),
+    LocalModel("Qwen2 0.5B", "litert-community/Qwen2-0.5B-Instruct", "6412f2b6afabca3cc299dcac80740dc856ef298d",
+        "Qwen2_0.5B_Instruct.litertlm", 647377840L, "0f01cc004b8eb62b92ba6be85ed05a248ba0d2f78af94c4949b313eccfb4c157"),
+    LocalModel("LFM2.5 1.2B", "litert-community/LFM2.5-1.2B-Instruct", "7a6204d4189f9ee83f20ed380007194866c3b94f",
+        "LFM2.5-1.2B-Instruct_int8_v0200.litertlm", 1248985088L, "1daff49ce91983f18e7f55eaa55e61e370ca960435d390dad2d962fb75bc8f30"),
+    LocalModel("Phi-4 Mini", "litert-community/Phi-4-mini-instruct", "56afc01737f19f1b3fc9713be1f9cc859e4684b6",
+        "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm", 3910090752L, "7764d4deb53800578307be33039476b38a6c370fff71bedb3c0552563e23ab02"),
     LocalModel("Qwen3 0.6B · Q4", "litert-community/Qwen3-0.6B", "8d42ab5f1db14cad987fac57aeb17d070f9e180d",
         "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm", 343490560L, "bf1aba9ce8d963124407353c6aa4cbf72eba78db21ae133de983eac672ce83e0"),
     LocalModel("Qwen3 0.6B · Standard", "litert-community/Qwen3-0.6B", "8d42ab5f1db14cad987fac57aeb17d070f9e180d",

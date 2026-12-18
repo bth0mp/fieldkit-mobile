@@ -16,8 +16,7 @@ import androidx.compose.ui.semantics.*
 
 internal enum class Page(val title: String) {
     Home("Home"), Images("Images"), Chats("Chats"), Models("Models"), Library("Library"), Tools("Tools"), Notes("Notes"),
-    Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal"),
-    Calculator("Calculator"), TripList("Packing checklist")
+    Codes("Radio alphabet"), Units("Unit converter"), Signal("SOS signal")
 }
 
 internal val mainTabs = listOf(Page.Home, Page.Chats, Page.Models, Page.Library, Page.Tools)
@@ -25,14 +24,14 @@ internal val mainTabs = listOf(Page.Home, Page.Chats, Page.Models, Page.Library,
 internal fun Page.backTo(origin: Page): Page = when (this) {
     Page.Notes -> if (origin == Page.Home) Page.Home else Page.Library
     Page.Images -> if (origin == Page.Home || origin == Page.Models) origin else Page.Chats
-    Page.Codes, Page.Units, Page.Signal, Page.Calculator, Page.TripList -> Page.Tools
+    Page.Codes, Page.Units, Page.Signal -> Page.Tools
     else -> Page.Home
 }
 
 @Composable
 fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel) {
     LaunchedEffect(chat.models) {
-        if (chat.models) { books.page = Page.Models; chat.models = false }
+        if (chat.models) { chat.showTab(ModelTab.Text); books.page = Page.Models; chat.models = false }
     }
     val page = books.page
     fun go(target: Page) {
@@ -45,14 +44,12 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
     when (page) {
         Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
         Page.Chats -> Chats(chat, { go(Page.Images) }) { go(Page.Library) }
-        Page.Images -> Images(chat, ::up, { go(Page.Models) })
+        Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
         Page.Notes -> Notes(model, notes) { go(Page.Library) }
         Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Heading("Tools") }
-            item { ToolLink(Page.Calculator.title, "Calculate with decimals") { go(Page.Calculator) } }
-            item { ToolLink(Page.TripList.title, "Keep track of what you’ve packed offline") { go(Page.TripList) } }
             item { ToolLink("Unit converter", "Distance, weight and temperature") { go(Page.Units) } }
             item { ToolLink("Radio alphabet", "Spell a word over the radio") { go(Page.Codes) } }
             item { ToolLink("SOS signal", "Morse timing for light or sound") { go(Page.Signal) } }
@@ -63,8 +60,6 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
                 Text(page.title, style = MaterialTheme.typography.titleLarge)
             }
             when (page) {
-                Page.Calculator -> CalculatorScreen()
-                Page.TripList -> TripListScreen()
                 Page.Units -> Converter()
                 Page.Codes -> Radio()
                 else -> {

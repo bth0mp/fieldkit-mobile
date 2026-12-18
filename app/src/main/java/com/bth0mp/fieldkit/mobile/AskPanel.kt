@@ -49,7 +49,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                 chat.source = home.attachment
                 home.consume()
                 if (chat.active == null) {
-                    chat.clearSearch(); chat.keywords = ""
+                    chat.showTab(ModelTab.Text)
                     go(Page.Models)
                 } else {
                     go(Page.Chats)

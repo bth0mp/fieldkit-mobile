@@ -25,14 +25,17 @@ private fun api(path: String): String {
     } finally { conn.disconnect() }
 }
 
-fun searchHub(query: String): List<String> {
-    if (safeRepo(query)) return listOf(query)
+internal fun searchHub(query: String, tab: ModelTab): List<HubHit> {
+    if (safeRepo(query)) return listOf(HubHit(query, tab, "Direct lookup · task unknown"))
     val q = URLEncoder.encode(query, "UTF-8")
-    val data = JSONArray(api("?search=$q&filter=litert-lm&limit=40&sort=downloads&direction=-1"))
-    return (0 until data.length()).mapNotNull {
-        val item = data.getJSONObject(it)
-        item.optString("id").takeIf { id -> safeRepo(id) && item.optString("gated", "false") == "false" }
-    }
+    return tab.filters.flatMap { (tag, task) ->
+        val data = JSONArray(api("?search=$q&filter=$tag&limit=40&sort=downloads&direction=-1"))
+        (0 until data.length()).mapNotNull {
+            val item = data.getJSONObject(it)
+            val id = item.optString("id")
+            if (safeRepo(id) && item.optString("gated", "false") == "false") HubHit(id, tab, task) else null
+        }
+    }.distinctBy { it.repo }
 }
 
 fun modelFiles(repo: String): List<LocalModel> {

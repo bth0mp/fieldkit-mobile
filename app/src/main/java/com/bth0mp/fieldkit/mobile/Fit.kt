@@ -10,6 +10,11 @@ val pictureModel = LocalModel("Stable Diffusion 1.5 · LCM", "mpastusiak/sd-1.5-
 fun LocalModel.advice() = when (this) {
     pictureModel -> "Offline images • 384 × 384"
     else -> when (name) {
+        "LFM2.5 350M" -> "Short answers and extracting facts"
+        "Granite 4.0 350M" -> "Short prompts • limited context"
+        "Qwen2 0.5B" -> "Everyday chat on older phones"
+        "LFM2.5 1.2B" -> "Follow instructions and summarize notes"
+        "Phi-4 Mini" -> "Reasoning and writing • high-memory phones"
         "SmolLM2 135M" -> "Smallest download • simple prompts"
         "SmolLM2 360M" -> "Quick chats and short passages"
         "Qwen 2.5 1.5B" -> "For longer answers and writing"
@@ -34,7 +39,7 @@ fun Capacity.plan(chosen: List<LocalModel>, installed: Set<String>): DownloadPla
 
 // Pick a general chat model; users can opt in to the specialist reasoning model.
 fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNull {
-    !it.name.startsWith("DeepSeek") && fit(it, it.sha in installed).status == "Likely fits"
+    !it.name.startsWith("DeepSeek") && it.name != "Phi-4 Mini" && fit(it, it.sha in installed).status == "Likely fits"
 }
 
 fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel)
@@ -67,10 +72,7 @@ data class Capacity(val total: Long, val available: Long, val disk: Long, val lo
         if (!installed && disk <= model.size - savedBytes(model) + STORAGE_RESERVE) return Fit("Not enough storage", false)
         if (low) return Fit("Low memory now", false)
         if (total <= 0 || available <= 0) return Fit("Unknown")
-        // Budget for model weights, activations and OS headroom, not a runtime guarantee.
-        val estimate = model.size + if (image) 1_400_000_000L else 700_000_000L + model.size / 3
-        // The Qwen3 0.6B export has a float KV cache. Its publisher reports ~2 GiB CPU peaks.
-        val budget = if (model.repo == "litert-community/Qwen3-0.6B") maxOf(estimate, 2_500_000_000L) else estimate
+        val budget = model.memoryBudget()
         return when {
             total < budget + 800_000_000L -> Fit("Not enough RAM", false)
             available < budget -> Fit("Tight on RAM")
@@ -87,4 +89,17 @@ fun Application.capacity(): Capacity {
         it.name.endsWith(".litertlm.part") || it.name.endsWith(".gguf.part")
     }.associate { it.name.removeSuffix(".part") to it.length() }
     return Capacity(info.totalMem, info.availMem, noBackupFilesDir.usableSpace, info.lowMemory, parts)
+}
+
+// Estimate weights, working memory and headroom, not response quality or a runtime guarantee.
+internal fun LocalModel.memoryBudget(): Long {
+    val estimate = size + if (this == pictureModel) 1_400_000_000L else 700_000_000L + size / 3
+    // Both Qwen3 0.6B exports have a float KV cache (~2 GiB CPU peak).
+    return if (repo == "litert-community/Qwen3-0.6B") maxOf(estimate, 2_500_000_000L) else estimate
+}
+
+internal fun LocalModel.loadLabel() = when {
+    memoryBudget() < 1_600_000_000L -> "Low"
+    memoryBudget() < 3_000_000_000L -> "Medium"
+    else -> "High"
 }

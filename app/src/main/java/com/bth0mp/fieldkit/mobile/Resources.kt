@@ -49,8 +49,8 @@ fun ResourceSheet(page: ResourcePage, close: () -> Unit) {
             if (files) {
                 itemsIndexed(listOf(
                     "On Wi-Fi, open the Kiwix library below. Pick a language and topic. Look for a smaller “nopic” edition to save space.",
-                    "Download one .zim file to Downloads or an SD card. Files inside another app’s private folder may not appear.",
-                    "Tap Link ZIM files. Long-press to select several. Leave them in place. Use + instead to save a private copy.",
+                    "Save .zim files together in a local folder such as Downloads/Kiwix. Avoid cloud storage and the Downloads root.",
+                    "Tap Link ZIM folder, select that folder and choose Use this folder. Refresh after changes. Subfolders aren’t scanned. Use + for a private copy.",
                     "Open an article before going offline. Search checks titles in the first 30,000 entries. For split or unsupported archives, try Kiwix."
                 )) { index, step ->
                     Row(Modifier.padding(vertical = 8.dp)) {

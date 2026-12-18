@@ -30,14 +30,14 @@ internal fun PreflightSheet(chat: ChatModel, books: LibraryModel, close: () -> U
                     SampleGroup("Copied ZIM", imports.filter { it.archive != null }),
                     SampleGroup("Linked ZIM", sources.drop(books.files.size), "Link again from local storage"))
             }
-            PreflightContent(chat.getApplication(), model, groups, close, open)
+            PreflightContent(chat.getApplication(), model, groups, books.folders, close, open)
         }
     }
 }
 
 @Composable
 private fun PreflightContent(app: Application, model: LocalModel?, groups: List<SampleGroup>,
-                             close: () -> Unit, open: (Page) -> Unit) {
+                             folders: List<ZimFolder>, close: () -> Unit, open: (Page) -> Unit) {
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
     var status by remember { mutableStateOf("") }
@@ -115,7 +115,9 @@ private fun PreflightContent(app: Application, model: LocalModel?, groups: List<
             if (result == ModelCheck.Verified) TextButton(onClick = { open(Page.Chats) }) { Text("Open Chats") }
             else TextButton(onClick = { open(Page.Models) }) { Text("Open Models") }
 
-            Section("Library · ${guides.size} built-in guides")
+            Section("Library")
+            if (folders.any { it.unavailable }) Text("ZIM folder unavailable. Check Library.", color = MaterialTheme.colorScheme.error)
+            if (folders.any { it.truncated }) Text("Only the first 256 archives per folder are checked.", color = Quiet)
             groups.forEachIndexed { index, group ->
                 val total = group.sources.size
                 val missed = failures?.get(index)

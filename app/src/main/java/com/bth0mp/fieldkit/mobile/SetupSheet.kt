@@ -45,7 +45,8 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             if (model == pick && fit.status == "Likely fits") Text("Recommended", fontSize = 12.sp, color = Violet)
-                            Text(model.name, fontWeight = FontWeight.Medium)
+                            RepoLink(model.repo, model.name)
+                            Text(model.profile(), color = Violet, fontSize = 13.sp)
                             Text(model.advice(), color = Quiet, fontSize = 13.sp)
                             Text("${capacity.downloadLabel(model)}  ·  ${fit.status}", fontSize = 14.sp, color = if (fit.allowed) Violet else Quiet)
                         }

@@ -22,7 +22,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
         go(Page.Library)
     }
     fun models() {
-        chat.clearSearch(); chat.keywords = ""
+        chat.showTab(ModelTab.Text)
         go(Page.Models)
     }
     val active = chat.active
@@ -49,7 +49,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModelTile(Mark.Chats, "Chat", active?.name ?: "Choose model", ::models)
                 ModelTile(Mark.Photo, "Image", if (chat.pictureReady) "SD 1.5 · LCM" else "Get model") {
-                    if (chat.pictureReady) go(Page.Images) else models()
+                    if (chat.pictureReady) go(Page.Images) else { chat.showTab(ModelTab.Image); go(Page.Models) }
                 }
             }
             if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${chat.percent}%") }
@@ -60,7 +60,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                 Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress" else count(chat.history.size, "chat")) {
                     go(Page.Chats); if (!chat.busy) chat.recent = true
                 }
-                Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file") + " · " + count(guides.size, "guide")) { library() }
+                Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file")) { library() }
                 Shortcut(Mark.Compose, "Notes", count(notes, "note")) { go(Page.Notes) }
                 Shortcut(Mark.Photo, "Images", when {
                     chat.rendering -> "Creating…"

@@ -85,6 +85,11 @@ private fun ColumnScope.GuideResults(vm: LibraryModel, guide: Passage, term: Str
     }
 }
 
+private class LocalFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: android.net.Uri?): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
 private class LocalGuides : ActivityResultContracts.OpenMultipleDocuments() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -96,9 +101,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
     vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
-    val linker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-        if (it.isNotEmpty()) vm.link(it)
-    }
+    val linker = rememberLauncherForActivityResult(remember { LocalFolder() }) { it?.let(vm::linkFolder) }
+    var detach by remember { mutableStateOf<ZimFolder?>(null) }
     var unlink by remember { mutableStateOf<LinkedBook?>(null) }
     var help by remember { mutableStateOf<ResourcePage?>(null) }
     val current = vm.passage
@@ -169,8 +173,6 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         } else null
         val docs = vm.files.filter { it.name.contains(q, true) }
         val linked = vm.linked.filter { it.name.contains(q, true) }
-        val suggestion = if (vm.attaching && q.isEmpty()) suggestedGuide(vm.home.input) else null
-        val manuals = guides.filter { it.title.contains(q, true) || it.body.contains(q, true) }
         val count = if (vm.attaching) 0 else notes.count { it.text.contains(q, true) }
         var expanded by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<Passage?>(null) }
@@ -202,17 +204,6 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                     }
                 }
             }
-            if (suggestion != null) item {
-                Surface(onClick = { vm.openGuide(suggestion) }, shape = RoundedCornerShape(18.dp), color = Panel) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Suggested for your question", color = Violet, fontSize = 13.sp)
-                            Text(suggestion.title, fontWeight = FontWeight.SemiBold)
-                        }
-                        Glyph(Mark.Next, Violet)
-                    }
-                }
-            }
             if (q.isEmpty()) item {
                 Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -239,12 +230,16 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                             Glyph(Mark.Plus, Violet)
                         }
                         HorizontalDivider(color = Rule)
-                        Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { linker.launch(arrayOf("*/*")) }
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                            try { linker.launch(null) } catch (_: android.content.ActivityNotFoundException) {
+                                vm.error = "No folder picker available. Use + to import a copy."
+                            }
+                        }
                             .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(Mark.Book, Violet)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text("Link ZIM files", fontWeight = FontWeight.SemiBold)
-                                Text("Read in place without a second copy", color = Quiet, fontSize = 13.sp)
+                                Text("Link ZIM folder", fontWeight = FontWeight.SemiBold)
+                                Text("Read .zim files in place, without copying them", color = Quiet, fontSize = 13.sp)
                             }
                             Glyph(Mark.Plus, Violet)
                         }
@@ -253,6 +248,27 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                             TextButton({ help = ResourcePage.Kiwix }, Modifier.weight(1f)) { Text("Get ZIM files") }
                             TextButton({ help = ResourcePage.Apps }, Modifier.weight(1f)) { Text("Offline apps") }
                         }
+                    }
+                }
+            }
+            if (q.isEmpty() && vm.folders.isNotEmpty()) {
+                item { Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ZIM folders", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    TextButton(vm::refreshFolders, enabled = !vm.busy) { Text("Refresh") }
+                } }
+                items(vm.folders) { folder ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(folder.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val message = when {
+                                folder.unavailable -> "Unavailable · reconnect storage or link this folder again"
+                                folder.truncated -> "First 256 archives shown · split into smaller folders"
+                                folder.books.isEmpty() -> "Add .zim files directly here, then refresh"
+                                else -> "${folder.books.size} ZIM files · refresh after changes"
+                            }
+                            Text(message, color = Quiet, fontSize = 13.sp)
+                        }
+                        Action(Mark.Close, "Unlink folder ${folder.name}", !vm.busy) { detach = folder }
                     }
                 }
             }
@@ -287,9 +303,9 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                     Glyph(Mark.Book, Violet)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("Linked", color = Violet, fontSize = 13.sp)
+                        Text(link.folder ?: "Linked file", color = Violet, fontSize = 13.sp)
                     }
-                    Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
+                    if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
                 }
                 HorizontalDivider(color = Rule)
             }
@@ -305,18 +321,17 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }
-            if (manuals.isNotEmpty()) item { Text("Guides", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
-            items(manuals.filterNot { it == suggestion }) { guide ->
-                Text(guide.title, Modifier.fillMaxWidth().clickable { vm.openGuide(guide) }.padding(vertical = 12.dp))
-                HorizontalDivider(color = Rule)
-            }
-            if (manuals.isEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
+            if (q.isNotEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
                 (!searching || (result != null && !result.limited && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
                 item { Text("No matches in searchable titles, files or guides.", color = Quiet) }
             }
         }
     }
     help?.let { ResourceSheet(it) { help = null } }
+    detach?.let { folder -> AlertDialog(onDismissRequest = { detach = null }, title = { Text("Unlink folder?") },
+        text = { Text("Stop reading ${folder.name} and remove its search indexes? Your files will stay where they are.") },
+        confirmButton = { TextButton({ vm.unlinkFolder(folder); detach = null }, enabled = !vm.busy) { Text("Unlink") } },
+        dismissButton = { TextButton({ detach = null }) { Text("Cancel") } }) }
     unlink?.let { link -> AlertDialog(onDismissRequest = { unlink = null }, title = { Text("Remove link?") },
         text = { Text("${link.name} will stay in its original location. Its search index will be removed.") },
         confirmButton = { TextButton({ vm.unlink(link); unlink = null }) { Text("Unlink") } },

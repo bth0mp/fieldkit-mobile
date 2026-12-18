@@ -366,7 +366,14 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     var keywords by mutableStateOf("")
-    var repos by mutableStateOf<List<String>?>(null)
+    internal var browserTab by mutableStateOf(ModelTab.Text)
+        private set
+    internal fun showTab(tab: ModelTab) {
+        clearSearch()
+        keywords = ""
+        browserTab = tab
+    }
+    internal var repos by mutableStateOf<List<HubHit>?>(null)
     var repo by mutableStateOf<String?>(null)
     var choices by mutableStateOf<List<LocalModel>>(emptyList())
     var searching by mutableStateOf(false)
@@ -378,14 +385,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun findModels(id: String? = null) {
         val query = keywords.trim()
+        val tab = browserTab
         if (searching || query.isEmpty()) return
         searching = true; repo = id; choices = emptyList()
         lookup = viewModelScope.launch {
             try {
-                if (id == null) repos = withContext(Dispatchers.IO) { searchHub(query) }
+                if (id == null) repos = withContext(Dispatchers.IO) { searchHub(query, tab) }
                 else choices = withContext(Dispatchers.IO) { modelFiles(id) }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t access Hugging Face. Check the name and your connection."; repo = null }
+            catch (_: Exception) { ensureActive(); error = "Couldn’t access Hugging Face. Check the name and your connection."; repo = null }
             finally { if (isActive) searching = false }
         }
     }

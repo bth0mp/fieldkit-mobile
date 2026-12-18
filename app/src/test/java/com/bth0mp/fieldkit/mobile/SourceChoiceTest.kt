@@ -6,7 +6,8 @@ import org.junit.Test
 class SourceChoiceTest {
     @Test fun combineCheckedPassagesInDisplayOrderInsideOnePhoneBudget() {
         val q = "What should I check for water"
-        val matches = listOf(guides[1], guides[0], Passage("Third", "Check water nearby."))
+        val matches = listOf(Passage("Camping", "Check water at camp. ".repeat(36)),
+            Passage("Day hiking", "On the trail, check water. ".repeat(30)), Passage("Third", "Check water nearby."))
         val packet = requireNotNull(chooseSources(q, matches, setOf(1, 0)))
         assertEquals(2, packet.sourceCount)
         assertTrue(packet.body.length <= 950)
