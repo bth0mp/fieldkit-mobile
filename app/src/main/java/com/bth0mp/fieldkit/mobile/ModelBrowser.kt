@@ -204,7 +204,11 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
             items(local.sortedByDescending { it == vm.active }.rankedFiles(ranking)) { model ->
                 ModelRow(vm, model, model.name, { choose(model) }, { remove = model }, ranking, test = { checkTarget = model })
             }
-            if (paused.isNotEmpty()) item { Section(if (transfer == null) "Paused downloads" else "Saved progress") }
+            if (paused.isNotEmpty()) item {
+                Section(if (transfer == null) "Paused downloads" else "Saved progress")
+                if (transfer == null) Text("A download pauses when you leave the app or lock the phone. Tap a file to resume it.",
+                    color = Quiet, fontSize = 14.sp)
+            }
             items(paused.rankedFiles(ranking)) { model -> ModelRow(vm, model, model.name, { choose(model) }, { discard = model }, ranking) }
             if (options.isNotEmpty()) item { Section(if (tab == ModelTab.Image) "Image generation" else "Available to download") }
             val smart = options.sortedBy { model -> when {
@@ -256,7 +260,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                 RepoLink(model.repo, model.repo)
                 Text("${model.file}\n~${ramLabel(model.memoryBudget(), true)} RAM\n\n${model.profile()} · ${vm.fit(model).status}\n${model.advice()}")
                 if (saved in 1 until model.size) Text("\n${vm.capacity.downloadLabel(model)}. If the server can’t resume, the full file will download again.")
-                Text("\nKeep the app open until verification finishes.")
+                Text("\nKeep the app open until verification finishes. The screen stays on meanwhile. Leaving the app or locking the phone pauses the download.")
                 Text("\nOnly use publishers you trust. A checksum verifies the transfer, not safety or compatibility.")
                 if (model == pictureModel) {
                     Text("\nCreativeML Open RAIL-M and RAIL++-M use restrictions apply.")

@@ -92,6 +92,8 @@ class SelectionActivity : ComponentActivity() {
         val models = remember { catalog.filter { it.isGgufChat() && it.location(root).length() == it.size }.sortedBy { it.size } }
         var selected by remember { mutableStateOf(models.firstOrNull()) }
         var busy by remember { mutableStateOf(false) }
+        // A suggestion is cancelled when this screen is paused, so the screen timeout must not end it.
+        KeepScreenOn(busy)
         var preview by hold::preview
         var failure by remember { mutableStateOf<String?>(null) }
         val model = selected

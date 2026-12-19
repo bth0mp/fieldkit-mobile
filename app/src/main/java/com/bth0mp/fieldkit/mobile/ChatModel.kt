@@ -52,6 +52,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private var writing by mutableStateOf(false)
     private val localIdle = { !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null }
     internal val engineIdle get() = !selectionGate.running && localIdle()
+    // True while this app works on something the user is waiting for. The screen stays on meanwhile.
+    internal val working get() = !localIdle()
 
     internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction,
                                      shown: WritingPolicy): WritingEdit {
@@ -663,6 +665,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
         val files = plan.files
         downloading = files.first()
+        batch = LeftDownload(files, activate)
+        leftDownload = null
         val queue = PreparationQueue(root)
         transfer = viewModelScope.launch {
             try {
@@ -670,6 +674,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 files.forEachIndexed { i, model ->
                     ensureActive()
                     downloading = model
+                    batch = LeftDownload(files.drop(i), activate)
                     progressLabel = if (files.size > 1) "${i + 1}/${files.size}  ·  " else ""
                     percent = (capacity.savedBytes(model) * 100 / model.size).toInt()
                     rememberTransfer(model, true)
@@ -710,9 +715,32 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 else "Check connection, access and free space. Review the queue in Models → Offline setup."
                 error = "Couldn’t finish ${downloading?.name}. $retry"
             }
-            finally { downloading = null; progressLabel = ""; pausing = false; refresh() }
+            finally { downloading = null; batch = null; progressLabel = ""; pausing = false; refresh() }
         }
     }
+
+    // The rest of the running batch, current file first: what Resume restarts after the app was left.
+    private var batch: LeftDownload? = null
+    // Set when leaving the app paused a download. The next visit shows it once. Nothing restarts by itself.
+    internal var leftDownload by mutableStateOf<LeftDownload?>(null)
+        private set
+
+    // The app left the screen. Downloads run only in the visible app; an import keeps running.
+    internal fun pauseForLeaving() {
+        if (importing) return
+        val job = transfer ?: return
+        if (pausesTransfer(job.isActive, importing)) leftDownload = batch
+        cancelDownload()
+    }
+
+    internal fun resumeLeft() {
+        val left = leftDownload ?: return
+        if (!engineIdle) return
+        leftDownload = null
+        downloadBatch(left.files, left.activate)
+    }
+
+    internal fun dismissLeft() { leftDownload = null }
 
     private fun persistModels() {
         prefs.edit().putStringSet("extras", installed.filterNot { it in catalog }.map { it.metadata() }.toSet()).apply()

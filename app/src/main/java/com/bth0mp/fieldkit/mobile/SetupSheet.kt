@@ -28,7 +28,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
             Text("Offline setup", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 item {
-                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open. Dictation, photo questions and image generation are optional.",
+                    Text("Select chat models to download from Hugging Face. Use Wi-Fi and keep the app open: the screen stays on, and leaving the app or locking the phone pauses the downloads. Dictation, photo questions and image generation are optional.",
                         Modifier.padding(top = 8.dp), color = Quiet, fontSize = 14.sp)
                     if (options.isEmpty()) Text("All suggested models are saved.", Modifier.padding(vertical = 16.dp))
                     else Row {

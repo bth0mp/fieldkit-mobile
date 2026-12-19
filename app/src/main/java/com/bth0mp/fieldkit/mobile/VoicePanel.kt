@@ -158,6 +158,8 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 else "Microphone denied. Allow access in Android settings or type in Chats."
         }
         val idle = turns.step == VoiceStep.Idle && run.job == null
+        // A session pauses when the screen turns off, and nobody touches the screen while speaking or listening.
+        KeepScreenOn(run.job != null)
         val muted = turns.step == VoiceStep.Muted
         val id = turns.ticket
         Surface(shape = MaterialTheme.shapes.extraLarge) {

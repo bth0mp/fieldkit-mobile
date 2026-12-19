@@ -229,6 +229,25 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var pauseRequested = false
     internal fun pauseIndex() { pauseRequested = true }
 
+    // Set when leaving the app paused an index build. The next visit shows it once. Nothing restarts by itself.
+    internal var leftIndex by mutableStateOf<String?>(null)
+        private set
+    internal val canResumeIndex get() = !busy && archive != null && status.stage == IndexStage.Paused
+
+    // The app left the screen. An index build runs only in the visible app. A pause the user asked for is not reported.
+    internal fun pauseForLeaving() {
+        if (indexing != null && !pauseRequested) leftIndex = book
+        pauseIndex()
+    }
+
+    internal fun resumeLeftIndex() {
+        if (leftIndex == null || !canResumeIndex) return
+        leftIndex = null
+        updateIndex(false)
+    }
+
+    internal fun dismissLeftIndex() { leftIndex = null }
+
     internal val kitConversation = KitConversation()
     internal val preparation = PreparationQueue(app.noBackupFilesDir)
     private var reviewedStamp: String? = null
@@ -266,6 +285,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             finally {
                 finishIndex({ target.status(selected) }) { state ->
                     status = state; indexing = null; busy = false
+                    // Nothing to resume when the build ended another way while the app was away.
+                    if (state.stage != IndexStage.Paused) leftIndex = null
                 }
             }
         }

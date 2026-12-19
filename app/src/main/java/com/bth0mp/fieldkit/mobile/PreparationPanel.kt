@@ -52,7 +52,7 @@ internal fun PendingDownloads(vm: ChatModel, close: () -> Unit) {
     approve?.let { reviewed ->
         AlertDialog(onDismissRequest = { approve = null }, title = { Text("Download from Hugging Face?") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Keep the app open. Only use trusted publishers. If resume isn't supported the entire file transfers again.")
+                Text("Keep the app open: leaving it or locking the phone pauses the downloads. Only use trusted publishers. If resume isn't supported the entire file transfers again.")
                 reviewed.files.forEach { Text("${it.repo}/${it.file}\n${it.revision} · ${it.label}", Modifier.padding(top = 10.dp)) }
                 Text("${reviewed.bytes} bytes remaining if resumed. Includes any required visual encoder.")
             } }, confirmButton = { TextButton({

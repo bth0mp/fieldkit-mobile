@@ -47,8 +47,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isChangingConfigurations) {
-            if (!chat.importing) chat.cancelDownload()
-            books.pauseIndex()
+            chat.pauseForLeaving()
+            books.pauseForLeaving()
             model.keepOnStop()
         }
         super.onStop()
@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
+                    // The screen timeout would stop the app, and a stop pauses downloads and index builds.
+                    KeepScreenOn(chat.working || books.busy)
                     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 22.dp)) {
                         val note = model.selected
                         val draft = model.draft
@@ -71,6 +73,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     ChatSheets(chat, books)
+                    LeftWorkNotice(chat, books)
                     model.error?.let {
                         AlertDialog(onDismissRequest = model::dismissError, text = { Text(it) },
                             confirmButton = { TextButton(onClick = model::dismissError) { Text("OK") } })

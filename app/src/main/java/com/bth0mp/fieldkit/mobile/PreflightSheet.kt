@@ -59,6 +59,8 @@ private fun PreflightContent(chat: ChatModel, model: LocalModel?, groups: List<S
     var result by remember { mutableStateOf<ModelCheck?>(null) }
     var failures by remember { mutableStateOf<List<List<String>>?>(null) }
     val running = job != null
+    // A check is cancelled when the app is paused, so the screen timeout must not end it.
+    KeepScreenOn(running)
     fun size(bytes: Long) = Formatter.formatShortFileSize(app, bytes)
 
     DisposableEffect(lifecycle) {
