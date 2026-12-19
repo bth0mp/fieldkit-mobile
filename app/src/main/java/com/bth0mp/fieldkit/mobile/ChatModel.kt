@@ -676,6 +676,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: CancellationException) { throw e }
+            catch (e: ChecksumFailure) { error = e.message }
             catch (_: Exception) {
                 val retry = if ((downloading?.partial(root)?.length() ?: 0L) > 0)
                     "Check storage and access. Resume in Offline setup or discard unrecognized partials in Models."

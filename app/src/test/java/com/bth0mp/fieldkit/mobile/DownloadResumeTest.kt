@@ -91,6 +91,29 @@ class DownloadResumeTest {
         assertFalse(part.exists())
     }
 
+    @Test fun checksumFailureIsItsOwnOutcomeAndRemovesTheFile() {
+        part.writeText("x")
+        val failure = assertThrows(ChecksumFailure::class.java) {
+            model.transfer(root, {}) { DownloadResponse(206, "bytes 1-2/3", "bc".byteInputStream()) }
+        }
+        assertTrue(failure.message!!.contains("Verification failed"))
+        assertTrue(failure.message!!.contains("downloaded again"))
+        assertFalse(target.exists())
+        assertFalse(part.exists())
+    }
+
+    @Test fun lostConnectionKeepsTheResumablePartAndIsNotAChecksumFailure() {
+        val broken = object : InputStream() {
+            var first = true
+            override fun read(): Int = if (first) { first = false; 'a'.code } else throw IOException("reset")
+        }
+        val failure = assertThrows(IOException::class.java) {
+            model.transfer(root, {}) { DownloadResponse(200, null, broken) }
+        }
+        assertFalse(failure is ChecksumFailure)
+        assertEquals("a", part.readText())
+    }
+
     @Test fun shortBodyRetainedButOverrunRejected() {
         assertThrows(IllegalStateException::class.java) {
             model.transfer(root, {}) { DownloadResponse(200, null, "ab".byteInputStream()) }

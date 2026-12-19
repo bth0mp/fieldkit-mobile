@@ -10,6 +10,10 @@ internal fun LocalModel.partial(root: File) = File(root, "$key.part")
 internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exists() || it.delete() }
     .also { if (it) clearPin(root) }
 
+// A finished file that fails its size or SHA-256 check. The partial file is already removed when this is thrown.
+internal class ChecksumFailure(name: String) : IllegalArgumentException(
+    "Verification failed for $name. The file did not match its SHA-256 checksum and was removed. It must be downloaded again.")
+
 internal data class DownloadResponse(val code: Int, val range: String?, val body: InputStream,
                                      val length: Long = -1, val encoding: String? = null)
 
@@ -70,7 +74,7 @@ internal fun LocalModel.transfer(root: File, progress: (Long) -> Unit, open: (St
         part.inputStream().use { input -> verifiedCopy(input, sink, size, sha) { progress(size) } }
     } catch (badFile: IllegalArgumentException) {
         discardPartial(root)
-        throw badFile
+        throw ChecksumFailure(name)
     }
     progress(size)
     val target = location(root)
