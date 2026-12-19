@@ -6,6 +6,25 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
 }
 
+// The version code rises with every commit, so Android refuses to install an older build over a newer one.
+// It is the commit time of what is built, in minutes since 2025. -Pfieldkit.versionCode=N sets it by hand
+// (a copy of the sources without Git history needs that); without either it is 1.
+fun commitVersionCode(): Int {
+    (findProperty("fieldkit.versionCode") as String?)?.toIntOrNull()?.let { return it }
+    val seconds = runCatching {
+        providers.exec {
+            commandLine("git", "log", "-1", "--format=%ct")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim().toLong()
+    }.getOrNull()
+    if (seconds == null) {
+        logger.warn("Fieldkit: no Git commit time and no -Pfieldkit.versionCode. This build gets version code 1 " +
+            "and cannot be installed over a build with a higher one.")
+        return 1
+    }
+    return ((seconds - 1_735_689_600L) / 60).toInt().coerceAtLeast(1)
+}
+
 android {
     namespace = "com.bth0mp.fieldkit.mobile"
     compileSdk = 36
@@ -17,7 +36,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"; targets += "picture" } }
         targetSdk = 36
-        versionCode = 1
+        versionCode = commitVersionCode()
         versionName = "0.1.0-dev"
     }
     buildFeatures { compose = true }
