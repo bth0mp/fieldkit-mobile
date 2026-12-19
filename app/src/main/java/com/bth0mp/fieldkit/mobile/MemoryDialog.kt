@@ -171,22 +171,52 @@ internal fun FactWarnings(fact: ProjectFact, active: List<ProjectFact>) {
 @Composable
 internal fun MemoryDirectory(vm: ChatModel, close: () -> Unit) {
     val root = LocalContext.current.noBackupFilesDir
-    var names by remember { mutableStateOf<List<String>?>(null) }
+    val scope = rememberCoroutineScope()
+    var found by remember { mutableStateOf<ProjectMemory.Companion.Scan?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        try { names = withContext(Dispatchers.IO) { ProjectMemory.projects(root) } }
+    var notice by remember { mutableStateOf("") }
+    var discard by remember { mutableStateOf<java.io.File?>(null) }
+    fun reload() = scope.launch {
+        try { found = withContext(Dispatchers.IO) { ProjectMemory.scan(root) } }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
+    LaunchedEffect(Unit) { reload() }
     AlertDialog(onDismissRequest = close, title = { Text("Review memory") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text("Open a project chat and choose Remember under a reply to select text.")
+            val scan = found
             if (failed) Text("Couldn’t list saved projects.")
-            else if (names == null) LinearProgressIndicator()
-            else if (names.isNullOrEmpty()) Text("No saved facts.")
-            names.orEmpty().forEach { project ->
-                TextButton({ close(); vm.showMemory(MemoryPanel(project)) }) { Text(project) }
+            else if (scan == null) LinearProgressIndicator()
+            else {
+                if (scan.projects.isEmpty() && scan.damaged.isEmpty()) Text("No saved facts.")
+                scan.projects.forEach { project ->
+                    TextButton({ close(); vm.showMemory(MemoryPanel(project)) }) { Text(project) }
+                }
+                if (scan.damaged.isNotEmpty()) {
+                    Text("${scan.damaged.size} saved memory file(s) can’t be read. Other projects are unaffected.", color = Violet)
+                    scan.damaged.forEach { file -> TextButton({ discard = file }) { Text("Remove damaged memory file") } }
+                }
             }
+            if (notice.isNotEmpty()) Text(notice, color = Violet)
         }
     }, confirmButton = { TextButton(close) { Text("Close") } })
+    discard?.let { file ->
+        AlertDialog(onDismissRequest = { discard = null }, title = { Text("Remove damaged memory?") },
+            text = { Text("This file cannot be read, so its facts cannot be shown. Removing it cannot be undone.") },
+            confirmButton = {
+                TextButton({
+                    discard = null
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { ProjectMemory.removeDamaged(root, file) }
+                            notice = "Damaged memory removed."
+                            reload()
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { notice = "Couldn’t remove this file. Check storage and try again." }
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton({ discard = null }) { Text("Cancel") } })
+    }
 }

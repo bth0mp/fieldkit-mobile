@@ -99,18 +99,31 @@ internal class ProjectMemory(root: File, private val project: String) {
     companion object {
         private val lock = Any()
 
-        // Also let users forget facts after the last chat was moved or deleted.
-        fun projects(root: File) = synchronized(lock) {
+        // Also let users forget facts after the last chat was moved or deleted. Unreadable files are listed apart.
+        internal class Scan(val projects: List<String>, val damaged: List<File>)
+
+        fun scan(root: File) = synchronized(lock) {
             val dir = File(root, "project-memory-v1")
-            if (!dir.exists()) return@synchronized emptyList<String>()
+            if (!dir.exists()) return@synchronized Scan(emptyList(), emptyList())
+            val names = mutableListOf<String>()
+            val damaged = mutableListOf<File>()
             Files.newDirectoryStream(dir.toPath()).use { paths ->
-                paths.mapNotNull { path ->
+                for (path in paths) {
                     val file = path.toFile()
-                    if (file.extension == "tmp") { file.delete(); return@mapNotNull null }
-                    val name = DataInputStream(file.inputStream()).use { it.readUTF() }
-                    name.takeIf { it.length in 1..40 && fingerprint(it) == file.name }
-                }.sorted()
+                    if (file.extension == "tmp") { file.delete(); continue }
+                    val name = try { DataInputStream(file.inputStream()).use { it.readUTF() } }
+                        catch (e: Exception) { if (!e.isDamage()) throw e; null }
+                    if (name != null && name.length in 1..40 && fingerprint(name) == file.name) names += name
+                    else damaged += file
+                }
             }
+            Scan(names.sorted(), damaged.sortedBy { it.name })
+        }
+
+        // Only a file that cannot be read as project memory can be removed this way.
+        fun removeDamaged(root: File, file: File) = synchronized(lock) {
+            check(file in scan(root).damaged)
+            check(file.delete())
         }
     }
 }

@@ -78,13 +78,16 @@ internal class MapsModel(private val app: Application, private val state: androi
         val book = withContext(Dispatchers.IO) {
             runCatching { if (bookFile.exists()) bookFile.inputStream().buffered().use(MapJournal::read) else MapJournal() }
         }
-        journal = book.getOrNull()
+        val kept = book.exceptionOrNull()?.takeIf { it.isDamage() }?.let { withContext(Dispatchers.IO) { bookFile.setAside() } }
+        journal = if (kept != null) MapJournal() else book.getOrNull()
         val saved = withContext(Dispatchers.IO) {
             val job = currentCoroutineContext()
             runCatching { if (!areaFile.exists()) null else areaFile.inputStream().use { MapArea(readRegion(it) { job.ensureActive() }) } }
         }
         area = saved.getOrNull()
-        message = listOfNotNull(if (book.isFailure) "Journal unavailable; not overwritten." else null,
+        message = listOfNotNull(
+            if (kept != null) "Journal could not be read. The damaged file was kept on this phone and the journal starts empty."
+            else if (book.isFailure) "Journal unavailable; not overwritten." else null,
             if (saved.isFailure) "Saved map unreadable. Import a valid replacement." else null)
             .joinToString(" ").ifEmpty { null }
     }

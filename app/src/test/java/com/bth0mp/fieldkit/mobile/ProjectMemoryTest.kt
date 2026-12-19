@@ -17,7 +17,7 @@ class ProjectMemoryTest {
             assertTrue(a.load(0).isEmpty())
             a.replace(original, listOf(red))
             assertTrue(runCatching { a.replace(original, rejected) }.isFailure)
-            assertEquals(listOf("A"), ProjectMemory.projects(root))
+            assertEquals(listOf("A"), ProjectMemory.scan(root).projects)
             assertEquals(listOf(red), ProjectMemory(root, "A").load(0))
             assertTrue(ProjectMemory(root, "a").load(0).isEmpty())
             assertTrue(runCatching { ProjectMemory(root, "") }.isFailure)

@@ -189,7 +189,24 @@ internal class KitStore(root: File) {
     private companion object { val lock = Any() }
     private fun target(name: String) = File(dir, fingerprint(name) + ".kit")
     private fun files() = if (!dir.exists()) emptyList() else checkNotNull(dir.listFiles { f -> f.extension == "kit" }).toList()
-    fun list() = synchronized(lock) { files().map(::load).sortedBy { it.name } }
+    fun list() = scan().kits
+
+    internal class Scan(val kits: List<FieldKit>, val damaged: List<File>)
+
+    // A file that cannot be read is reported apart and never hides the other kits.
+    fun scan() = synchronized(lock) {
+        val kits = mutableListOf<FieldKit>()
+        val damaged = mutableListOf<File>()
+        for (file in files()) {
+            try { kits += load(file) } catch (e: Exception) { if (!e.isDamage()) throw e; damaged += file }
+        }
+        Scan(kits.sortedBy { it.name }, damaged.sortedBy { it.name })
+    }
+
+    fun removeDamaged(file: File) = synchronized(lock) {
+        check(file in scan().damaged)
+        check(file.delete())
+    }
 
     private fun load(file: File) = file.record {
         val name = readUTF(); val sha = readUTF(); val phrase = readUTF()

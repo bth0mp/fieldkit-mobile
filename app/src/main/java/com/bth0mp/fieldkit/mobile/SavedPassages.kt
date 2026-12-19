@@ -38,6 +38,14 @@ internal class SavedPassages(private val file: File, private val sync: (FileOutp
         replace(listOf(item) + items)
     }
 
+    // A list that cannot be read is kept beside the file, and the list starts empty.
+    fun readOrSetAside(): Pair<List<Passage>, File?> = synchronized(lock) {
+        try { read() to null } catch (e: Exception) {
+            if (!e.isDamage()) throw e
+            emptyList<Passage>() to file.setAside()
+        }
+    }
+
     fun deleteConfirmed(item: Passage): List<Passage> = synchronized(lock) {
         val items = read()
         require(item in items)

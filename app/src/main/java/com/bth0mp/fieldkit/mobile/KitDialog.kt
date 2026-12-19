@@ -69,6 +69,8 @@ internal fun KitDialog(chat: ChatModel, books: LibraryModel, close: () -> Unit, 
         onDispose { lifecycle.removeObserver(observer) }
     }
     var kits by remember { mutableStateOf<List<FieldKit>?>(null) }
+    var damaged by remember { mutableStateOf(emptyList<java.io.File>()) }
+    var discardFile by remember { mutableStateOf<java.io.File?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val session = books.kitConversation
@@ -78,7 +80,9 @@ internal fun KitDialog(chat: ChatModel, books: LibraryModel, close: () -> Unit, 
     var remove by remember { mutableStateOf<FieldKit?>(null) }
     fun reload() = work.run("Reading kits…") {
         chat.refresh()
-        kits = withContext(Dispatchers.IO) { store.list() }
+        val scan = withContext(Dispatchers.IO) { store.scan() }
+        kits = scan.kits
+        damaged = scan.damaged
         if (kits.orEmpty().none { it.name == selected }) selected = null
     }
     LaunchedEffect(Unit) { reload() }
@@ -140,6 +144,11 @@ internal fun KitDialog(chat: ChatModel, books: LibraryModel, close: () -> Unit, 
                                 TextButton({ remove = entry }, enabled = !work.busy) { Text("Remove") }
                             }
                         }
+                        if (damaged.isNotEmpty()) item {
+                            HorizontalDivider(color = Rule)
+                            Text("${damaged.size} saved kit file(s) can’t be read. Other kits are unaffected.", color = Violet)
+                            damaged.forEach { file -> TextButton({ discardFile = file }, enabled = !work.busy) { Text("Remove damaged kit file") } }
+                        }
                         item {
                             HorizontalDivider(color = Rule)
                             Text("Preparation", style = MaterialTheme.typography.titleMedium)
@@ -159,6 +168,15 @@ internal fun KitDialog(chat: ChatModel, books: LibraryModel, close: () -> Unit, 
         }
         switch?.let { entry -> KitConfirm("Open ${entry.name} separately? Your unsent work stays in place and won’t be used.",
             "Use kit", { switch = null }) { selected = entry.name; switch = null } }
+        discardFile?.let { file -> KitConfirm("Remove a kit file that cannot be read? Other kits and models stay.", "Remove", { discardFile = null }) {
+            discardFile = null
+            work.run("Removing damaged kit…") {
+                withContext(Dispatchers.IO) { store.removeDamaged(file) }
+                val scan = withContext(Dispatchers.IO) { store.scan() }
+                kits = scan.kits
+                damaged = scan.damaged
+            }
+        } }
         remove?.let { entry -> KitConfirm("Remove ${entry.name} and its checks? Models, guides and indexes stay.",
             "Remove", { remove = null }) {
             remove = null

@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import java.io.File
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,6 +34,22 @@ class FieldKitTest {
         assertThrows(IllegalArgumentException::class.java) {
             fieldKit("Link", model, listOf(ShelfSource("provider", { error("never read") }, identity = "link:1")), "needle")
         }
+    }
+
+    @Test fun damagedKitFilesAreListedApartFromReadableKits() {
+        val file = folder.newFile("manual.txt").apply { writeText("Radio beacon antenna directions") }
+        val a = fieldKit("Radio", model, listOf(ShelfSource(file.name, { file.readText() })), "antenna")
+        val b = fieldKit("Workshop", model, listOf(ShelfSource("shop", { "Workshop lathe calibration" })), "lathe")
+        store.save(a); store.save(b)
+        val kits = File(folder.root, "field-kits-v1")
+        val broken = File(kits, fingerprint(b.name) + ".kit").apply { writeText("broken") }
+        val scan = store.scan()
+        assertEquals(listOf(a.name), scan.kits.map { it.name })
+        assertEquals(listOf(broken), scan.damaged)
+        assertTrue(runCatching { store.removeDamaged(File(kits, fingerprint(a.name) + ".kit")) }.isFailure)
+        store.removeDamaged(broken)
+        assertTrue(store.scan().damaged.isEmpty())
+        assertEquals(listOf(a.name), store.list().map { it.name })
     }
 
     @Test fun wikiCivKitChecksLaterPhrasePagesAndRevalidatesTheExactArticle() {

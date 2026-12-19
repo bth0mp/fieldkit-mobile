@@ -71,7 +71,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private val copies = SavedPassages(File(app.noBackupFilesDir, "saved-passages-v1"))
-    var saved by mutableStateOf(runCatching { copies.read() }.getOrNull())
+    private val opened = runCatching { copies.readOrSetAside() }.getOrNull()
+    var saved by mutableStateOf(opened?.first)
+        private set
+    var savedNotice by mutableStateOf(if (opened?.second == null) "" else
+        "Saved passages could not be read. The damaged file was kept on this phone, and the list starts empty.")
         private set
 
     fun bookmark(item: Passage) = load("Could not save this passage. Check storage and saved passage limit.",

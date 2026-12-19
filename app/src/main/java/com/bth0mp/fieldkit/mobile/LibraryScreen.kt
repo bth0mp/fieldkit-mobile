@@ -308,6 +308,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                             Text(if (expanded) "Hide saved passages" else "Saved passages (${saved.size}/$COPY_LIMIT)")
                         }
                         if (expanded) Text("Private text copies stay here after removing a source. Tap a copy to read or ask.", color = Quiet)
+                        if (vm.savedNotice.isNotEmpty()) Text(vm.savedNotice, color = Violet)
                     }
                 }
                 if (expanded) items(saved.orEmpty()) { copy ->
