@@ -32,6 +32,16 @@ class ReplyLoopTest {
         assertNull(repeatStart("List: 41. Bear spray canister 42. Bear spray canister 43. Bear spray canister"))
     }
 
+    // "1)" and "(1)" number a list as "1." does. A line that only changes its number is the same line.
+    @Test fun listNumbersWithABracketAreIgnoredToo() {
+        assertEquals("Pack these:\n1) Bear spray canister",
+            kept("Pack these:\n1) Bear spray canister\n2) Bear spray canister\n3) Bear spray canister\n4) B"))
+        assertEquals("(1) Bear spray canister", kept("(1) Bear spray canister\n(2) Bear spray canister\n(3) Bear spray canister\n(4"))
+        assertFalse(everStops("1) Water\n2) Map\n3) Compass\n4) Knife\n5) Whistle\n6) Torch\n"))
+        // A time or a ratio is not a list number.
+        assertFalse(everStops("10:30 the train leaves.\n11:30 the train leaves.\n12:30 the train leaves.\n13:30 done\n"))
+    }
+
     @Test fun twoInARowOrAnUnfinishedThirdIsNotALoop() {
         assertNull(repeatStart("Boil the water. Boil the water. "))
         assertNull(repeatStart("Boil the water. Boil the water. Boil the wat"))

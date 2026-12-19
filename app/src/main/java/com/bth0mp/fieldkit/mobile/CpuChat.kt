@@ -97,6 +97,8 @@ internal class LoopGuard(repetition: Repetition, message: String) {
 private val pause = Regex("""(?<=[.!?])\s+|\s*\n\s*""")
 // A number that closes a sentence: "... canister 42."
 private val closingNumber = Regex("""(?:^|\s)\(?(\d{1,3})[.)]$""")
+// A list number that stays attached to its line: "1) ", "(1) " or "1: ". "1. " is split off as its own part.
+private val leadingNumber = Regex("""^\s*\(?\d{1,3}[):]\s+""")
 private val notWord = Regex("""[^\p{L}\p{N}]+""")
 private const val LONG_RUN = 72
 
@@ -127,7 +129,8 @@ private fun said(text: String): List<Said> {
         val numbering = number != null &&
             (parts.getOrNull(i - 1)?.number == number - 1 || parts.getOrNull(i + 1)?.number == number + 1)
         val body = if (numbering) part.text.substring(0, checkNotNull(part.closing).range.first) else part.text
-        val words = notWord.replace(body.lowercase(), " ").trim()
+        val line = if (part.code) body else leadingNumber.replace(body, "")
+        val words = notWord.replace(line.lowercase(), " ").trim()
         // Rows of numbers, table borders and brackets are not sentences.
         if (words.none { it.isLetter() }) null else Said(words, part.end - (part.text.length - body.length), part.code)
     }
