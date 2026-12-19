@@ -470,7 +470,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 error = if (transfer is NoteTransferStep.Unlock) {
                     "Could not open this note. Check the password and file."
-                } else "Could not export this note. Check the destination and try again."
+                } else "Could not export. Check the destination and try again. An incomplete file may be left at the destination. It can be deleted."
                 if (transfer !is NoteTransferStep.Unlock) transfer = null
             } finally {
                 password?.fill('\u0000')
