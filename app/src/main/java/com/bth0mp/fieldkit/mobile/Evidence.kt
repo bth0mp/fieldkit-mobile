@@ -173,7 +173,8 @@ private val dependencies = Regex("(?im)^dependencies$")
 
 private fun contentLimit(body: String): Int {
     val end = endMatter.find(body)?.range?.first ?: body.length
-    // A dependencies section can also precede the main instructions.
+    // A "Dependencies" heading ends the content only in the last 512 characters before that.
+    // Earlier in a text it can precede the main instructions.
     return dependencies.find(body, (end - 512).coerceAtLeast(0))?.range?.first?.coerceAtMost(end) ?: end
 }
 
@@ -308,6 +309,8 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     var limited = false
     val best = mutableListOf<Candidate>()
     val weak = mutableListOf<Candidate>()
+    // Kept apart from the three weak candidates: others that hold more of the question's words must not push it out.
+    var namedWeak: Candidate? = null
     fun consider(document: Passage) {
         val candidate = excerpt(document, terms, checkActive) ?: return
         // For mechanism questions a passing mention in an unrelated article is weak.
@@ -315,6 +318,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
             question.trimEnd('?', ' ').endsWith(" work", true) && "work" !in tokens &&
             titleTerms(document.title).none { it in terms.all }
         val ranked = if (candidate.complete && !negative && !incidental) best else weak
+        if (ranked === weak && candidate.named && namedWeak.let { it == null || ranking.compare(candidate, it) < 0 }) namedWeak = candidate
         ranked.add(candidate)
         ranked.sortWith(ranking)
         if (ranked.size > 3) { ranked.removeAt(3); limited = true }
@@ -342,6 +346,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
                     candidates.addAll(indexed.articles)
                     // The article on the subject may not say "build" or "make".
                     if (specific != tokens) lookup(specific)?.let { candidates.addAll(it.articles) }
+                    // The base form is often an indexed word itself: "smoking" also asks for "smoke".
                     if (candidates.isEmpty() && terms.required != specific) {
                         lookup(terms.required)?.let { candidates.addAll(it.articles) }
                     }
@@ -395,7 +400,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     // The article the question names is always offered, at least to read, even when three
     // other passages are selectable.
     val shown = weak.take(3 - best.size)
-    val named = weak.firstOrNull { it.named }?.takeIf { it !in shown && best.none { match -> match.named } }
+    val named = namedWeak?.takeIf { it !in shown && best.none { match -> match.named } }
     val suggestions = (shown + listOfNotNull(named)).map { it.passage.copy(suggestionOnly = true) }
     return Evidence(best.map { it.passage }, unavailable, limited || suggestions.size < weak.size, suggestions)
 }

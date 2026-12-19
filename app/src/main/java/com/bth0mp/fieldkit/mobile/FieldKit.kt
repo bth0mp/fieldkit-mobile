@@ -166,7 +166,7 @@ internal data class FieldKit(val name: String, val modelSha: String, val phrase:
         check(link.key == file.projectKey && link.edition.ifEmpty { link.digest } == selection.versions[link.key])
         val text = if (link.edition.isEmpty()) checkNotNull(file.text)() else {
             val item = Archive.Article("", link.cluster, link.blob, link.html)
-            checkNotNull(file.archive?.invoke()?.readCitation(item, link.edition, checkActive))
+            checkNotNull(file.archive?.invoke()?.readCitation(item, link.edition, checkActive, link.digest))
         }
         checkActive()
         check(fingerprint(text) == link.digest && link.start + link.length <= text.length)

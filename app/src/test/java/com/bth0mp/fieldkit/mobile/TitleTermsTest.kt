@@ -84,6 +84,42 @@ class TitleTermsTest {
         } finally { copies.forEach { it.delete() } }
     }
 
+    // From the independent review: two questions at once must not both measure their archive against the same free room.
+    @Test fun twoArchivesReadAtTheSameTimeStayWithinTheBudget() {
+        val file = sample()
+        val copy = File.createTempFile("edition", ".zim")
+        try {
+            file.copyTo(copy, overwrite = true)
+            java.io.RandomAccessFile(copy, "rw").use { it.seek(8L); val old = it.read(); it.seek(8L); it.write(old xor 255) }
+            val words = setOf("water")
+            assertNotNull(TitleTerms.pick(Archive(file), words, words, 4) {})
+            val one = TitleTerms.words
+            TitleTerms.clear()
+            TitleTerms.limit = one + one / 2
+            val started = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            var first: TitleTerms.Picked? = null
+            val reader = Thread {
+                var held = false
+                first = TitleTerms.pick(Archive(file), words, words, 4) {
+                    if (!held) { held = true; started.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+                }
+            }
+            reader.start()
+            assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            val second = TitleTerms.pick(Archive(copy), words, words, 4) {}
+            release.countDown()
+            reader.join(10_000)
+            assertNotNull(first)
+            assertNull("while one list is being read, another archive is read the plain way", second)
+            assertTrue("${TitleTerms.words} words kept of ${TitleTerms.limit}", TitleTerms.words <= TitleTerms.limit)
+            // Afterwards the other archive is measured against what is left, and does not fit.
+            assertNull(TitleTerms.pick(Archive(copy), words, words, 4) {})
+            assertEquals(1, TitleTerms.editions)
+            assertNotNull(TitleTerms.pick(Archive(file), words, words, 4) {})
+        } finally { copy.delete() }
+    }
+
     @Test fun anEntryCanBeReadAgainByItsPlaceInTheList() {
         val archive = Archive(sample())
         val seen = mutableListOf<Pair<Int, Archive.Article>>()

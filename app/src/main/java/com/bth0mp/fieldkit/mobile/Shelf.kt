@@ -113,7 +113,7 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
                 if (found.size > 12) gaps.add("$file · titles after 12 not shown; open Titles only for more")
                 found.take(12).map { item ->
                     hits.add(ShelfHit(source, item.label) {
-                        val fresh = requireNotNull(archive.readCitation(item, edition) {})
+                        val fresh = requireNotNull(archive.readCitation(item, edition, {}))
                         require(fresh.isNotBlank())
                         source.document("${item.name} · $book", fresh, archive, item)
                     })
@@ -147,7 +147,7 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
                 val excerpt = guideMatch(Passage(title, body), term, source, whole = true)?.label ?: continue
                 val count = articleMatches(body, term)
                 found.add(count to ShelfHit(source, item.name, if (count > 1) "$count matches · $excerpt" else excerpt) {
-                    val fresh = requireNotNull(archive.readCitation(item, edition) {})
+                    val fresh = requireNotNull(archive.readCitation(item, edition, {}))
                     val document = source.document(title, fresh, archive, item)
                     requireNotNull(guideMatch(document, term, source, whole = true)).read()
                 })

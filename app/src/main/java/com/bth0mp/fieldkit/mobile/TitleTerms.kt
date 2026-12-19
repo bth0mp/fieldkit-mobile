@@ -26,23 +26,37 @@ internal object TitleTerms {
 
     class Picked(val entries: List<Int>, val more: Boolean)
 
+    // One title list is read at a time, so two archives are never measured against the same free room.
+    private val reading = java.util.concurrent.locks.ReentrantLock()
+
+    private class Known(val titles: Titles?)
+
+    // Null when nothing is known about this edition, or its kept titles were released.
+    private fun known(stamp: String): Known? = synchronized(kept) {
+        if (stamp !in kept) return null
+        val reference = kept[stamp] ?: return Known(null)
+        reference.get()?.let { Known(it) }
+    }
+
     // Places in the directory of the best titles for these question words, best first.
     // Null when this archive's titles are not kept: the caller reads the list itself.
     fun pick(archive: Archive, all: Set<String>, required: Set<String>, keep: Int, checkActive: () -> Unit): Picked? {
         if (limit <= 0) return null
         val stamp = archive.stamp()
-        val room = synchronized(kept) {
-            if (stamp in kept) {
-                val known = kept[stamp] ?: return null
-                known.get()?.let { return it.pick(all, required, keep) }
+        known(stamp)?.let { return it.titles?.pick(all, required, keep) }
+        // While another list is being read, this question reads its list the plain way and keeps nothing.
+        if (!reading.tryLock()) return null
+        try {
+            known(stamp)?.let { return it.titles?.pick(all, required, keep) }
+            val room = synchronized(kept) {
+                kept.entries.removeAll { it.value != null && it.value?.get() == null }
+                reads++
+                limit - held()
             }
-            kept.entries.removeAll { it.value != null && it.value?.get() == null }
-            reads++
-            limit - held()
-        }
-        val titles = read(archive, room, checkActive)
-        synchronized(kept) { kept[stamp] = titles?.let { SoftReference(it) } }
-        return titles?.pick(all, required, keep)
+            val titles = read(archive, room, checkActive)
+            synchronized(kept) { kept[stamp] = titles?.let { SoftReference(it) } }
+            return titles?.pick(all, required, keep)
+        } finally { reading.unlock() }
     }
 
     // One sorted number per title word: 39 bits of the word's hash, then the title's number in reading order.
@@ -117,7 +131,8 @@ internal object TitleTerms {
                 places[count] = next - 1
                 sizes[count] = title.size.toShort()
                 for (word in title) {
-                    if (used == words.size) words = words.copyOf(used * 2)
+                    // Never past the room that is left: the last doubling would otherwise hold twice the budget.
+                    if (used == words.size) words = words.copyOf(minOf(used * 2, room))
                     words[used++] = (hash(word) shl INDEX_BITS) or count.toLong()
                 }
                 count++

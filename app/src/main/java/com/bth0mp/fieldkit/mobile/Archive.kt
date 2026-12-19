@@ -248,10 +248,22 @@ class Archive(private val open: () -> FileInputStream) {
     }
 
     // Validate and read through the same descriptor, even if a provider changes its mapping.
-    internal fun readCitation(item: Article, edition: String, checkActive: () -> Unit): String? = open().use { f ->
+    // Null when the file is another edition. With the digest saved in a citation, the text is returned in the
+    // form that has that digest: builds before the word-boundary fix joined blocks differently, and what was
+    // saved then must still open. When neither form has it, the current text is returned and reads as changed.
+    internal fun readCitation(item: Article, edition: String, checkActive: () -> Unit, digest: String? = null): String? = open().use { f ->
         if (stamp(f) != edition) return@use null
         checkActive()
-        decode(item, cluster(f, item.cluster)).takeIf { stamp(f) == edition }
+        val block = cluster(f, item.cluster)
+        val text = decode(item, block)
+        val saved = if (digest == null || !item.html || fingerprint(text) == digest) text
+            else decode(item, block, earlier = true).takeIf { fingerprint(it) == digest } ?: text
+        saved.takeIf { stamp(f) == edition }
+    }
+
+    internal fun readEarlier(item: Article): String = open().use { f ->
+        require(f.block(0, 80) == header)
+        decode(item, cluster(f, item.cluster), earlier = true)
     }
 
     // Keep one cluster, not one stream or decompression buffer per article.
@@ -332,7 +344,7 @@ class Archive(private val open: () -> FileInputStream) {
         return block.array().decodeToString(start, end)
     }
 
-    private fun decode(item: Article, block: ByteBuffer, targets: MutableSet<String>? = null): String {
+    private fun decode(item: Article, block: ByteBuffer, targets: MutableSet<String>? = null, earlier: Boolean = false): String {
         val raw = stored(item, block)
         if (!item.html) return raw
         val page = readable(raw)
@@ -341,7 +353,7 @@ class Archive(private val open: () -> FileInputStream) {
                 if (targets.size < 40) localTarget(item.key, anchor.attr("href"))?.let(targets::add)
             }
         }
-        return pageText(page)
+        return if (earlier) earlierPageText(page) else pageText(page)
     }
 }
 
@@ -349,6 +361,10 @@ internal fun readable(html: String): Document =
     Jsoup.parse(html).apply { select("script, style, nav, footer, .mw-editsection, .noprint").remove() }
 
 private val blankLines = Regex("\\n{3,}")
+
+// The text as it was taken from a page before blocks were kept apart. Only for checking what was saved then.
+internal fun earlierPageText(page: Document): String =
+    page.body().wholeText().lineSequence().map { it.trim() }.joinToString("\n").replace(blankLines, "\n\n").trim()
 private val lineBlocks = ("p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr section article aside header " +
     "footer main blockquote pre figure figcaption hr address details summary center form fieldset").split(' ').toSet()
 private val cells = setOf("td", "th")

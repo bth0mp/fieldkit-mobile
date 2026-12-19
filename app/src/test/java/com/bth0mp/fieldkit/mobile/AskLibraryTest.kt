@@ -67,6 +67,20 @@ class AskLibraryTest {
         assertTrue(result.limited)
     }
 
+    // From the independent review: three incomplete passages that hold more of the question's words
+    // must not push the named article out of what is offered.
+    @Test fun theNamedArticleIsOfferedEvenWhenThreeOtherIncompletePassagesHoldMoreWords() {
+        val named = text("Water", "Water covers most of the planet and falls as rain.")
+        val closer = List(4) { i -> text("Camp notes $i", "On day $i we purify water with chlorine tablets before dark.") }
+        for (sources in listOf(closer + named, listOf(named) + closer)) {
+            val result = retrieve("How do I purify water with iodine tablets?", sources)
+            assertTrue(result.matches.isEmpty())
+            assertTrue(result.suggestions.map { it.title }.toString(), result.suggestions.any { it.title == "Water" })
+            assertEquals(4, result.suggestions.size)
+            assertTrue(result.suggestions.all { it.suggestionOnly })
+        }
+    }
+
     // The article on the subject of each question, as judged in the review of commit a0ecb60.
     private val subjects = mapOf(
         "How do I make charcoal?" to listOf("Charcoal"),

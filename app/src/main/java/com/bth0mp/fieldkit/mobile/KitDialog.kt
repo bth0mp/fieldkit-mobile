@@ -21,7 +21,7 @@ internal class KitConversation {
     var question by mutableStateOf("")
     var passage by mutableStateOf<Passage?>(null)
     var turns by mutableStateOf(emptyList<Turn>())
-    // The last reply when it stopped at the output limit. Shown, never used as the previous turn.
+    // The last reply when it stopped at the output limit or for repetition. Shown, never used as the previous turn.
     var cut by mutableStateOf<Turn?>(null)
     private var owner: FieldKit? = null
     fun bind(kit: FieldKit) {
@@ -31,6 +31,7 @@ internal class KitConversation {
         if (link == null || kit.results[link.key]?.link != link) {
             passage = null
             turns = emptyList()
+            cut = null
         }
         owner = kit
     }
