@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -66,14 +68,15 @@ fun Action(mark: Mark, desc: String, enabled: Boolean = true, act: () -> Unit) {
 @Composable
 fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+        Text(text, Modifier.weight(1f).semantics { heading() }, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-1).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         buttons()
     }
 }
 
 @Composable
-fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, library: () -> Unit) {
-    val list = rememberLazyListState()
+fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
+    val list = key(vm.thread.id) { rememberLazyListState() }
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var controls by remember { mutableStateOf(false) }
@@ -88,48 +91,54 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
         vm.open(discard = work)
     }
-    Heading("Chats") {
-        Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
-        Box {
-            Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
-            DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
-                DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
-                    imageMenu = false; focus.clearFocus(); photo = true
-                })
-                DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
+    val project = vm.thread.project
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val largeType = LocalDensity.current.fontScale > 1.25f
+    if (!typing && !(compact && vm.busy)) Column(
+        Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
+    ) {
+        Heading("Chats") {
+            Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
+            Box {
+                Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
+                DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
+                    DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
+                        imageMenu = false; focus.clearFocus(); photo = true
+                    })
+                    DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
+                }
+            }
+            Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
+            Action(Mark.Compose, "New chat", !vm.busy && !vm.organizing && (turns.isNotEmpty() || work.occupied)) {
+                if (work.occupied) starting = true else vm.open()
             }
         }
-        Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
-        Action(Mark.Compose, "New chat", !vm.busy && !vm.organizing && (turns.isNotEmpty() || work.occupied)) {
-            if (work.occupied) starting = true else vm.open()
+        Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
+            shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
+            Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
+                Spacer(Modifier.width(10.dp))
+                Text(when {
+                    vm.importing -> "Importing  ${vm.percent}%"
+                    vm.downloading != null -> "Downloading  ${vm.percent}%"
+                    else -> vm.active?.name ?: "Choose model"
+                },
+                    Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (vm.active != null && !largeType) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
+                Glyph(Mark.Down, Quiet, 18)
+            }
         }
-    }
-    Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
-        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
-        Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
-            Spacer(Modifier.width(10.dp))
-            Text(when {
-                vm.importing -> "Importing  ${vm.percent}%"
-                vm.downloading != null -> "Downloading  ${vm.percent}%"
-                else -> vm.active?.name ?: "Choose model"
-            },
-                Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (vm.active != null) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
-            Glyph(Mark.Down, Quiet, 18)
-        }
-    }
-    val project = vm.thread.project
-    if (project.isNotBlank()) {
-        val mode = if (project in vm.rules.entries) "Project instruction active" else "Using defaults"
-        TextButton({ controls = true }, enabled = !vm.busy && !vm.organizing) {
-            Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (project.isNotBlank()) {
+            val mode = if (project in vm.rules.entries) "Project instruction active" else "Using defaults"
+            TextButton({ controls = true }, enabled = !vm.busy && !vm.organizing) {
+                Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
     if (turns.isEmpty() && !vm.busy) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Campfire(vm.lightMode)
+                Campfire(vm.lightMode, vm.appearance.reduced)
                 Text("Fieldkit AI", fontWeight = FontWeight.SemiBold, fontSize = 25.sp, letterSpacing = (-.6).sp)
                 Spacer(Modifier.height(6.dp))
                 Text(if (vm.active == null) "Choose a model to chat offline." else "Your chats stay on this phone.", color = Quiet, fontSize = 15.sp)
@@ -138,46 +147,63 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     } else {
         val jump = vm.historyJump
         val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent, showMic) { SpeechControls(vm) }
-        LaunchedEffect(vm.thread.id, turns.size, vm.streaming, vm.busy, jump, vm.recent) {
-            if (vm.recent) return@LaunchedEffect
-            if (jump != null && jump in turns.indices) list.scrollToItem(jump)
-            else if (vm.busy || turns.isNotEmpty()) list.scrollToItem(if (vm.busy) turns.size else turns.lastIndex, 100000)
-        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
-                Exchange(turn, books, notes) { TurnButtons(vm, index, turn, readAnswer) }
+                Exchange(turn, books, notes, vm.appearance) { TurnButtons(vm, index, turn, readAnswer) }
             }
-            if (vm.busy) item { Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(), vm.source?.title.orEmpty()), books, notes) }
+            if (vm.busy) item {
+                Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(),
+                    vm.source?.title.orEmpty()), books, notes, vm.appearance, generating = true)
+            }
+            item { Spacer(Modifier.height(1.dp)) }
         }
+        ReadingControls(list, vm.thread.id, jump, vm.recent)
     }
-    if (vm.source != null) {
+    if (vm.source != null && !vm.busy) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Mark.Book, Violet, 18)
             Text(vm.source!!.let { if (it.sourceCount > 1) "${it.sourceCount} sources" else it.title }, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Action(Mark.Close, "Detach passage", !vm.busy) { vm.source = null }
         }
     }
+    if (vm.busy) {
+        Button(onClick = vm::stop, enabled = vm.canStop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Glyph(Mark.Stop, size = 20)
+            Spacer(Modifier.width(8.dp))
+            Text(when {
+                vm.canStop -> "Stop"
+                vm.savingReply -> "Saving…"
+                vm.stopped != null -> "Reply stopped"
+                else -> "Stopping…"
+            })
+        }
+        return
+    }
     if (vm.rendering) TextButton(onClick = images) { Text("Creating image…") }
-    if (vm.draft.length > 1500) Text("Shorten your message to 1,500 characters.", color = Violet)
-    Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule), modifier = Modifier.padding(vertical = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.Bottom) {
+    if (vm.draft.length > 1500) Text("Limit: 1,500 characters", color = Violet, maxLines = 1)
+    val tight = compact || typing || largeType
+    Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
+        modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(5.dp).semantics { isTraversalGroup = true }, verticalAlignment = Alignment.Bottom) {
             if (project.isBlank()) Action(Mark.Book, "Search library", !vm.busy, library)
             else key(vm.thread.id, project) { ProjectFilesButton(vm, books, project) }
-            androidx.compose.foundation.text.BasicTextField(vm.draft, { vm.draft = it }, Modifier.weight(1f).padding(vertical = 13.dp),
-                maxLines = 5, readOnly = vm.busy, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+            androidx.compose.foundation.text.BasicTextField(vm.draft, { if (!vm.busy) vm.draft = it },
+                Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Chat message" }
+                    .padding(vertical = if (tight) 5.dp else 13.dp),
+                maxLines = if (tight) 1 else 3, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
-                    Box { if (vm.draft.isEmpty()) Text("Message", color = Quiet); inner() }
+                    Box { if (vm.draft.isEmpty()) Text("Message", Modifier.clearAndSetSemantics {}, color = Quiet, maxLines = 1); inner() }
                 })
             Action(Mark.Mic, "Dictate", vm.engineIdle) {
                 focus.clearFocus()
                 showMic = true
             }
-            val enabled = vm.busy || (vm.engineIdle && vm.draft.isNotBlank() && vm.draft.length <= 1500)
-            IconButton(onClick = { if (vm.busy) vm.stop() else { focus.clearFocus(); vm.send() } }, enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = if (vm.busy) "Stop" else "Send" }) {
+            val enabled = vm.engineIdle && vm.draft.isNotBlank() && vm.draft.length <= 1500
+            IconButton(onClick = { focus.clearFocus(); vm.send() }, enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = "Send" }) {
                 Box(Modifier.size(38.dp).background(if (enabled) Violet else Rule, CircleShape), contentAlignment = Alignment.Center) {
-                    Glyph(if (vm.busy) Mark.Stop else Mark.Up, if (enabled) Ink else Quiet, 21)
+                    Glyph(Mark.Up, if (enabled) Ink else Quiet, 21)
                 }
             }
         }
@@ -185,20 +211,34 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
 }
 
 @Composable
-private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, actions: @Composable () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth()) {
-        var reading by remember(turn) { mutableStateOf(false) }
+private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, appearance: Appearance,
+                     generating: Boolean = false, actions: @Composable () -> Unit = {}) {
+    val body = chatBodyStyle(appearance.large)
+    Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
+        var reading by rememberSaveable(turn.question, turn.reference) { mutableStateOf(false) }
         if (turn.excerpt.isNotEmpty()) {
-            TextButton(onClick = { reading = true }, modifier = Modifier.align(Alignment.End)) {
+            TextButton(onClick = { reading = true }, modifier = Modifier.align(Alignment.End).semantics {
+                contentDescription = "Open saved evidence: ${turn.reference}"
+            }) {
                 Glyph(Mark.Book, Violet, 17)
                 Spacer(Modifier.width(8.dp))
                 Text(if (turn.sourceCount > 1) "${turn.sourceCount} sources" else turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
         if (reading) SourceDialog(turn, books, notes) { reading = false }
-        SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question) }
-        Text(turn.model, Modifier.padding(top = 20.dp, bottom = 6.dp), color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge) }
+        SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
+        Text(if (turn.partial) "Partial answer · ${turn.model}" else turn.model,
+            Modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() },
+            color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (generating) {
+            // Expose one stable status, not a new accessible text node per token.
+            Box(Modifier.clearAndSetSemantics { contentDescription = "Reply in progress" }) {
+                Text(turn.answer, style = body)
+            }
+        } else SelectionContainer {
+            if (appearance.formatted) Text(remember(turn.answer) { responseText(turn.answer) }, style = body)
+            else Text(turn.answer, style = body)
+        }
         remember(turn) { turn.sourceNotice() }?.let { notice ->
             Surface(onClick = { reading = true }, shape = RoundedCornerShape(14.dp), color = Soft,
                 modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) {
@@ -264,7 +304,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
     if (turn.details.isNotBlank()) Text(turn.details, color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = { readAnswer(turn.answer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
+        TextButton(onClick = { readAnswer(turn.labeledAnswer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
             Text("Read aloud")
         }
         CompositionLocalProvider(LocalContentColor provides Quiet) {
@@ -276,7 +316,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             Action(Mark.Copy, "Copy answer") {
                 try {
                     context.getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("Answer", turn.answer))
+                        .setPrimaryClip(android.content.ClipData.newPlainText(turn.answerLabel, turn.labeledAnswer))
                 } catch (_: RuntimeException) { vm.error = "Could not copy this answer." }
             }
             Action(Mark.Compose, "Edit in new chat", ready) { prompt = false }
@@ -298,6 +338,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatSheets(vm: ChatModel, books: LibraryModel) {
+    vm.stopped?.let { StopChoice(vm, it) }
     if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {

@@ -4,6 +4,14 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+// Request the next vsync just before a 30 Hz deadline; don't accumulate rounding
+// error or schedule a burst after a slow frame.
+internal fun fireDelayMillis(elapsedNanos: Long): Long {
+    val slot = (elapsedNanos + 5_000_000) * 30 / 1_000_000_000 + 1
+    val deadline = slot * 1_000_000_000 / 30
+    return ((deadline - elapsedNanos) / 1_000_000 - 5).coerceAtLeast(1)
+}
+
 /** Coordinates in a 128-unit square. Each layer starts with a move, then cubic segments. */
 internal class Hearth {
     companion object { const val PERIOD_MS = 4000L }

@@ -6,7 +6,8 @@ import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,7 +31,7 @@ class SelectionActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.filterTouchesWhenObscured = true
-        enableEdgeToEdge()
+        darkSurfaceBars()
         val caller = callingPackage
         val review = try {
             SelectionReview.open(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT),
@@ -40,8 +41,10 @@ class SelectionActivity : ComponentActivity() {
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Fieldkit writing", style = MaterialTheme.typography.headlineSmall)
-                        if (review == null) Text("Select up to $WRITING_LIMIT characters of plain text without hidden controls.")
+                        Text("Fieldkit writing", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (review == null) Text("Select up to $WRITING_LIMIT characters of plain text without hidden controls.",
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()))
                         else Review(review, caller)
                         OutlinedButton({ finish() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cancel") }
                     }

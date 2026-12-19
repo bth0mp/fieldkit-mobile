@@ -17,7 +17,7 @@ internal fun ThreadLog.transcript(withSources: Boolean = false): ByteArray {
         line("Question ${index + 1}")
         line(turn.question)
         line("")
-        line("Answer · ${turn.model}")
+        line("${turn.answerLabel} · ${turn.model}")
         line(turn.answer)
         if (withSources && turn.excerpt.isNotEmpty()) {
             line("")

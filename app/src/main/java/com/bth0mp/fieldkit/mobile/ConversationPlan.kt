@@ -30,7 +30,7 @@ internal data class ReplyOptions(
         var first = turns.size
         while (first > 0 && turns.size - first < memory.turns && room > 0) {
             val turn = turns[first - 1]
-            if (turn.question.length > room || turn.answer.length > room) break
+            if (turn.partial || turn.question.length > room || turn.answer.length > room) break
             room -= turn.recallCost()
             if (room < 0) break
             first--

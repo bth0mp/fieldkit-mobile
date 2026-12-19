@@ -6,7 +6,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -18,13 +18,13 @@ import kotlin.math.*
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun FireBanner(paused: Boolean, search: () -> Unit) {
+internal fun FireBanner(paused: Boolean, reduced: Boolean, search: () -> Unit) {
     val day by produceState(LocalDate.now()) {
         while (true) { value = LocalDate.now(); delay(30000) }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds().drawBehind {
+    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds().drawWithCache {
         val origin = Offset(-12.dp.toPx(), size.height * .81f)
-        repeat(22) { i ->
+        val contours = List(22) { i ->
             val r = (8 + i * 8).dp.toPx()
             val contour = Path()
             for (j in 0..90) {
@@ -33,11 +33,16 @@ internal fun FireBanner(paused: Boolean, search: () -> Unit) {
                 val point = origin + Offset(cos(a) * n, sin(a) * n * .91f)
                 if (j == 0) contour.moveTo(point.x, point.y) else contour.lineTo(point.x, point.y)
             }
-            drawPath(contour, Violet.copy(.13f - i * .0055f), style = Stroke(.7.dp.toPx()))
+            contour to Violet.copy(.13f - i * .0055f)
         }
-        drawRect(Brush.verticalGradient(listOf(Ink.copy(.55f), Color.Transparent, Ink)))
+        val stroke = Stroke(.7.dp.toPx())
+        val fade = Brush.verticalGradient(listOf(Ink.copy(.55f), Color.Transparent, Ink))
+        onDrawBehind {
+            contours.forEach { (path, tint) -> drawPath(path, tint, style = stroke) }
+            drawRect(fade)
+        }
     }) {
-        val compact = maxWidth < 320.dp
+        val compact = maxWidth < 320.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
         Row(Modifier.fillMaxWidth().heightIn(min = 132.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Fieldkit AI", fontSize = if (compact) 24.sp else 31.sp, letterSpacing = (-1).sp)
@@ -45,7 +50,7 @@ internal fun FireBanner(paused: Boolean, search: () -> Unit) {
                 Text(day.format(DateTimeFormatter.ofPattern("EEE d MMM")), color = Quiet, fontSize = 14.sp)
             }
             Box(if (compact) Modifier.size(82.dp) else Modifier) {
-                Campfire(paused)
+                Campfire(paused, reduced)
             }
             Box(Modifier.background(Panel, CircleShape)) { Action(Mark.Search, "Search library", act = search) }
         }

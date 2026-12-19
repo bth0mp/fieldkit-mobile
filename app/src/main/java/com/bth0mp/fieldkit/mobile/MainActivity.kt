@@ -33,6 +33,12 @@ internal val palette = darkColorScheme(
     surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel
 )
 
+// Both activities draw Ink behind the bars regardless of the Android theme.
+internal fun ComponentActivity.darkSurfaceBars() {
+    val style = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+}
+
 class MainActivity : ComponentActivity() {
     private val chat by viewModels<ChatModel>()
     private val books by viewModels<LibraryModel>()
@@ -40,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        darkSurfaceBars()
         setContent {
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {

@@ -18,7 +18,7 @@ internal class TextShare private constructor(val text: String, private val sourc
     }
 
     companion object {
-        fun answer(thread: String, index: Int, turn: Turn) = preview(turn.answer, Answer(thread, index))
+        fun answer(thread: String, index: Int, turn: Turn) = preview(turn.labeledAnswer, Answer(thread, index))
 
         fun saved(note: Note) = preview(note.text, Saved(note))
 

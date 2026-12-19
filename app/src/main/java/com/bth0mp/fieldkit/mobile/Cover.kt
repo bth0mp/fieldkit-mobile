@@ -1,6 +1,12 @@
 package com.bth0mp.fieldkit.mobile
 
-import androidx.compose.animation.core.*
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
@@ -14,24 +20,35 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
+internal fun runFire(visible: Boolean, foreground: Boolean, reduced: Boolean, battery: Boolean, scale: Float) =
+    visible && foreground && !reduced && !battery && scale > 0f
+
 @Composable
-fun Campfire(paused: Boolean) {
+fun Campfire(paused: Boolean, reduced: Boolean = false) {
     val pit = ImageBitmap.imageResource(R.drawable.hearth_pit)
     val logs = ImageBitmap.imageResource(R.drawable.hearth_logs)
     val renderer = remember { HearthRenderer() }
-    val clock = if (paused) null else {
-        val loop = rememberInfiniteTransition(label = "Campfire")
-        loop.animateFloat(0f, Hearth.PERIOD_MS.toFloat(), infiniteRepeatable(
-            animation = tween(Hearth.PERIOD_MS.toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "Embers")
+    var visible by remember { mutableStateOf(false) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground = lifecycle == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val clock = remember { mutableLongStateOf(0L) }
+    if (runFire(visible, foreground, reduced, paused, scale)) LaunchedEffect(scale) {
+        // Sample elapsed time, not frame count. Skip missed deadlines instead of catching up.
+        val start = withFrameNanos { it }
+        val phase = clock.longValue
+        while (true) {
+            val elapsed = withFrameNanos { it } - start
+            clock.longValue = (phase + (elapsed / 1_000_000.0 / scale).toLong()) % Hearth.PERIOD_MS
+            delay(fireDelayMillis(elapsed))
+        }
     }
-    Canvas(Modifier.size(124.dp)) {
+    Canvas(Modifier.size(124.dp).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }.graphicsLayer()) {
         val scale = size.minDimension / 128f
         withTransform({
             translate((size.width - size.minDimension) / 2, (size.height - size.minDimension) / 2)
             scale(scale, scale, Offset.Zero)
-        }) { renderer.draw(this, clock?.value?.toLong() ?: 0L, pit, logs) }
+        }) { renderer.draw(this, clock.longValue, pit, logs) }
     }
 }
 
