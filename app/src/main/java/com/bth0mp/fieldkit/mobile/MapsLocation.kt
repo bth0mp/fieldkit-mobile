@@ -35,10 +35,17 @@ internal fun readingUsable(accuracy: Float, fixMs: Long, nowMs: Long, latitude: 
 internal fun gpsSecondsLeft(startMs: Long, nowMs: Long): Int =
     (((startMs + GPS_WAIT_MS - nowMs).coerceAtLeast(0L) + 999L) / 1000L).toInt()
 
+// A coarse position is shown with fewer decimals, and is not called a snapshot.
+internal fun coordinateText(latitude: Double, longitude: Double, approximate: Boolean): String =
+    String.format(Locale.US, if (approximate) "%.3f,%.3f" else "%.7f,%.7f", latitude, longitude)
+
+internal fun positionTitle(approximate: Boolean) = if (approximate) "Approximate position" else "Snapshot · not live"
+
+internal fun saveLabel(approximate: Boolean) =
+    if (approximate) "Save approximate position with name" else "Save GPS snapshot with name"
+
 private fun Location.usable(): Boolean = hasAccuracy() && time > 0 &&
     readingUsable(accuracy, elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime(), latitude, longitude)
-
-private fun Location.pointText() = String.format(Locale.US, "%.7f,%.7f", latitude, longitude)
 
 @Composable
 internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float) -> Unit) {
@@ -49,6 +56,7 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
     var status by remember { mutableStateOf("") }
     var left by remember { mutableIntStateOf(0) }
     var sample by remember { mutableStateOf<Location?>(null) }
+    var approximate by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[ACCESS_COARSE_LOCATION] == true || result[ACCESS_FINE_LOCATION] == true) requested = true
         else status = "Permission denied. Use manual coordinates."
@@ -81,6 +89,7 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
                         status = "Stale or incomplete reading ignored. Waiting for GPS…"
                         return
                     }
+                    approximate = context.checkSelfPermission(ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                     sample = Location(location)
                     requested = false
                     status = ""
@@ -127,10 +136,10 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
     if (requested && left > 0) Text("$left s left")
     if (status.isNotEmpty()) Text(status)
     sample?.let { fix ->
-        Text("Snapshot · not live\n${fix.pointText()} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
-        Button(enabled = enabled && canSave, onClick = { save(fix.pointText(), fix.time, fix.accuracy) }) {
-            Text("Save GPS snapshot with name")
-        }
+        Text("${positionTitle(approximate)}\n${coordinateText(fix.latitude, fix.longitude, approximate)} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
+        Button(enabled = enabled && canSave, onClick = {
+            save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy)
+        }) { Text(saveLabel(approximate)) }
         TextButton(onClick = { sample = null }) { Text("Dismiss snapshot") }
     }
 }

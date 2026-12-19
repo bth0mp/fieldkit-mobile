@@ -1,6 +1,6 @@
 # Maps and field journal
 
-Tools → Maps and waypoints → Places accepts decimal latitude,longitude and a name. Fill From to see straight-line distances and initial true bearings, not magnetic headings. GPS is optional: tap for one foreground reading (30 s timeout, rejects samples over 30 s old). Denial, approximate-only access on older phones, missing GPS or no fix? Use manual entry. All saved points are historical, never live navigation.
+Tools → Maps and waypoints → Places accepts decimal latitude,longitude and a name. Fill From to see straight-line distances and initial true bearings, not magnetic headings. GPS is optional: tap for one foreground reading (90 s timeout, shown as a countdown). A reading is accepted when it arrives fresh, whatever the phone clock says. With approximate-only location the result is labelled Approximate position, shows 3 decimals and keeps its ±accuracy. Denial, missing GPS or no fix? Use manual entry. All saved points are historical, never live navigation.
 
 Notes → Link a place opens the same list. Open a waypoint to link saved notes by ID, copy a photo (RGB pixels only, up to 512 px, one per place and eight total), delete the place or append a stop. Missing notes can be unlinked. Route supports repeated stops and reordering; up to 100 places and 100 stops. Preview exports only stop order and attachment counts unless exact coordinates are checked. No names, text, timestamps, distances or image data. No route safety or dispatch service.
 

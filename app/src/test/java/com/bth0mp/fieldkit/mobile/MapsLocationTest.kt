@@ -18,6 +18,15 @@ class MapsLocationTest {
         assertFalse(readingUsable(5f, fixMs = 1_000, nowMs = 2_000, latitude = 45.0, longitude = 181.0))
     }
 
+    @Test fun approximatePositionShowsFewerDecimalsAndIsNotCalledASnapshot() {
+        assertEquals("45.1234568,-122.9876543", coordinateText(45.123456789, -122.987654321, approximate = false))
+        assertEquals("45.123,-122.988", coordinateText(45.123456789, -122.987654321, approximate = true))
+        assertEquals("Snapshot · not live", positionTitle(approximate = false))
+        assertEquals("Approximate position", positionTitle(approximate = true))
+        assertEquals("Save GPS snapshot with name", saveLabel(approximate = false))
+        assertEquals("Save approximate position with name", saveLabel(approximate = true))
+    }
+
     @Test fun waitIsNinetySecondsAndCountsDownToZero() {
         assertEquals(90_000L, GPS_WAIT_MS)
         assertEquals(90, gpsSecondsLeft(startMs = 0, nowMs = 0))
