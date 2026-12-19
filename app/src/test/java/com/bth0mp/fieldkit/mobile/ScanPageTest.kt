@@ -42,16 +42,33 @@ class ScanPageTest {
         assertTrue(warning)
     }
 
-    @Test fun photoSizesReachTheScanEdgeFromEveryReportedSize() {
-        for ((width, height) in listOf(4000 to 3000, 8160 to 6120, 4160 to 3120, 4624 to 3468, 9248 to 6936)) {
-            val sample = scanSample(width, height)
-            val (fitWidth, fitHeight) = scanFit(width / sample, height / sample)
-            assertEquals("$width x $height", SCAN_EDGE, maxOf(fitWidth, fitHeight))
-            assertTrue(fitWidth in 1..SCAN_EDGE && fitHeight in 1..SCAN_EDGE)
-        }
+    @Test fun photoSampleKeepsTheLongSideAtOrAboveTwoThousandPixels() {
+        assertEquals(2, scanSample(4000, 3000))
+        assertEquals(2, scanSample(4032, 3024))
+        assertEquals(4, scanSample(8160, 6120))
+        assertEquals(4, scanSample(12000, 9000))
+        assertEquals(8, scanSample(16320, 12240))
+        assertEquals(16, scanSample(32000, 4000))
+        assertEquals(1, scanSample(1999, 1500))
         assertEquals(1, scanSample(1280, 800))
         assertEquals(1280 to 800, scanFit(1280, 800))
         assertEquals(2048 to 1536, scanFit(4000, 3000))
+    }
+
+    @Test fun decodedPhotoDraftIsAtMostTheScanEdge() {
+        for ((width, height) in listOf(4000 to 3000, 4032 to 3024, 8160 to 6120, 12000 to 9000, 16320 to 12240, 32000 to 4000)) {
+            val sample = scanSample(width, height)
+            val (fitWidth, fitHeight) = scanFit(width / sample, height / sample)
+            assertTrue("$width x $height", maxOf(fitWidth, fitHeight) in 2000..SCAN_EDGE)
+            assertTrue(fitWidth in 1..SCAN_EDGE && fitHeight in 1..SCAN_EDGE)
+        }
+    }
+
+    @Test fun onlyTheSideLimitRefusesAPhotoNotThePixelCount() {
+        assertFalse(scanTooLarge(16320, 12240))
+        assertFalse(scanTooLarge(32000, 32000))
+        assertTrue(scanTooLarge(32001, 100))
+        assertTrue(scanTooLarge(100, 32001))
     }
 
     @Test fun cropBoxMapsBackToTheOriginalPhotoWithItsOrientation() {

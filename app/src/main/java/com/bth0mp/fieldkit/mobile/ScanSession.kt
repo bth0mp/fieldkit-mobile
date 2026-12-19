@@ -62,6 +62,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
             catch (_: CancellationException) { message = "Stopped. No new page saved." }
             catch (_: OutOfMemoryError) { message = "Not enough memory. Try a smaller page." }
             catch (_: LinkageError) { message = "English OCR unavailable on this device. Enter text manually." }
+            catch (e: ScanRefusal) { message = e.message ?: failure }
             catch (_: Exception) { message = failure }
             finally { task = null; committing = false }
         }

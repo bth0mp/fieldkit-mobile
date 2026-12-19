@@ -124,6 +124,7 @@ internal suspend fun Context.scanPhoto(uri: Uri): ScanDraft {
         require(opts.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
         val rawWidth = opts.outWidth
         val rawHeight = opts.outHeight
+        if (scanTooLarge(rawWidth, rawHeight)) throw ScanRefusal("This photo is too large in pixels.")
         opts.inSampleSize = scanSample(rawWidth, rawHeight)
         opts.inJustDecodeBounds = false
         val exif = try { ExifInterface(copy.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }

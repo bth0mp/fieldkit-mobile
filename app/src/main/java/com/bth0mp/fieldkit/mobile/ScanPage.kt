@@ -10,14 +10,21 @@ internal const val SCAN_EDGE = 2048
 internal const val SCAN_LINES = 256
 internal const val SCAN_LIMIT = 48
 private const val IMAGE_LIMIT = 18_000_000
+private const val DECODE_EDGE = 2000
 
-// The largest power of two that keeps the long side at or above the scan edge.
+// A side outside 1 to 32,000 px is refused. There is no separate pixel-count limit.
+internal fun scanTooLarge(width: Int, height: Int) = width !in 1..32000 || height !in 1..32000
+
+// The largest power of two that keeps the long side at or above 2,000 px. The decoded long side stays below 4,000 px.
 internal fun scanSample(width: Int, height: Int): Int {
-    require(width in 1..32000 && height in 1..32000 && width.toLong() * height <= 160_000_000)
+    require(width in 1..32000 && height in 1..32000)
     var sample = 1
-    while (maxOf(width, height) / (sample * 2) >= SCAN_EDGE) sample *= 2
+    while (maxOf(width, height) / (sample * 2) >= DECODE_EDGE) sample *= 2
     return sample
 }
+
+// A photo refused for a reason the user can act on. Its message is shown as it is.
+internal class ScanRefusal(message: String) : IllegalArgumentException(message)
 
 // Size of a decoded photo after it is scaled down to the scan edge. A smaller photo is not enlarged.
 internal fun scanFit(width: Int, height: Int): Pair<Int, Int> {
