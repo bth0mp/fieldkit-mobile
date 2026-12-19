@@ -43,7 +43,9 @@ internal class PdfFound(val pages: IntRange, val hits: List<PdfHit>)
 
 // Private reader values that must survive rotation and page changes. LibraryModel holds one instance.
 // Nothing here is written to storage.
-internal class PdfReaderState(private val app: Context, private val scope: CoroutineScope) {
+internal class PdfReaderState(private val request: suspend (PdfBook, Int, String) -> PdfResult, private val scope: CoroutineScope) {
+    constructor(app: Context, scope: CoroutineScope) : this({ book, number, text -> requestPdf(app, book, number, text) }, scope)
+
     var book by mutableStateOf<PdfBook?>(null)
         private set
     var query by mutableStateOf("")
@@ -79,10 +81,14 @@ internal class PdfReaderState(private val app: Context, private val scope: Corou
         job = scope.launch {
             val self = currentCoroutineContext().job
             try {
-                val result = requestPdf(app, target, group.first, text)
+                val result = request(target, group.first, text)
                 found = PdfFound(pdfRange(group.first, result.count), result.hits)
                 cursor = group.last + 1
-            } catch (e: CancellationException) { throw e }
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                failed = true
+            }
+            catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed = true }
             catch (_: OutOfMemoryError) { failed = true }
             finally { if (job === self) job = null }
