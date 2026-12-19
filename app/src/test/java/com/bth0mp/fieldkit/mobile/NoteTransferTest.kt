@@ -86,6 +86,60 @@ class NoteTransferTest {
         assertEquals("synthetic note", NoteTransfer.decrypt(bytes.inputStream(), "abc".toCharArray()))
     }
 
+    @Test fun roundTripsSeveralNotesInOrderAndRefusesEmptyOrOversizedNotebooks() {
+        val bodies = listOf("Newest 🌲\r\n第二行", "  middle  ", "oldest")
+        assertEquals(bodies, NoteTransfer.open(NoteTransfer.encryptAll(bodies, password).inputStream(), password))
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encryptAll(emptyList(), password) }
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encryptAll(List(101) { "note $it" }, password) }
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encryptAll(listOf("ok", " "), password) }
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encryptAll(listOf("ok"), "short".toCharArray()) }
+    }
+
+    @Test fun openReadsSingleNoteFilesAsOneNote() {
+        val current = NoteTransfer.encrypt("synthetic note", password)
+        assertEquals(listOf("synthetic note"), NoteTransfer.open(current.inputStream(), password))
+        assertEquals(listOf("synthetic note"), NoteTransfer.open(legacyFile("synthetic note", password).inputStream(), password))
+    }
+
+    @Test fun wrongPassphraseTruncationAndDamageRefuseEveryNote() {
+        val bytes = NoteTransfer.encryptAll(listOf("one", "two"), password)
+        assertThrows(AEADBadTagException::class.java) {
+            NoteTransfer.open(bytes.inputStream(), "other test passphrase".toCharArray())
+        }
+        for (bad in listOf(bytes.copyOf(40), bytes.copyOf(bytes.size - 1), bytes.copyOf(bytes.size - 16))) {
+            assertThrows(Exception::class.java) { NoteTransfer.open(bad.inputStream(), password) }
+        }
+        val changed = bytes.clone().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 1).toByte() }
+        assertThrows(AEADBadTagException::class.java) { NoteTransfer.open(changed.inputStream(), password) }
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.open(ByteArray(0).inputStream(), password) }
+    }
+
+    @Test fun anEmptyCountShortListOrTrailingByteIsRefused() {
+        assertThrows(IllegalArgumentException::class.java) {
+            NoteTransfer.open(sealedMany(byteArrayOf(0, 0, 0, 0), password).inputStream(), password)
+        }
+        val short = byteArrayOf(0, 0, 0, 2, 0, 0, 0, 3) + "one".toByteArray()
+        assertThrows(Exception::class.java) { NoteTransfer.open(sealedMany(short, password).inputStream(), password) }
+        val trailing = byteArrayOf(0, 0, 0, 1, 0, 0, 0, 3) + "one".toByteArray() + byteArrayOf(9)
+        assertThrows(IllegalArgumentException::class.java) {
+            NoteTransfer.open(sealedMany(trailing, password).inputStream(), password)
+        }
+        val valid = byteArrayOf(0, 0, 0, 1, 0, 0, 0, 3) + "one".toByteArray()
+        assertEquals(listOf("one"), NoteTransfer.open(sealedMany(valid, password).inputStream(), password))
+    }
+
+    // The version 2 layout with a chosen plaintext, so the reader's refusals can be tested.
+    private fun sealedMany(plain: ByteArray, passphrase: CharArray): ByteArray {
+        val header = ByteArray(33).also { SecureRandom().nextBytes(it) }
+        byteArrayOf(70, 75, 78, 84, 2).copyInto(header)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(passphrase, header.copyOfRange(5, 21), 600_000, 256)).encoded
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, header, 21, 12))
+        cipher.updateAAD(header)
+        return header + cipher.doFinal(plain)
+    }
+
     // The same version 1 layout as NoteTransfer.encrypt, written without the export length rule.
     private fun legacyFile(body: String, passphrase: CharArray): ByteArray {
         val header = ByteArray(33).also { SecureRandom().nextBytes(it) }

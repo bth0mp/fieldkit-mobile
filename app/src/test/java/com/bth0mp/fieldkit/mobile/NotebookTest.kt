@@ -1,9 +1,16 @@
 package com.bth0mp.fieldkit.mobile
 
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
+import java.io.File
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class NotebookTest {
+    @get:Rule val folder = TemporaryFolder()
+
     @Test fun pinsLeadWithoutChangingLibraryOrderOrLineNumbers() {
         val newer = Note(4, "valve")
         val other = Note(3, "hose", pinned = true)
@@ -93,5 +100,33 @@ class NotebookTest {
     @Test fun findsTheOriginalLineEvenAfterBlankLines() {
         val text = "Service record\r\n\r\nUse filter K42."
         assertEquals(3, matchingLine(text, " k42 "))
+    }
+
+    @Test fun onlyACorruptFileCountsAsDamageAndOnlyANewerOneIsRefused() {
+        assertEquals(NotebookProblem.Damaged, notebookProblem(SQLiteDatabaseCorruptException("file is not a database")))
+        assertEquals(NotebookProblem.Newer, notebookProblem(NewerNotebook()))
+        assertEquals(NotebookProblem.Unavailable, notebookProblem(SQLiteException("disk full")))
+        assertEquals(NotebookProblem.Unavailable, notebookProblem(java.io.IOException("gone")))
+    }
+
+    @Test fun damagedNotebookAndItsJournalMoveAsideTogetherAndNothingElseMoves() {
+        val database = folder.newFile("notebook.db").apply { writeText("damaged") }
+        folder.newFile("notebook.db-wal").writeText("journal")
+        folder.newFile("unrelated.txt").writeText("keep")
+        val kept = setAsideNotebook(database)
+        assertEquals(listOf("notebook.db.damaged", "notebook.db-wal.damaged"), kept.map { it.name })
+        assertFalse(database.exists())
+        assertEquals("damaged", kept[0].readText())
+        assertEquals("journal", kept[1].readText())
+        assertEquals("keep", File(folder.root, "unrelated.txt").readText())
+        assertTrue(setAsideNotebook(database).isEmpty())
+    }
+
+    @Test fun importsNeedRoomForEveryNoteAtOnce() {
+        assertTrue(roomFor(0, 100))
+        assertTrue(roomFor(99, 1))
+        assertFalse(roomFor(1, 100))
+        assertFalse(roomFor(99, 2))
+        assertFalse(roomFor(0, 0))
     }
 }

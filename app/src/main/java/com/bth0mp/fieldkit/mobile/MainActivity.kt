@@ -62,13 +62,11 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 22.dp)) {
                         val note = model.selected
                         val draft = model.draft
-                        val notes = model.notes
                         when {
                             draft != null -> Editor(model, draft, chat)
                             note != null -> Reader(model, note)
-                            notes != null -> Dashboard(model, notes, chat, books, maps)
-                            model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                            else -> Button(onClick = model::load) { Text("Retry") }
+                            // Always shown: a notebook problem is reported in Notes, not in place of the app.
+                            else -> Dashboard(model, model.notes.orEmpty(), chat, books, maps)
                         }
                     }
                     ChatSheets(chat, books)
@@ -92,16 +90,21 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
     val query = model.query
     val pinnedOnly = model.pinnedOnly
     val results = remember(notes, query, pinnedOnly) { noteResults(notes, query, pinnedOnly) }
+    val open = model.notes != null
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
             Heading("Notes") { TextButton(onClick = back) { Text("Library") } }
             OutlinedButton(onClick = linkPlace) { Text("Link a place") }
         }
+        model.kept?.let { name ->
+            item { Text("Damaged file kept as $name in the app's private database folder.", color = Violet) }
+        }
         model.checkpoint?.let { saved ->
             item { DraftReview(model, notes, saved) }
         }
-        if (notes.isEmpty()) {
+        if (!open) item { NotebookProblemPanel(model) }
+        else if (notes.isEmpty()) {
             item {
                 Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -147,12 +150,44 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
             }
         }
     }
+    if (!open) return
     NoteTransferAction(model)
-    if (notes.size < 100) {
+    if (notes.size < NOTE_LIMIT) {
         Button(onClick = { model.draft = "" }, modifier = Modifier.padding(vertical = 14.dp).fillMaxWidth().heightIn(min = 58.dp)) {
             Text("New note", fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     } else Text("Notebook full. Delete a note to add another.", Modifier.padding(vertical = 16.dp))
+}
+
+@Composable
+private fun NotebookProblemPanel(model: NotebookModel) {
+    var confirm by remember { mutableStateOf(false) }
+    Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Label("NOTEBOOK")
+            when {
+                model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                model.problem == NotebookProblem.Newer -> Text("These notes were saved by a newer version of the app. " +
+                    "Nothing was changed. Updating the app will open them.")
+                model.problem == NotebookProblem.Damaged -> Text("The notebook file is damaged, so these notes cannot be " +
+                    "opened. Nothing has been deleted. Retry first. If it still fails, start a new notebook. " +
+                    "The damaged file is kept on this phone.")
+                else -> Text("Could not open your notebook. Check free space and try again.")
+            }
+            OutlinedButton(onClick = model::load, enabled = !model.busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Retry")
+            }
+            if (model.problem == NotebookProblem.Damaged) {
+                OutlinedButton(onClick = { confirm = true }, enabled = !model.busy,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Start a new notebook") }
+            }
+        }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Start a new notebook?") },
+        text = { Text("The damaged file is not deleted. It is renamed in the app's private database folder and kept " +
+            "there. This app cannot open it. A new, empty notebook opens next.") },
+        confirmButton = { TextButton(onClick = { confirm = false; model.startNewNotebook() }) { Text("Start new") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 }
 
 @Composable
@@ -180,6 +215,10 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
             if (model.busy || model.draft != field.text || model.selected != note) null
             else TextShare.selection(note, field.text, selection.start, selection.end)
         }
+    }
+    if (model.notes == null) {
+        Text("Notes are not open, so this text cannot be saved yet.", color = Violet)
+        TextButton(onClick = model::load, enabled = !model.busy) { Text("Retry") }
     }
     OutlinedTextField(field, {
         if (!model.busy && writing == null) {
@@ -217,7 +256,7 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
             syncField(request.start + edit.replacement.length)
         }
     }
-    Button(onClick = model::save, enabled = valid && changed && !model.busy,
+    Button(onClick = model::save, enabled = valid && changed && !model.busy && model.notes != null,
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp)) {
         Text(if (note == null) "Save note" else "Save changes")
     }
@@ -234,7 +273,8 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
                 }
             },
             confirmButton = {
-                TextButton({ discard = false; model.park(note, draft, saved) }, enabled = valid && !model.busy) {
+                TextButton({ discard = false; model.park(note, draft, saved) },
+                    enabled = valid && !model.busy && model.notes != null) {
                     Text(if (saved == null) "Keep draft" else "Replace saved draft")
                 }
             },

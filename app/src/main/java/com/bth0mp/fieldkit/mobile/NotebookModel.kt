@@ -2,7 +2,9 @@ package com.bth0mp.fieldkit.mobile
 
 import android.app.Application
 import android.content.ContentValues
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
@@ -10,12 +12,44 @@ import androidx.compose.runtime.*
 import androidx.core.database.sqlite.transaction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class Note(val id: Long, val text: String, val revision: Long = 0, val pinned: Boolean = false)
+
+internal const val NOTE_LIMIT = 100
+private const val NOTEBOOK_FILE = "notebook.db"
+
+// A corrupt file is kept and reported. A file from a newer app is refused and left unchanged.
+// Anything else is shown as unavailable, so Retry can try again.
+internal enum class NotebookProblem { Damaged, Newer, Unavailable }
+
+internal class NewerNotebook : SQLiteException("Notebook was saved by a newer version of the app")
+
+internal fun notebookProblem(error: Throwable): NotebookProblem = when (error) {
+    is NewerNotebook -> NotebookProblem.Newer
+    is SQLiteDatabaseCorruptException -> NotebookProblem.Damaged
+    else -> NotebookProblem.Unavailable
+}
+
+internal fun roomFor(current: Int, incoming: Int) = incoming in 1..(NOTE_LIMIT - current)
+
+// The database and its journal files move aside together. Nothing is deleted.
+internal fun setAsideNotebook(database: File): List<File> = listOf("", "-wal", "-shm", "-journal")
+    .map { File(database.path + it) }
+    .filter { it.exists() }
+    .map { it.setAside() }
+
+// Android's default handler deletes a corrupt file. This one only closes the handle and keeps every file.
+private object KeepDamaged : DatabaseErrorHandler {
+    override fun onCorruption(db: SQLiteDatabase) {
+        if (db.isOpen) db.close()
+    }
+}
 
 internal fun vaultSourceNotes(app: Application, offset: Int): List<Note> = Store(app).use { store ->
     store.readableDatabase.rawQuery(
@@ -25,7 +59,7 @@ internal fun vaultSourceNotes(app: Application, offset: Int): List<Note> = Store
     }
 }
 
-private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 4) {
+private class Store(app: Application) : SQLiteOpenHelper(app, NOTEBOOK_FILE, null, 4, KeepDamaged) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
         addHistory(db)
@@ -38,6 +72,11 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
         if (oldVersion == 1) addHistory(db)
         if (oldVersion < 3) addPins(db)
         addDraft(db)
+    }
+
+    // Refuse without touching the file. Updating the app opens it again.
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw NewerNotebook()
     }
 
     private fun addDraft(db: SQLiteDatabase) {
@@ -112,9 +151,9 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
         it.executeUpdateDelete() == 1
     }
 
-    fun add(body: String): Note {
-        val values = ContentValues().apply { put("body", body) }
-        return Note(writableDatabase.insertOrThrow("notes", null, values), body)
+    // One transaction: every note is added or none is.
+    fun addAll(bodies: List<String>): List<Note> = writableDatabase.transaction {
+        bodies.map { body -> Note(insertOrThrow("notes", null, ContentValues().apply { put("body", body) }), body) }
     }
 
     fun remove(note: Note) {
@@ -128,6 +167,10 @@ private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", nul
 class NotebookModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
     var notes by mutableStateOf<List<Note>?>(null)
+        private set
+    internal var problem by mutableStateOf<NotebookProblem?>(null)
+        private set
+    var kept by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -190,15 +233,32 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     internal var checkpoint by mutableStateOf<EditorDraft?>(null)
         private set
 
-    fun load() = change({ store.read() to store.checkpoint() }) {
+    fun load() = change({ store.read() to store.checkpoint() }, { problem = notebookProblem(it) }) {
         notes = it.first
         checkpoint = it.second
+        problem = null
+    }
+
+    // Only for a damaged file. The damaged copy is kept under a new name, then an empty notebook opens.
+    internal fun startNewNotebook() {
+        if (problem != NotebookProblem.Damaged) return
+        change({
+            store.close()
+            val moved = setAsideNotebook(getApplication<Application>().getDatabasePath(NOTEBOOK_FILE))
+            Triple(moved.firstOrNull()?.name, store.read(), store.checkpoint())
+        }, { problem = notebookProblem(it) }) { (name, list, saved) ->
+            kept = name
+            notes = list
+            checkpoint = saved
+            problem = null
+        }
     }
 
     private val conflict = "Note or saved draft changed. Keep any live text safe and reopen the app to refresh."
 
     internal fun park(note: Note?, text: String, expected: EditorDraft?) {
-        if (draft != text || selected != note || expected != checkpoint || transfer != null || previous != null) return
+        if (draft != text || selected != note || expected != checkpoint || transfer != null || previous != null ||
+            notes == null) return
         change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
             if (saved == null) error = conflict else {
                 checkpoint = saved
@@ -238,7 +298,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     fun save() {
         val body = draft ?: return
         val note = selected
-        if (note == null) insert(body) { draft = null } else update(note, body)
+        if (note == null) insert(listOf(body)) { draft = null } else update(note, body)
     }
 
     internal fun previewPrevious() {
@@ -270,14 +330,19 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun insert(body: String, saved: () -> Unit) {
+    private fun insert(bodies: List<String>, saved: (Int) -> Unit) {
         val current = notes ?: return
-        if (!canSave(body) || current.size >= 100) return
-        change({ store.add(body) }) {
-            notes = listOf(it) + current
+        if (bodies.isEmpty() || !bodies.all(::canSave)) return
+        if (!roomFor(current.size, bodies.size)) {
+            error = "Not enough room. Notes hold up to $NOTE_LIMIT. Delete a note first."
+            return
+        }
+        // The file lists its newest note first. Insert backwards so that order survives the import.
+        change({ store.addAll(bodies.asReversed()) }) { added ->
+            notes = added.asReversed() + current
             query = ""
             pinnedOnly = false
-            saved()
+            saved(added.size)
         }
     }
 
@@ -294,6 +359,12 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun startExportAll() {
+        val all = notes ?: return
+        if (busy || transfer != null || draft != null || previous != null || selected != null || all.isEmpty()) return
+        transfer = NoteTransferStep.ExportAll(all)
+    }
+
     internal fun cancelTransfer() { if (!busy) transfer = null }
 
     internal fun openTransfer(uri: Uri?) {
@@ -303,8 +374,9 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     internal fun submitPassword(password: CharArray, confirmation: CharArray) {
         val step = transfer
+        val encrypting = step is NoteTransferStep.Export || step is NoteTransferStep.ExportAll
         val allowed = !busy && (step is NoteTransferStep.Unlock ||
-            step is NoteTransferStep.Export && NoteTransfer.confirmed(password, confirmation))
+            encrypting && NoteTransfer.confirmed(password, confirmation))
         confirmation.fill('\u0000')
         if (!allowed) {
             password.fill('\u0000')
@@ -312,12 +384,14 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         }
         runTransfer(password) {
             when (step) {
-                is NoteTransferStep.Export -> NoteTransferStep.Destination(NoteTransfer.encrypt(step.note.text, password))
+                is NoteTransferStep.Export -> NoteTransferStep.Destination(NoteTransfer.encrypt(step.note.text, password), 1, false)
+                is NoteTransferStep.ExportAll -> NoteTransferStep.Destination(
+                    NoteTransfer.encryptAll(step.notes.map { it.text }, password), step.notes.size, true)
                 is NoteTransferStep.Unlock -> {
                     require(step.uri.scheme == "content")
                     val resolver = getApplication<Application>().contentResolver
                     checkNotNull(resolver.openInputStream(step.uri)).use {
-                        NoteTransferStep.Review(NoteTransfer.decrypt(it, password))
+                        NoteTransferStep.Review(NoteTransfer.open(it, password))
                     }
                 }
                 else -> error("Invalid transfer step")
@@ -335,13 +409,14 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(step.bytes) }
             // Read the file back: a provider can drop or truncate a write without an error.
             val stored = runCatching { checkNotNull(resolver.openInputStream(uri)).use { NoteTransfer.matches(it, step.bytes) } }
-            if (stored.getOrNull() == true) NoteTransferStep.Exported else NoteTransferStep.Unverified
+            if (stored.getOrNull() == true) NoteTransferStep.Exported(step.count, step.all)
+            else NoteTransferStep.Unverified(step.all)
         }
     }
 
     internal fun saveReviewedNote() {
         val review = transfer as? NoteTransferStep.Review ?: return
-        insert(review.body) { transfer = null }
+        insert(review.bodies) { count -> transfer = NoteTransferStep.Added(count) }
     }
 
     private fun runTransfer(password: CharArray? = null, work: () -> NoteTransferStep) {
@@ -379,14 +454,18 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissError() { error = null }
 
-    private fun <T> change(operation: () -> T, success: (T) -> Unit) {
+    private fun <T> change(operation: () -> T, failure: (SQLiteException) -> Unit = {
+        error = "Could not access your notebook. Check free space and try again."
+    }, success: (T) -> Unit) {
         if (busy) return
         busy = true
         error = null
         viewModelScope.launch {
             try {
                 success(withContext(Dispatchers.IO) { operation() })
-            } catch (_: SQLiteException) {
+            } catch (e: SQLiteException) {
+                failure(e)
+            } catch (_: IOException) {
                 error = "Could not access your notebook. Check free space and try again."
             } finally {
                 busy = false
