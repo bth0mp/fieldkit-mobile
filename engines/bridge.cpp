@@ -233,9 +233,10 @@ struct SpeechAbort {
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstring file, jshortArray audio, jobject cancelled) {
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstring file, jshortArray audio,
+                                                  jstring language, jobject cancelled) {
     try {
-        ensure(file && audio && cancelled);
+        ensure(file && audio && language && cancelled);
         SpeechAbort abort;
         ensure(env->GetJavaVM(&abort.vm) == JNI_OK);
         auto cls = env->GetObjectClass(cancelled);
@@ -254,7 +255,7 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstr
         std::vector<float> samples(n);
         for (int i = 0; i < n; ++i) samples[i] = pcm[i] / 32768.f;
         setup();
-        Path path(env, file);
+        Path path(env, file), spoken(env, language);
         auto cp = whisper_context_default_params();
         cp.use_gpu = false;
         std::unique_ptr<whisper_context, decltype(&whisper_free)> ctx(
@@ -263,7 +264,9 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstr
         auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
         params.n_threads = 3;
         params.print_progress = params.print_realtime = params.print_timestamps = false;
-        params.language = "auto";
+        // Detecting the language runs the encoder a second time. A language the model knows skips that;
+        // anything else, including "auto", is detected.
+        params.language = whisper_lang_id(spoken.value) >= 0 ? spoken.value : "auto";
         params.translate = false;
         params.no_context = true;
         params.no_timestamps = true;
@@ -284,7 +287,8 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstr
     } catch (...) { fail(env); return nullptr; }
 }
 
-extern "C" JNIEXPORT void JNICALL
+// 0 = end token, 1 = length, 2 = sink cancelled, as for generate.
+extern "C" JNIEXPORT jint JNICALL
 Java_com_bth0mp_fieldkit_mobile_NativeCpu_describe(JNIEnv *env, jclass, jstring file, jstring projector,
         jbyteArray rgb, jint width, jint height, jbyteArray question, jobject sink) {
     try {
@@ -299,7 +303,7 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_describe(JNIEnv *env, jclass, jstring 
         env->GetByteArrayRegion(question, 0, n, reinterpret_cast<jbyte *>(q.data()));
         ensure(!env->ExceptionCheck() && q.find('<') == std::string::npos && q.find('\0') == std::string::npos);
         auto send = emitter(env, sink);
-        if (!send("", 0)) return;
+        if (!send("", 0)) return 2;
         setup();
         Path path(env, file), projection(env, projector);
         auto mp = llama_model_default_params();
@@ -332,12 +336,12 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_describe(JNIEnv *env, jclass, jstring 
         mtmd_input_text text{prompt.c_str(), prompt.size(), false, true};
         ensure(mtmd_tokenize(vision.get(), chunks.get(), &text, images, 1) == 0);
         ensure(mtmd_helper_get_n_tokens(chunks.get()) + limit <= context);
-        if (!send("", 0)) return;
+        if (!send("", 0)) return 2;
         llama_pos past = 0;
         ensure(mtmd_helper_eval_chunks(vision.get(), ctx.get(), chunks.get(), 0, 0, batch, true, &past) == 0);
-        if (!send("", 0)) return;
+        if (!send("", 0)) return 2;
         std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(), llama_sampler_free);
         ensure(sampler != nullptr);
-        generate(ctx, sampler, vocab, limit, send);
-    } catch (...) { fail(env); }
+        return generate(ctx, sampler, vocab, limit, send);
+    } catch (...) { fail(env); return 2; }
 }

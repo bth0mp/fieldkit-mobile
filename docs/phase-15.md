@@ -14,6 +14,8 @@ List numbers and bullets are ignored. Rows without letters are not counted. Insi
 
 Battery Off ignores Android Saver, Auto follows it, On always limits. Notes and selected-text writing show the effective cap before running: 128 when limited, 384 otherwise. A cutoff never produces an applicable edit. A model can still omit facts before an end token; review the suggestion.
 
+A chat, photo or dictation model is read in full and compared with its pinned SHA-256 the first time it is used after the app starts. After that the check is repeated only when the file’s size or time stamp changes. Reading the file before every reply took 68 ms (105 MB) to 689 ms (1,117 MB) on the Windows host.
+
 Models → Test on this phone → Compare 3 runs uses the same fixed question, greedy decoding and 48-token cap. Each run verifies the pinned SHA-256 and creates fresh context and sampler. Only this test keeps weights across calls. Stop, pause, memory pressure or leaving the dialog cancels work; a tight fit offers a single cold run instead. Cold means loading weights, not flushing the OS cache. Timings include verification; comparison totals exclude final weight release. RAM is the largest whole-process resident sample during output, not a continuous peak. Battery labels show policy, not energy consumption.
 
 RuntimeFixturesTest uses FIELDKIT_GGUF_FIXTURES and the matching host JNI library. RuntimePolicyTest covers both Saver states in every mode. One Windows CPU run, **not phone speeds** (cold/warm/warm; repeats = duplicate four-word windows on the blue prompt):

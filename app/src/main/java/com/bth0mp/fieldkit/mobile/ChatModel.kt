@@ -122,7 +122,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         answeringPhoto = true
         try {
             val result = withContext(Dispatchers.Default) {
-                describePhoto(root, photo.rgb(), photo.width, photo.height, question)
+                describePhoto(root, photo.rgb(), photo.width, photo.height, question).photoAnswer()
             }
             currentCoroutineContext().ensureActive()
             visionFiles.forEach(::success)
@@ -157,13 +157,22 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         else -> installed.any { it.sha == model.sha }
     }
 
+    // Off: dictation expects the phone's language, which is faster. On: the speech model detects it.
+    internal var detectSpeech by mutableStateOf(prefs.getBoolean("detectSpeech", false))
+        private set
+    internal fun detectSpeech(on: Boolean) {
+        detectSpeech = on
+        prefs.edit().putBoolean("detectSpeech", on).apply()
+    }
+
     internal suspend fun transcribe(pcm: ShortArray): String {
         check(dictating && voiceReady && audible(pcm) && canRun(voiceModel))
+        val language = dictationLanguage(detectSpeech, java.util.Locale.getDefault().language)
         val text = withContext(Dispatchers.Default) {
-            check(checkModel(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
+            check(checkModelOnce(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
             ensureActive()
             val decoding = coroutineContext.job
-            val bytes = NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm) { !decoding.isActive }
+            val bytes = NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm, language) { !decoding.isActive }
             ensureActive()
             bytes.decodeToString().trim()
         }

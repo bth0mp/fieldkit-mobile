@@ -13,13 +13,17 @@ final class NativeCpu {
     static native boolean retained();
     static native long residentBytes();
     static byte[] transcribe(String file, short[] pcm) {
-        return transcribe(file, pcm, () -> false);
+        return transcribe(file, pcm, "auto", () -> false);
     }
-    static byte[] transcribe(String file, short[] pcm, java.util.function.BooleanSupplier cancelled) {
-        return decodeSpeech(file, pcm, cancelled);
+    // A language code the speech model knows, such as "en". Anything else, including "auto", is detected,
+    // which takes about twice as long.
+    static byte[] transcribe(String file, short[] pcm, String language, java.util.function.BooleanSupplier cancelled) {
+        return decodeSpeech(file, pcm, language, cancelled);
     }
-    private static native byte[] decodeSpeech(String file, short[] pcm, java.util.function.BooleanSupplier cancelled);
-    static native void describe(String file, String projector, byte[] rgb, int width, int height,
-                                byte[] question, Sink sink);
+    private static native byte[] decodeSpeech(String file, short[] pcm, String language,
+                                              java.util.function.BooleanSupplier cancelled);
+    // 0 = end token, 1 = length, 2 = sink cancelled.
+    static native int describe(String file, String projector, byte[] rgb, int width, int height,
+                               byte[] question, Sink sink);
     private NativeCpu() {}
 }

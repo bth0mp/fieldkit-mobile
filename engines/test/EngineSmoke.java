@@ -37,11 +37,14 @@ public final class EngineSmoke {
         ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(audio);
         // Only whisper_full's abort callback polls this supplier. No timer or model-load race.
         var polls = new java.util.concurrent.atomic.AtomicInteger();
-        byte[] stopped = NativeCpu.transcribe(args[1], audio, () -> polls.incrementAndGet() >= 2);
+        byte[] stopped = NativeCpu.transcribe(args[1], audio, "auto", () -> polls.incrementAndGet() >= 2);
         if (polls.get() < 2 || stopped.length != 0) throw new AssertionError("Whisper abort failed");
         System.out.println("Whisper aborted during inference; checking fresh decode");
         String text = new String(NativeCpu.transcribe(args[1], audio), StandardCharsets.UTF_8);
         System.out.println(text);
         if (!text.toLowerCase(java.util.Locale.ROOT).contains("country")) throw new AssertionError("Speech not decoded");
+        // With the language named the speech model skips detection.
+        String named = new String(NativeCpu.transcribe(args[1], audio, "en", () -> false), StandardCharsets.UTF_8);
+        if (!named.toLowerCase(java.util.Locale.ROOT).contains("country")) throw new AssertionError("Speech not decoded in a named language");
     }
 }

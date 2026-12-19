@@ -52,6 +52,14 @@ class VisionTest {
         assertTrue('<' !in text && '\u0000' !in text && text.endsWith("café?"))
     }
 
+    // A photo answer stops at 96 tokens. The reader is told when that cut it.
+    @Test fun aPhotoAnswerCutAtTheLimitSaysSo() {
+        assertEquals("A red barn.", Generated("A red barn.", ReplyStop.Complete).photoAnswer())
+        val cut = Generated("A red barn beside a", ReplyStop.Length).photoAnswer()
+        assertTrue(cut.startsWith("A red barn beside a\n\n"))
+        assertTrue(cut.contains("Cut off at the length limit"))
+    }
+
     @Test fun checksumBeforePhotoInference() {
         val dir = java.nio.file.Files.createTempDirectory("vision-check").toFile()
         try {
@@ -62,8 +70,9 @@ class VisionTest {
             assertTrue(runCatching { describe() }.exceptionOrNull() is IllegalStateException)
             val fixtures = System.getenv("FIELDKIT_VISION_FIXTURES") ?: return
             visionFiles.forEach { java.io.File(fixtures, it.file).copyTo(it.location(dir)) }
-            val text = describe()
-            println("SmolVLM: $text")
+            val reply = describe()
+            val text = reply.text
+            println("SmolVLM: $text (${reply.stop})")
             assertTrue(text.contains("green", ignoreCase = true))
             java.io.RandomAccessFile(visionFiles.last().location(dir), "rw").use { it.writeByte(0) }
             assertTrue(runCatching { describe() }.exceptionOrNull() is IllegalStateException)

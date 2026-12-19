@@ -15,6 +15,20 @@ class DictationTest {
         assertFalse(voiceModel in setupOptions(null, setOf(voiceModel.sha)))
     }
 
+    // Naming the language saves the speech model a second pass over the clip.
+    @Test fun dictationNamesThePhoneLanguageUnlessDetectionIsOn() {
+        assertEquals("en", dictationLanguage(false, "en"))
+        assertEquals("es", dictationLanguage(false, "ES"))
+        assertEquals("auto", dictationLanguage(true, "en"))
+        // Codes Android still reports that the speech model knows under another name.
+        assertEquals("he", dictationLanguage(false, "iw"))
+        assertEquals("id", dictationLanguage(false, "in"))
+        assertEquals("no", dictationLanguage(false, "nb"))
+        assertEquals("tl", dictationLanguage(false, "fil"))
+        assertEquals("haw", dictationLanguage(false, "haw"))
+        for (odd in listOf("", "e", "en-US", "x1", "english")) assertEquals(odd, "auto", dictationLanguage(false, odd))
+    }
+
     @Test fun onlyAnAudibleBoundedClipCanReachWhisper() {
         assertFalse(audible(ShortArray(7999) { 500 }))
         assertFalse(audible(ShortArray(16000)))

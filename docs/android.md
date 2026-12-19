@@ -95,7 +95,7 @@ In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up t
 
 The table lists download sizes, not RAM requirements. Fieldkit checks the file before loading, then runs on the CPU. The 4,096-token window includes instructions, prior turns, sources and the reply. If a prompt is too long, reduce chat memory or shorten the question. Other GGUF files and templates are not supported.
 
-**To dictate**, download [Whisper Tiny Q5](https://huggingface.co/ggerganov/whisper.cpp) (33 MB) from **Models → Voice**. It does not replace your chat model. In **Chats**, tap the microphone, then **Start**. If Android asks for access, grant it only if you want to record and tap **Start** again. Tap **Finish** or wait up to 30 seconds. Speech recognition runs locally with automatic language detection. Check the draft, particularly names and numbers. It is not sent automatically.
+**To dictate**, download [Whisper Tiny Q5](https://huggingface.co/ggerganov/whisper.cpp) (33 MB) from **Models → Voice**. It does not replace your chat model. In **Chats**, tap the microphone, then **Start**. If Android asks for access, grant it only if you want to record and tap **Start** again. Tap **Finish** or wait up to 30 seconds. Speech recognition runs locally and expects your phone’s language. To speak another language, turn on **Detect the spoken language** in the microphone dialog; transcribing then takes longer. Check the draft, particularly names and numbers. It is not sent automatically.
 
 Audio is processed in memory, not saved to a file or uploaded. Cancel or leave the foreground to discard the clip; a transcription already running may finish computing, but its result is ignored. You can type normally without microphone access. Read aloud is a separate Android feature.
 
@@ -107,7 +107,7 @@ Audio is processed in memory, not saved to a file or uploaded. Cancel or leave t
 
 Fieldkit requests a local file from Android’s picker. It doesn’t use the camera, retain access, upload the photo or add this exchange to your history. Each question is independent. Close the dialog to clear the preview and answer. Cancel stops at an inference checkpoint, not necessarily immediately.
 
-Images are sampled to at most 512 pixels per side. Dimensions over 8192 pixels or aspect ratios over 6:1 are rejected. Replies stop at 96 tokens. This small model can misread text or invent details. Don’t rely on it for identification or safety decisions. Try it offline with a familiar photo before leaving Wi-Fi. The Home readiness check tests your active chat file, not vision.
+Images are sampled to at most 512 pixels per side. Dimensions over 8192 pixels or aspect ratios over 6:1 are rejected. Replies stop at 96 tokens, and an answer cut there says so. This small model can misread text or invent details. Don’t rely on it for identification or safety decisions. Try it offline with a familiar photo before leaving Wi-Fi. The Home readiness check tests your active chat file, not vision.
 
 ## Choosing a model
 

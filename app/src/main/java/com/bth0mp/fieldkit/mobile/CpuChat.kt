@@ -132,7 +132,9 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
                                     limit: Int, task: kotlin.coroutines.CoroutineContext, trial: Boolean,
                                     display: (String) -> Unit): Generated {
     task.ensureActive()
-    check(isGgufChat() && checkModel(root, this) { task.ensureActive() } == ModelCheck.Verified)
+    // The speed test reads the file on every run, so its timings stay comparable. A reply reads it once.
+    val verified = if (trial) checkModel(root, this) { task.ensureActive() } else checkModelOnce(root, this) { task.ensureActive() }
+    check(isGgufChat() && verified == ModelCheck.Verified)
     task.ensureActive()
     val buffer = ByteArrayOutputStream()
     // Text the user sent that already repeats (a list to tidy, a chant) may be repeated back.
