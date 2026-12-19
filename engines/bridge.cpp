@@ -77,11 +77,12 @@ int generate(Ctx &ctx, Chain &chain, const llama_vocab *vocab, int limit, Send s
         const int length = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, false);
         ensure(length >= 0);
         if (!send(piece, length)) return 2;
-        if (i + 1 == limit) break;
         ensure(llama_decode(ctx.get(), llama_batch_get_one(&token, 1)) == 0);
         if (seen) seen->push_back(token);
     }
-    return 1;
+    // The limit is reached. A reply that would have ended here by itself is complete, not cut off. The
+    // callers leave room for `limit` tokens after the prompt, so the last one fits in the context.
+    return llama_vocab_is_eog(vocab, llama_sampler_sample(chain.get(), ctx.get(), -1)) ? 0 : 1;
 }
 
 constexpr int window = 4096, chunk = 128;

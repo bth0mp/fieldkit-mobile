@@ -96,10 +96,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal suspend fun measure(model: LocalModel): PhoneResult = measure(model, false)
 
     internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
-        // The test starts from nothing: no model of ours is in memory while it runs.
+        check(transferIdle)
+        // The test starts from nothing: no model of ours is in memory while it runs, or when the fit is judged.
         keptReply.release()
         refresh()
-        check(transferIdle && model.canMeasure(present(model), fit(model)))
+        check(model.canMeasure(present(model), fit(model)))
         val mode = options.battery
         fun powerState(): String {
             val saving = power.isPowerSaveMode
@@ -129,9 +130,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal val photoFit get() = capacity.visionFit(savedHashes, visionFiles.all { it.sha in ran })
 
     internal suspend fun askPhoto(photo: android.graphics.Bitmap, question: String): String {
+        check(engineIdle)
         keptReply.release()
         refresh()
-        check(engineIdle && visionReady(savedHashes) && photoFit.allowed)
+        check(visionReady(savedHashes) && photoFit.allowed)
         answeringPhoto = true
         try {
             val result = withContext(Dispatchers.Default) {
@@ -566,6 +568,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun select(model: LocalModel) {
         if (model !in installed || busy) return
+        // What is kept belongs to the model that is being left.
+        if (model != active) keptReply.release()
         active = model
         prefs.edit().putString("model", model.key).apply()
         models = null
@@ -1043,7 +1047,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 val answer = withContext(Dispatchers.Default) {
                     if (model.isGgufChat()) {
                         val keep = getApplication<Application>().capacity()
-                            .keepsReply(settings.keepLoaded, current.temporary, model) { NativeCpu.kept() }
+                            .keepsReply(settings.keepLoaded, current.temporary, model) {
+                                keptModel.holds(model.location(root), NativeCpu.kept())
+                            }
                         val generated = model.generateGguf(root, settings, recalled, prompt, keep = keep) { output ->
                             request.preview(output)?.let { streaming = it }
                         }

@@ -91,6 +91,33 @@ class KeptReplyTest {
         assertFalse(phone(0).keeps(holding = false))
     }
 
+    // "Already loaded" holds for the model that is loaded. After a switch, the new model passes the room check again.
+    @Test fun whatIsLoadedCountsOnlyForItsOwnModelFile() {
+        val folder = java.nio.file.Files.createTempDirectory("kept").toFile()
+        try {
+            val first = java.io.File(folder, "a.gguf").apply { writeText("a") }
+            val other = java.io.File(folder, "b.gguf").apply { writeText("b") }
+            val kept = KeptModel()
+            assertFalse(kept.holds(first, loaded = true))
+            kept.started(first)
+            assertTrue(kept.holds(first, loaded = true))
+            assertFalse(kept.holds(other, loaded = true))
+            assertFalse(kept.holds(first, loaded = false))
+            // The same path with other content is another model.
+            first.writeText("changed")
+            assertFalse(kept.holds(first, loaded = true))
+            kept.started(first)
+            kept.released()
+            assertFalse(kept.holds(first, loaded = true))
+
+            val model = ggufChat.minBy { it.size }
+            val tight = Capacity(8_000_000_000, model.memoryBudget() - 1, 9_000_000_000, false)
+            kept.started(first)
+            assertTrue(tight.keepsReply(wanted = true, temporary = false, model) { kept.holds(first, loaded = true) })
+            assertFalse(tight.keepsReply(wanted = true, temporary = false, model) { kept.holds(other, loaded = true) })
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun keepingIsAReplySettingThatStartsOffAndBatteryLimitsLeaveItAlone() {
         assertFalse(ReplyOptions().keepLoaded)
         assertTrue(ReplyOptions(keepLoaded = true, battery = BatteryMode.On).forPower(false).keepLoaded)

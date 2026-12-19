@@ -180,7 +180,7 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 if (idle) {
                     VoiceChoice("Detect the spoken language", vm.detectSpeech, true, vm::detectSpeech)
                     Text(if (vm.detectSpeech) "Any language the speech model knows. Transcribing takes about twice as long."
-                        else "Expects ${java.util.Locale.getDefault().displayLanguage}, this phone’s language. Turn on to speak another language.")
+                        else "Expects ${java.util.Locale.getDefault().displayLanguage}, this phone’s language, or detects the language when the speech model does not know that one. Turn on to speak another language.")
                 }
                 if (idle && !run.conversation) TextButton({ run.conversation = true; run.status = "" }) { Text("Voice session") }
                 if (run.conversation) Text("Voice sends directly to this chat and saves the exchange. It uses reply settings and instructions, plus recent exchanges when memory is on. No attachments or saved facts are added. Earlier replies may repeat facts. End to choose context in Chats.")

@@ -193,16 +193,17 @@ internal data class Generated(val text: String, val stop: ReplyStop) {
 internal suspend fun LocalModel.generateGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
                                             limit: Int = options.ggufLimit, keep: Boolean = false,
                                             display: (String) -> Unit = {}) =
-    runVerified(root, options, history, prompt, limit, currentCoroutineContext(), false, keep, display)
+    runVerified(root, options, history, prompt, limit, currentCoroutineContext(), false, keep, display = display)
 
 // Synchronous: diagnostic calls must stay inside the native trial's stack frame.
+// `trial` lends the weights of a speed-test series and must run inside NativeCpu.trial. `timed` is any
+// speed-test run, single or in a series.
 internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
                                     limit: Int, task: kotlin.coroutines.CoroutineContext, trial: Boolean,
-                                    keep: Boolean = false, display: (String) -> Unit): Generated {
-    check(!(trial && keep))
+                                    keep: Boolean = false, timed: Boolean = trial, display: (String) -> Unit): Generated {
+    check(!(trial && keep) && (timed || !trial))
     task.ensureActive()
-    // The speed test reads the file on every run, so its timings stay comparable. A reply reads it once.
-    val verified = if (trial) checkModel(root, this) { task.ensureActive() } else checkModelOnce(root, this) { task.ensureActive() }
+    val verified = verifyForRun(root, this, timed) { task.ensureActive() }
     check(isGgufChat() && verified == ModelCheck.Verified)
     task.ensureActive()
     val buffer = ByteArrayOutputStream()
@@ -226,12 +227,13 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
     val heat = options.style.heat?.toFloat() ?: 0.0f
     val code = if (keep) {
         keptReply.begin()
+        keptModel.started(file)
         try {
-            NativeCpu.converse(file.absolutePath, file.length() * 31 + file.lastModified(), input, limit, heat,
-                options.repetition.factor, sink)
+            NativeCpu.converse(file.absolutePath, file.keepStamp(), input, limit, heat, options.repetition.factor, sink)
         } finally { keptReply.end() }
     } else {
-        // A reply that loads its own copy does not run beside a kept one.
+        // A reply that loads its own copy lets go of what is kept first. If a kept reply is still running,
+        // which the app's own one-at-a-time rule prevents, the kept copy goes when that reply ends.
         keptReply.release()
         NativeCpu.generate(file.absolutePath, input, limit, heat, options.repetition.factor, trial, sink)
     }

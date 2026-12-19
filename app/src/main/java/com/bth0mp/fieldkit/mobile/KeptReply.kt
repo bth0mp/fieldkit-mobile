@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import java.io.File
 import java.util.Timer
 import java.util.TimerTask
 
@@ -46,7 +47,21 @@ internal class IdleRelease(private val idle: Long, private val free: () -> Unit)
 // After a chat reply the model and its context stay loaded, so the next reply in the same chat decodes only
 // what is new. Process memory only. Released after two minutes without a reply, when the app leaves the
 // screen, and before anything else that needs the memory.
-internal val keptReply = IdleRelease(120_000) { NativeCpu.release() }
+internal val keptReply = IdleRelease(120_000) { keptModel.released(); NativeCpu.release() }
+
+// Changes when the file does. The engine compares it to know whether what it kept still belongs to the file.
+internal fun File.keepStamp() = length() * 31 + lastModified()
+
+// Which model file the kept context belongs to. "Already loaded" then means this model, not any model.
+internal class KeptModel {
+    @Volatile private var key: String? = null
+    private fun keyOf(file: File) = "${file.absolutePath}:${file.keepStamp()}"
+
+    fun started(file: File) { key = keyOf(file) }
+    fun released() { key = null }
+    fun holds(file: File, loaded: Boolean) = loaded && key == keyOf(file)
+}
+internal val keptModel = KeptModel()
 
 // Only when the reply settings ask for it, never for a temporary chat, and only with room to spare. What is
 // already loaded has been paid for and stays unless Android reports low memory.

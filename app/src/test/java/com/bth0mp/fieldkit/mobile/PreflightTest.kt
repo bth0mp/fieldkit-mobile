@@ -64,6 +64,17 @@ class PreflightTest {
         assertEquals(ModelCheck.Mismatch, checkModelOnce(folder.root, model) {})
     }
 
+    // A timed run reads the file every time, so the timings of a first and a later run compare. A reply reads it once.
+    @Test fun aTimedRunReadsTheFileEveryTime() {
+        model.location(folder.root).writeText("abc")
+        val before = modelReads.get()
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = true) {})
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = true) {})
+        assertEquals(2, modelReads.get() - before)
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = false) {})
+        assertEquals(2, modelReads.get() - before)
+    }
+
     @Test fun aCancelledCheckIsNotRemembered() {
         val bytes = ByteArray(512 * 1024)
         val large = model.copy(size = bytes.size.toLong())

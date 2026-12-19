@@ -30,13 +30,17 @@ class KeptReplyFixtureTest {
         assumeNotNull(source)
         for (model in models) {
             val file = File(source, model.file).copyTo(model.location(folder.root), overwrite = true)
+            var passed = false
             try {
                 runBlocking { block(model, folder.root) }
+                passed = true
             } finally {
                 keptReply.release()
                 NativeCpu.release()
                 // Windows refuses to delete a file that is still mapped, so this also shows the model was let go.
-                assertTrue(file.delete())
+                // Asserted only after a pass, so it cannot hide what the test itself reported.
+                val deleted = file.delete()
+                if (passed) assertTrue(deleted)
             }
         }
     }
@@ -46,7 +50,7 @@ class KeptReplyFixtureTest {
     private suspend fun LocalModel.ask(root: File, history: List<Turn>, prompt: String, keep: Boolean, limit: Int = 40) =
         generateGguf(root, greedy, history, prompt, limit, keep)
 
-    private fun LocalModel.stamp(root: File) = location(root).let { it.length() * 31 + it.lastModified() }
+    private fun LocalModel.stamp(root: File) = location(root).keepStamp()
 
     private fun text(run: (NativeCpu.Sink) -> Int): Pair<Int, String> {
         val out = java.io.ByteArrayOutputStream()

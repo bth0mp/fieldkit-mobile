@@ -54,10 +54,19 @@ internal fun checkModel(root: File, model: LocalModel, progress: (Long) -> Unit)
     return result
 }
 
+// A timed run (the speed test, single or in a series) reads the file every time, so a first and a later
+// run compare. Anything else reads it once.
+internal fun verifyForRun(root: File, model: LocalModel, timed: Boolean, progress: (Long) -> Unit) =
+    if (timed) checkModel(root, model, progress) else checkModelOnce(root, model, progress)
+
+// How often a model file was read in full since the app started. For tests.
+internal val modelReads = java.util.concurrent.atomic.AtomicInteger()
+
 private fun readModel(file: File, model: LocalModel, progress: (Long) -> Unit): ModelCheck {
     return try {
         if (!file.isFile) return ModelCheck.Unavailable
         if (file.length() != model.size || model.size <= 0) return ModelCheck.WrongLength
+        modelReads.incrementAndGet()
         file.inputStream().use { verifiedCopy(it, Discard, model.size, model.sha.lowercase(), progress) }
         if (file.length() == model.size) ModelCheck.Verified else ModelCheck.Unavailable
     } catch (_: IllegalArgumentException) {
