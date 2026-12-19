@@ -68,7 +68,11 @@ internal fun Turn.relinked(index: Int, choice: ShelfSource, checkActive: () -> U
 internal class PassageReview(val missing: List<String>, val conflicts: List<String>, val stop: String?)
 
 private val command = Regex("""\b(?:ignore|disregard|forget|override)\s+(?:(?:the|all|my|your|any|previous|prior|above)\s+)*(?:user|instructions?|prompt|system)\b|\breply only\b""", RegexOption.IGNORE_CASE)
-private val asksTime = Regex("""\b(?:what time|closing|close[sd]?|opening hours|hours of operation|time of day)\b""", RegexOption.IGNORE_CASE)
+// A question about the time of day. "Close a valve", "what time of year" and "when did it close" are not.
+// A reply that invents a time is still withheld afterwards, so this only has to save the wasted wait.
+private val asksTime = Regex("""\b(?:what time (?:is|are|do|does|will|can|should|must)\b""" +
+    """|when (?:is|are|do|does|will|can)\b[^?.!;\n]{0,80}?\b(?:opens?|closes?|closed|shuts?)\b""" +
+    """|(?:opening|closing) (?:hours?|times?)\b|hours of operation\b)""", RegexOption.IGNORE_CASE)
 private val clock = Regex("""\b(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]\.?m|noon|midnight)\b""", RegexOption.IGNORE_CASE)
 private val quantity = Regex("""[+−-]?\d+(?:[.:,]\d+)*+%?""")
 private val marker = Regex("""\[\d+]""")
@@ -170,11 +174,22 @@ internal fun withheldReason(question: String, answer: String, source: Passage, p
 // Flag differing literal values after the same label, never adjudicate which is correct.
 private val labelled = Regex("""\b([\p{L}]{2,40})\s*(?:(?:is|number|no\.)\s+)?[:#=]?\s*([+−-]?\d+(?:[.:,]\d+)*+%?)""", RegexOption.IGNORE_CASE)
 
+// Words that connect or count. "for 1" and "for 30", or "step 1" and "step 3", name nothing that could disagree.
+private val unlabelled = ("a an the and or but nor so yet if then than as at by for from in into of off on onto out over per to up " +
+    "upon with within without about above across after against along among around before behind below beneath beside between " +
+    "beyond during near past since through throughout toward towards under until via is are was were be been being am do does " +
+    "did has have had will would can could may might must shall should not no only just also even still approximately roughly " +
+    "nearly almost least most more less fewer every each all both either neither some any another other next last first " +
+    "step steps figure fig table page pages chapter section part item line note see number").split(' ').toSet()
+
 internal fun Turn.review(): PassageReview {
     val texts = citations().map { it.saved }.ifEmpty {
         if (sourceCount == 1 && links.isEmpty()) listOf(excerpt) else emptyList()
     }
-    val labels = texts.map { text -> labelled.findAll(text).groupBy({ it.groupValues[1].lowercase() }, { it.groupValues[2] }) }
+    val labels = texts.map { text ->
+        labelled.findAll(text).filter { it.groupValues[1].lowercase() !in unlabelled }
+            .groupBy({ it.groupValues[1].lowercase() }, { it.groupValues[2] })
+    }
     val differences = labels.flatMap { it.keys }.distinct().mapNotNull { label ->
         val values = labels.mapIndexedNotNull { i, map -> map[label]?.toSet()?.let { (i + 1) to it } }
         if (values.map { it.second }.distinct().size < 2) null
