@@ -65,12 +65,15 @@ internal fun localSources(notes: List<Note>, includeNotes: Boolean) = buildList 
     if (includeNotes) for (note in notes) add(ShelfSource("Note ${note.id}", text = { note.text }, identity = "note:${note.id}"))
 }
 
-private data class Candidate(val passage: Passage, val score: Int, val complete: Boolean)
+private data class Candidate(val passage: Passage, val score: Int, val complete: Boolean, val named: Boolean, val held: Int)
+// How many required words a span holds decides first. Generic words, closeness and the title break ties.
+private val ranking = compareByDescending<Candidate> { it.held }.thenByDescending { it.score }
 private val negation = Regex("""(?i)\b(no|not|never|without|except|avoid|cannot|neither|nor|excluding)\b|n['’]t\b""")
 private val words = Regex("[\\p{L}\\p{N}]+")
-private val filler = ("a an the is was were be been are do does did i my its me can could would should " +
+// "Without" and "not" decide that a question is negated (see negation). They are not words to look for.
+private val filler = ("a an the is was were be been are am do does did has have had will shall i my its me can could would should " +
     "of at from and to on for by in with about what how when where why who which this that it " +
-    "give tell please explain use used using you your during if there").split(' ').toSet()
+    "give tell please explain use used using you your during if there without not never cannot").split(' ').toSet()
 
 internal fun indexWords(text: String) = words.findAll(text).map { stem(it.value.lowercase()) }
 
@@ -80,20 +83,88 @@ private fun stem(word: String): String = when {
     else -> word
 }
 
+private fun vowelAt(word: String, i: Int) = word[i] in "aeiou" || (word[i] == 'y' && i > 0 && word[i - 1] !in "aeiou")
+
+// Vowel-then-consonant runs: 1 for "smok" and "boil", 2 for "preserv".
+private fun runs(word: String): Int {
+    var count = 0
+    var vowel = false
+    for (i in word.indices) {
+        val now = vowelAt(word, i)
+        if (vowel && !now) count++
+        vowel = now
+    }
+    return count
+}
+
+private fun endsShort(word: String) = word.length >= 3 && word.last() !in "wxy" && !vowelAt(word, word.length - 1) &&
+    vowelAt(word, word.length - 2) && !vowelAt(word, word.length - 3)
+
+// Nouns that only look like a verb form. "Herring" must not become "her".
+private val notVerbForms = setOf("herring", "earring", "evening")
+
 // Question morphology is deliberately separate from the on-disk phrase vocabulary.
-private fun root(token: String): String = when {
-    token.length >= 5 && token.endsWith("ie") -> token.dropLast(2) + "y"
-    token.length >= 6 && token.endsWith("ing") -> token.dropLast(3)
-    token.length >= 6 && token.endsWith("ed") -> token.dropLast(2)
-    token.length >= 6 && token.endsWith("che") -> token.dropLast(1)
-    else -> token
+// Both sides of a comparison go through here, so a result need not be a word, only the same for
+// "smoke", "smoked" and "smoking" and different for "plane" and "plan".
+private fun root(token: String): String {
+    if (token.length >= 5 && token.endsWith("ied")) return token.dropLast(3) + "y"
+    if (token.length >= 5 && token.endsWith("ie")) return token.dropLast(2) + "y"
+    val ending = when {
+        token in notVerbForms -> 0
+        token.length >= 6 && token.endsWith("ing") -> 3
+        token.length >= 5 && token.endsWith("ed") && !token.endsWith("eed") -> 2
+        else -> 0
+    }
+    if (ending > 0) {
+        val base = token.dropLast(ending)
+        return when {
+            base.none { it in "aeiouy" } -> token // string, shred
+            base.length >= 3 && base.last() == base[base.length - 2] && base.last() !in "aeioulszfd" -> base.dropLast(1) // stopp, tann
+            runs(base) == 1 && endsShort(base) -> base + "e" // smok, bak, fir
+            else -> base
+        }
+    }
+    // "Preservation" for "preserve", "fermentation" for "ferment". Only long stems: "foundation" is not "found".
+    if (token.length >= 11 && token.endsWith("ation")) return token.dropLast(5)
+    if (token.length >= 5 && token.endsWith("che")) return token.dropLast(1) // "matches" arrives as "matche"
+    if (token.length >= 4 && (token.endsWith("she") || token.endsWith("xe"))) return token.dropLast(1) // "ashes", "boxes"
+    if (token.length >= 5 && token.endsWith("e")) {
+        // The same stem its "-ing" form gives: "preserv", "creat", "hous". "Smoke" and "plane" keep their e,
+        // and so does "paste", which would otherwise become "past".
+        val base = token.dropLast(1)
+        if (runs(base) > 1 || (runs(base) == 1 && !endsShort(base) && !base.endsWith("st"))) return base
+    }
+    return token
+}
+
+// "What's" is "what is". The letters after the apostrophe are not a word of the question.
+private val irregular = mapOf("can" to "can", "won" to "will", "shan" to "shall")
+private val shortened = Regex("""\b(can|won|shan)['’]t\b|(?<=\p{L})(?:n['’]t|['’](?:s|d|re|ve|ll|m))\b""")
+private fun plainWords(question: String) = words.findAll(shortened.replace(question.lowercase()) {
+    irregular[it.groupValues[1]] ?: ""
+}).map { it.value }.toList()
+
+// Words about the asking, not the subject: an article on water filters need not say "build".
+// Never add a word that could name a thing, a place or an amount.
+private val generic = ("make made build built create produce prepare perform get got obtain start begin began keep kept " +
+    "need want find found work best good way ways kind").split(' ').map { root(stem(it)) }.toSet()
+
+// Every word a passage can be scored on, and the ones it must hold to be offered as evidence.
+private class Terms(val all: Set<String>, val required: Set<String>)
+
+private fun terms(tokens: Set<String>): Terms {
+    val all = tokens.map(::root).toSet()
+    return Terms(all, (all - generic).ifEmpty { all })
 }
 
 private fun questionTokens(question: String): Set<String> {
-    val raw = words.findAll(question.lowercase()).map { it.value }.toList()
+    val raw = plainWords(question)
     val genericWork = raw.firstOrNull() == "how" && raw.lastOrNull() == "work" && raw.any { it == "do" || it == "does" }
     return raw.filterNot { it in filler || it == "so" || (genericWork && it == "work") }.map(::stem).toSet()
 }
+
+private fun titleTerms(title: String) = words.findAll(title.substringBefore(" · ").lowercase()).map { it.value }
+    .filterNot { it in filler }.map { root(stem(it)) }.toList()
 
 // Text extracted from HTML may end with lists of related titles or references.
 // They can contain every query word without providing an explanatory passage.
@@ -107,12 +178,15 @@ private fun contentLimit(body: String): Int {
 }
 
 // Score one contiguous span. Partial coverage can inform suggestions, never a source bundle.
-private fun excerpt(document: Passage, terms: Set<String>, checkActive: () -> Unit, budget: Int = 950): Candidate? {
+// A required word counts three times a generic one, so "build ... water ... filter" in a text about
+// camp chores does not outrank the text on water filters.
+private fun excerpt(document: Passage, terms: Terms, checkActive: () -> Unit, budget: Int = 950): Candidate? {
     val title = document.title
     val body = document.body
     val width = budget - 2 // reserve space for surrogate pairs at both ends
     val contentEnd = contentLimit(body)
-    val adjacent = terms.zipWithNext()
+    val required = terms.required
+    val adjacent = required.zipWithNext()
     val last = mutableMapOf<String, Int>()
     var best = -1
     var covered = 0
@@ -122,24 +196,26 @@ private fun excerpt(document: Passage, terms: Set<String>, checkActive: () -> Un
     for (word in words.findAll(body)) {
         if (n++ % 256 == 0) checkActive()
         val term = root(stem(word.value.lowercase()))
-        if (term !in terms) continue
+        if (term !in terms.all) continue
         val end = word.range.last + 1
         last[term] = word.range.first
         last.entries.removeAll { end - it.value > minOf(940, width) }
         if (last.isEmpty()) continue
         val start = last.values.min()
-        val ordered = last.size == terms.size && adjacent.all { (a, b) -> last.getValue(a) < last.getValue(b) }
-        val score = last.size * 3000 + 950 - (end - start) +
+        val held = last.keys.count { it in required }
+        val ordered = held == required.size && adjacent.all { (a, b) -> last.getValue(a) < last.getValue(b) }
+        val score = held * 3000 + (last.size - held) * 1000 + 950 - (end - start) +
             (if (ordered) 100 else 0) + (if (end <= contentEnd) 1100 else 0)
-        if (score > best) {
+        // Required words decide first. Several generic words together must not pull the span away from them.
+        if (held > covered || (held == covered && score > best)) {
             best = score
-            covered = last.size
+            covered = held
             from = start
             to = end
         }
-        if (terms.size == 1) break
+        if (terms.all.size == 1) break
     }
-    if (covered == 0 || (budget < 950 && covered < terms.size)) return null
+    if (covered == 0 || (budget < 950 && covered < required.size)) return null
     var start = ((from + to - width) / 2).coerceIn(0, (body.length - width).coerceAtLeast(0))
     var end = minOf(body.length, start + width)
     if (budget < 950) {
@@ -153,13 +229,15 @@ private fun excerpt(document: Passage, terms: Set<String>, checkActive: () -> Un
         budget < 950 -> "$title · excerpt +$start"
         else -> "$title · from character ${start + 1}"
     }
-    val titleWords = indexWords(title.substringBefore(" · ")).map(::root).toList()
-    val overlap = titleWords.distinct().count { it in terms }
-    val bonus = if (titleWords == terms.toList()) 1600 else 400 * overlap / terms.size
-    val complete = covered == terms.size && to <= contentEnd &&
-        (terms.size != 2 || overlap > 0 || to - from <= 240)
-    if (!complete && overlap == 0 && covered * 2 < terms.size) return null
-    return Candidate(document.slice(label, start, end), best + bonus, complete)
+    val named = titleTerms(title).distinct()
+    val overlap = named.count { it in required }
+    // The question names this article when every word of its title is in the question.
+    val about = overlap > 0 && named.all { it in terms.all }
+    val bonus = if (about) 2000 + 1000 * named.size else 400 * overlap / required.size
+    val complete = covered == required.size && to <= contentEnd &&
+        (required.size != 2 || overlap > 0 || to - from <= 240)
+    if (!complete && overlap == 0 && covered * 2 < required.size) return null
+    return Candidate(document.slice(label, start, end), best + bonus, complete, about, covered)
 }
 
 internal fun sourcePrompt(source: Passage?, question: String): String {
@@ -172,13 +250,16 @@ internal fun sourcePrompt(source: Passage?, question: String): String {
     return "$instruction\n$prefix${source.body.take(950)}\nQuestion: $question"
 }
 
+// The specific words of the question that no passage holds, in any of the forms retrieval accepts.
+// Generic words are reported only when the question has nothing else.
 internal fun missingQuestionWords(question: String, passages: List<String>): List<String> {
-    val present = passages.asSequence().flatMap { indexWords(it) }.toSet()
-    return words.findAll(question.lowercase()).map { it.value }
-        .filterNot { it in filler || stem(it) in present }.distinct().take(5).toList()
+    val present = passages.asSequence().flatMap { indexWords(it) }.map(::root).toSet()
+    val asked = plainWords(question).filterNot { it in filler }.distinct()
+    val specific = asked.filterNot { root(stem(it)) in generic }.ifEmpty { asked }
+    return specific.filterNot { root(stem(it)) in present }.take(5)
 }
 
-private fun questionTerms(question: String) = questionTokens(question).map(::root).toSet()
+private fun questionTerms(question: String) = terms(questionTokens(question))
 
 internal fun Evidence.select(query: String, question: String, picks: Set<Int>): Passage? {
     val packet = chooseSources(query, matches, picks) ?: return null
@@ -192,7 +273,7 @@ internal fun chooseSources(question: String, matches: List<Passage>, selected: S
     if (picks.any { it.suggestionOnly } || negation.containsMatchIn(question)) return null
     if (picks.size == 1) return picks.single()
     val terms = questionTerms(question)
-    if (terms.isEmpty()) return null
+    if (terms.all.isEmpty()) return null
     val budget = sourceBudget(picks.size) / picks.size
     return numberedSources(picks.map { p ->
         excerpt(p, terms, {}, budget)?.takeIf { it.complete }?.passage ?: return null
@@ -209,11 +290,15 @@ internal fun numberedSources(parts: List<Passage>): Passage {
         partialSearch = parts.any { it.partialSearch }, suggestionOnly = parts.any { it.suggestionOnly })
 }
 
+// Articles read per archive for one question: body candidates, then the four best titles.
+private const val BODY_CANDIDATES = 16
+
 internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive: () -> Unit = {}): Evidence {
     val tokens = questionTokens(question)
-    val terms = tokens.map(::root).toSet()
-    if (terms.isEmpty()) return Evidence(emptyList(), 0, false)
-    if (terms.size > 32 || terms.any { it.length > 128 }) return Evidence(emptyList(), 0, true)
+    val terms = terms(tokens)
+    if (terms.all.isEmpty()) return Evidence(emptyList(), 0, false)
+    if (terms.all.size > 32 || terms.all.any { it.length > 128 }) return Evidence(emptyList(), 0, true)
+    val specific = tokens.filterTo(linkedSetOf()) { root(it) in terms.required }
     val negative = negation.containsMatchIn(question)
     var unavailable = 0
     var limited = false
@@ -224,10 +309,10 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
         // For mechanism questions a passing mention in an unrelated article is weak.
         val incidental = document.links.singleOrNull()?.edition?.isNotEmpty() == true &&
             question.trimEnd('?', ' ').endsWith(" work", true) && "work" !in tokens &&
-            indexWords(document.title.substringBefore(" · ")).none { root(it) in terms }
+            titleTerms(document.title).none { it in terms.all }
         val ranked = if (candidate.complete && !negative && !incidental) best else weak
         ranked.add(candidate)
-        ranked.sortByDescending { it.score }
+        ranked.sortWith(ranking)
         if (ranked.size > 3) { ranked.removeAt(3); limited = true }
     }
     for (source in sources) {
@@ -238,42 +323,53 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
                 consider(source.document(source.name, requireNotNull(source.text).invoke()))
                 continue
             }
-            // Keep the existing index vocabulary. A bounded alternate lookup catches
-            // common endings when strict AND has no candidates. Never expand the file set.
+            // Keep the existing index vocabulary: each lookup asks for whole indexed words, all of them.
+            // Never expand the file set.
             val candidates = linkedSetOf<Archive.Article>()
             try {
-                val indexed = source.findBodies?.invoke(archive, tokens)
-                if (indexed == null || indexed.limited) limited = true
+                fun lookup(wanted: Set<String>): BodyMatches? {
+                    checkActive()
+                    val found = source.findBodies?.invoke(archive, wanted)
+                    if (found == null || found.limited) limited = true
+                    return found
+                }
+                val indexed = lookup(tokens)
                 if (indexed != null) {
                     candidates.addAll(indexed.articles)
-                    if (candidates.isEmpty()) {
-                        val alternate = when {
-                            terms != tokens -> terms
-                            terms.size > 1 -> setOf(terms.maxBy { it.length })
-                            else -> setOf(terms.single() + "ing")
-                        }
-                        checkActive()
-                        val extra = source.findBodies?.invoke(archive, alternate)
-                        if (extra == null || extra.limited) limited = true
-                        if (extra != null) candidates.addAll(extra.articles)
+                    // The article on the subject may not say "build" or "make".
+                    if (specific != tokens) lookup(specific)?.let { candidates.addAll(it.articles) }
+                    if (candidates.isEmpty() && terms.required != specific) {
+                        lookup(terms.required)?.let { candidates.addAll(it.articles) }
+                    }
+                    if (candidates.isEmpty() && specific.size > 1) {
+                        // No article holds every word. Use the word found in the fewest articles, not the longest.
+                        val rarest = specific.take(8).mapNotNull { word -> lookup(setOf(word)) }
+                            .filter { it.articles.isNotEmpty() }.minByOrNull { if (it.limited) Int.MAX_VALUE else it.articles.size }
+                        if (rarest != null) candidates.addAll(rarest.articles)
+                    }
+                    if (candidates.isEmpty() && specific.size == 1) {
+                        val word = specific.single()
+                        lookup(setOf((if (word.endsWith("e")) word.dropLast(1) else word) + "ing"))?.let { candidates.addAll(it.articles) }
                     }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { unavailable++ }
-            // Include title candidates even when the strict index lookup returned zero.
+            val bodies = candidates.take(BODY_CANDIDATES)
+            if (bodies.size < candidates.size) limited = true
+            // Include title candidates even when the index lookups returned nothing.
+            // A title made only of words from the question comes before one that shares a word.
             val titles = mutableListOf<Pair<Archive.Article, Int>>()
             archive.scanTitles("", Int.MAX_VALUE, checkActive) { item, _ ->
-                val title = indexWords(item.name).map(::root).toSet()
-                val overlap = title.count { it in terms }
+                val title = titleTerms(item.name).toSet()
+                val overlap = title.count { it in terms.required }
                 if (overlap > 0) {
-                    val rank = overlap * 1000 - title.size
+                    val rank = (if (title.all { it in terms.all }) 100_000 else 0) + overlap * 1000 - title.size
                     titles.add(item to rank)
                     titles.sortByDescending { it.second }
                     if (titles.size > 4) { titles.removeAt(4); limited = true }
                 }
             }
-            candidates.addAll(titles.map { it.first })
-            for (item in candidates) {
+            for (item in (bodies + titles.map { it.first }).distinct()) {
                 checkActive()
                 try {
                     consider(source.document("${item.name} · ${source.name}", archive.read(item), archive, item))
@@ -285,6 +381,10 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
         catch (_: OutOfMemoryError) { unavailable++; limited = true; break }
     }
     checkActive()
-    val suggestions = weak.take(3 - best.size).map { it.passage.copy(suggestionOnly = true) }
+    // The article the question names is always offered, at least to read, even when three
+    // other passages are selectable.
+    val shown = weak.take(3 - best.size)
+    val named = weak.firstOrNull { it.named }?.takeIf { it !in shown && best.none { match -> match.named } }
+    val suggestions = (shown + listOfNotNull(named)).map { it.passage.copy(suggestionOnly = true) }
     return Evidence(best.map { it.passage }, unavailable, limited || suggestions.size < weak.size, suggestions)
 }
