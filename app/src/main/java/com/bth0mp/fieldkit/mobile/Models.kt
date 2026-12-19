@@ -1,9 +1,15 @@
 package com.bth0mp.fieldkit.mobile
 
 import java.io.*
+import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import javax.net.ssl.HttpsURLConnection
+
+internal const val USER_AGENT = "FieldkitAI/0.1"
+
+// Every request opens through here, so no call site can send Android's default agent (phone model and build).
+internal fun openFieldkitConnection(url: URL): HttpURLConnection =
+    (url.openConnection() as HttpURLConnection).apply { setRequestProperty("User-Agent", USER_AGENT) }
 
 private val segment = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,160}")
 fun safeRepo(id: String) = id.split('/').let { it.size == 2 && it.all(segment::matches) }
@@ -25,7 +31,7 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
         check(!location(root).exists() || location(root).length() != size)
         pinTransfer(root)
         val url = URL("https://huggingface.co/$repo/resolve/$revision/$file")
-        val connection = url.openConnection() as HttpsURLConnection
+        val connection = openFieldkitConnection(url)
         connection.connectTimeout = 20000
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept-Encoding", "identity")

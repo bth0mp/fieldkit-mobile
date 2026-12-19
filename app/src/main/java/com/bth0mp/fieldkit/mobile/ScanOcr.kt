@@ -8,7 +8,6 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.*
 import java.io.*
 import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 
 private const val ENGLISH_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata"
@@ -57,7 +56,7 @@ internal class ScanOcr(private val context: Context) {
         check(problem() == null)
         val folder = checkNotNull(english.parentFile)
         check(folder.isDirectory || folder.mkdirs())
-        val connection = URL(ENGLISH_URL).openConnection() as HttpsURLConnection
+        val connection = openFieldkitConnection(URL(ENGLISH_URL))
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
