@@ -2,6 +2,12 @@ package com.bth0mp.fieldkit.mobile
 
 import com.github.luben.zstd.Zstd
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
+import org.jsoup.select.NodeTraversor
+import org.jsoup.select.NodeVisitor
 import java.io.File
 import java.io.FileInputStream
 import java.io.DataInputStream
@@ -310,21 +316,70 @@ class Archive(private val open: () -> FileInputStream) {
         }
     }
 
-    private fun decode(item: Article, block: ByteBuffer, targets: MutableSet<String>? = null): String {
+    // The stored text of an entry, before a page is reduced to plain text.
+    internal fun source(item: Article): String = open().use { f ->
+        require(f.block(0, 80) == header)
+        stored(item, cluster(f, item.cluster))
+    }
+
+    private fun stored(item: Article, block: ByteBuffer): String {
         require(item.blob >= 0)
         val table = block.getInt(0)
         require(table in 8..block.limit() && item.blob < table / 4 - 1)
         val start = block.getInt(item.blob * 4)
         val end = block.getInt(item.blob * 4 + 4)
         require(start in table..end && end <= block.limit() && end - start <= 1024 * 1024)
-        val raw = block.array().decodeToString(start, end)
-        return if (!item.html) raw else Jsoup.parse(raw).apply {
-            select("script, style, nav, footer, .mw-editsection, .noprint").remove()
-            if (targets != null && selectFirst("base[href]") == null) {
-                body().select("a[href]").take(256).forEach { anchor ->
-                    if (targets.size < 40) localTarget(item.key, anchor.attr("href"))?.let(targets::add)
-                }
-            }
-        }.body().wholeText().lineSequence().map { it.trim() }.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return block.array().decodeToString(start, end)
     }
+
+    private fun decode(item: Article, block: ByteBuffer, targets: MutableSet<String>? = null): String {
+        val raw = stored(item, block)
+        if (!item.html) return raw
+        val page = readable(raw)
+        if (targets != null && page.selectFirst("base[href]") == null) {
+            page.body().select("a[href]").take(256).forEach { anchor ->
+                if (targets.size < 40) localTarget(item.key, anchor.attr("href"))?.let(targets::add)
+            }
+        }
+        return pageText(page)
+    }
+}
+
+internal fun readable(html: String): Document =
+    Jsoup.parse(html).apply { select("script, style, nav, footer, .mw-editsection, .noprint").remove() }
+
+private val blankLines = Regex("\\n{3,}")
+private val lineBlocks = ("p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr section article aside header " +
+    "footer main blockquote pre figure figcaption hr address details summary center form fieldset").split(' ').toSet()
+private val cells = setOf("td", "th")
+private const val NONE = '\u0000'
+
+// Text nodes are joined as written, so "H<sub>2</sub>O" stays one word. A line break is added only where
+// two blocks would run their words together ("<p>bones</p><p>there</p>"), and a space between table cells.
+// Zero-width spaces and soft hyphens are dropped: they are break hints inside a word, not part of it.
+internal fun pageText(page: Document): String {
+    val text = StringBuilder()
+    var gap = NONE
+    fun edge(node: Node) {
+        when ((node as? Element)?.normalName()) {
+            in lineBlocks -> gap = '\n'
+            in cells -> if (gap == NONE) gap = ' '
+        }
+    }
+    NodeTraversor.traverse(object : NodeVisitor {
+        override fun head(node: Node, depth: Int) {
+            if (node is TextNode) {
+                val words = node.wholeText.filterNot { it == '\u200B' || it == '\u00AD' }
+                if (words.isEmpty()) return
+                if (gap != NONE && text.isNotEmpty() && !text.last().isWhitespace() && !words[0].isWhitespace()) text.append(gap)
+                gap = NONE
+                text.append(words)
+            } else if (node is Element && node.normalName() == "br") {
+                text.append('\n')
+                gap = NONE
+            } else edge(node)
+        }
+        override fun tail(node: Node, depth: Int) = edge(node)
+    }, page.body())
+    return text.lineSequence().map { it.trim() }.joinToString("\n").replace(blankLines, "\n\n").trim()
 }
