@@ -241,6 +241,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (vm.draft.length > 1500) Text("Limit: 1,500 characters", color = Violet, maxLines = 1)
     // Send is off while other model work runs. Say which, next to the field, also with the keyboard open.
     else if (vm.draft.isNotBlank() && !(vm.rendering && !vm.temporary)) vm.sendWait?.let { Text(it, color = Quiet, fontSize = 13.sp) }
+    // Text that draft recovery put back after a restart. It was never sent, or its reply was never saved.
+    if (vm.restored) Text("Restored by draft recovery. Not sent.", color = Quiet, fontSize = 13.sp)
     val tight = compact || typing || largeType
     Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
         modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {

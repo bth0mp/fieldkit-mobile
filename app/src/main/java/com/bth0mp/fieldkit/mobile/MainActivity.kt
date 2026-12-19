@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             chat.pauseForLeaving()
             books.pauseForLeaving()
-            model.keepOnStop()
+            // Unsaved text reaches storage only while Home draft recovery is on.
+            model.keepOnStop(books.recovery.enabled)
         }
         super.onStop()
     }
@@ -266,26 +267,28 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
     }
     if (discard) {
         val saved = model.checkpoint
+        // A draft the app wrote for this same edit when it stopped is not "the saved draft" to warn about.
+        val kept = saved.takeUnless(model::isAutomatic)
         AlertDialog(onDismissRequest = { discard = false }, title = { Text("Leave editor?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Keep one draft in the private, unencrypted notebook. Review it in Notes after restart. Discard edits loses only this session’s changes.")
-                    if (saved != null) {
+                    if (kept != null) {
                         Text("Keeping this draft will replace the saved draft below. This cannot be undone.", color = Violet)
-                        Text(saved.body)
+                        Text(kept.body)
                     }
                 }
             },
             confirmButton = {
                 TextButton({ discard = false; model.park(note, draft, saved) },
                     enabled = valid && !model.busy && model.notes != null) {
-                    Text(if (saved == null) "Keep draft" else "Replace saved draft")
+                    Text(if (kept == null) "Keep draft" else "Replace saved draft")
                 }
             },
             dismissButton = {
                 Column {
                     TextButton({ discard = false }) { Text("Keep editing") }
-                    TextButton({ model.draft = null }, enabled = !model.busy) { Text("Discard edits") }
+                    TextButton({ model.discardEdits() }, enabled = !model.busy) { Text("Discard edits") }
                 }
             })
     }

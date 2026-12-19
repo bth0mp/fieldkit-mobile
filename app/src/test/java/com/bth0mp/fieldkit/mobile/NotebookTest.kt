@@ -168,14 +168,57 @@ class NotebookTest {
     @Test fun stoppingTheAppWritesOnlyAChangedSavableEditAndNeverReplacesASavedDraft() {
         val saved = Note(5, "valve\nstep")
         val draft = EditorDraft(5, 0, "valve\nstep\nnew")
-        assertTrue(stopWritesDraft(saved, saved.text + "\nnew", null))
-        assertFalse(stopWritesDraft(saved, saved.text, null))
-        assertFalse(stopWritesDraft(saved, saved.text + "\nnew", draft))
-        assertFalse(stopWritesDraft(saved, " \n ", null))
-        assertFalse(stopWritesDraft(saved, null, null))
-        assertFalse(stopWritesDraft(saved, "x".repeat(MAX_LENGTH + 1), null))
-        assertTrue(stopWritesDraft(null, "new note", null))
-        assertFalse(stopWritesDraft(null, "", null))
+        assertTrue(stopWritesDraft(true, saved, saved.text + "\nnew", null, null))
+        assertFalse(stopWritesDraft(true, saved, saved.text, null, null))
+        assertFalse(stopWritesDraft(true, saved, saved.text + "\nnew", draft, null))
+        assertFalse(stopWritesDraft(true, saved, " \n ", null, null))
+        assertFalse(stopWritesDraft(true, saved, null, null, null))
+        assertFalse(stopWritesDraft(true, saved, "x".repeat(MAX_LENGTH + 1), null, null))
+        assertTrue(stopWritesDraft(true, null, "new note", null, null))
+        assertFalse(stopWritesDraft(true, null, "", null, null))
+    }
+
+    // Drafts stay in memory unless draft recovery is on (docs/android.md). The stop-time write follows that switch.
+    @Test fun stoppingTheAppWritesNothingWhileDraftRecoveryIsOff() {
+        val saved = Note(5, "valve\nstep")
+        assertFalse(stopWritesDraft(false, saved, saved.text + "\nnew", null, null))
+        assertFalse(stopWritesDraft(false, null, "new note", null, null))
+    }
+
+    // The draft the app wrote by itself follows the edit. A draft the user kept is never replaced.
+    @Test fun anAutomaticDraftIsUpdatedAtTheNextStopAndAKeptDraftIsNot() {
+        val note = Note(5, "valve")
+        val auto = EditorDraft(5, 0, "valve one")
+        assertTrue(stopWritesDraft(true, note, "valve one two", auto, auto))
+        assertFalse("nothing new to write", stopWritesDraft(true, note, "valve one", auto, auto))
+        val kept = EditorDraft(5, 0, "kept by hand")
+        assertFalse(stopWritesDraft(true, note, "valve one two", kept, null))
+        assertFalse(stopWritesDraft(true, note, "valve one two", kept, auto))
+    }
+
+    // Saving or discarding the edit removes the draft the app wrote for it. Any other draft stays.
+    @Test fun theAutomaticDraftGoesWithItsEdit() {
+        val auto = EditorDraft(5, 0, "valve one")
+        assertEquals(auto, autoDraftToDrop(checkpoint = auto, auto = auto))
+        assertNull(autoDraftToDrop(checkpoint = EditorDraft(5, 0, "kept by hand"), auto = auto))
+        assertNull(autoDraftToDrop(checkpoint = auto, auto = null))
+        assertNull(autoDraftToDrop(checkpoint = null, auto = auto))
+    }
+
+    // Which draft is automatic is remembered across a restart by a fingerprint, never by the text.
+    @Test fun theMarkOfAnAutomaticDraftDoesNotHoldItsText() {
+        val draft = EditorDraft(5, 2, "the gate code is 4471")
+        assertFalse(draft.mark().contains("4471"))
+        assertFalse(draft.mark().contains("gate"))
+        assertTrue(draft.mark().length in 32..64)
+        assertEquals(draft.mark(), EditorDraft(5, 2, "the gate code is 4471").mark())
+        assertNotEquals(draft.mark(), draft.copy(body = "the gate code is 4472").mark())
+        assertNotEquals(draft.mark(), draft.copy(noteId = null).mark())
+        assertNotEquals(draft.mark(), draft.copy(revision = 3).mark())
+        assertEquals(draft, automaticDraft(draft, draft.mark()))
+        assertNull(automaticDraft(draft, null))
+        assertNull(automaticDraft(draft.copy(body = "changed"), draft.mark()))
+        assertNull(automaticDraft(null, draft.mark()))
     }
 
     @Test fun notesLabelsSayUnavailableInsteadOfZeroWhileTheNotebookIsClosed() {

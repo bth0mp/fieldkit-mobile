@@ -64,6 +64,8 @@ internal class DraftFile(private val file: File, private val sync: (FileOutputSt
         else check(read() == expected)
         Files.deleteIfExists(temp.toPath())
         Files.deleteIfExists(file.toPath())
+        // The unsent Chats message is kept under the same switch and goes with it.
+        Files.deleteIfExists(unsentFile(file).toPath())
     }
 }
 

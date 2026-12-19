@@ -437,6 +437,16 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var running: Conversation? = null
     val busy get() = pending.isNotEmpty()
 
+    // With Home draft recovery on, the message being written and a sent question that has no reply yet are
+    // kept on this phone, so they come back if the app's process ends. Never from a temporary chat.
+    // Declared above init: restoreUnsent() runs from there and uses these before its first pause.
+    private val unsent = UnsentMessage(File(app.noBackupFilesDir, DRAFTS_FILE))
+    // One write at a time, in the order asked for.
+    private val unsentIO = Dispatchers.IO.limitedParallelism(1)
+    private var restoredText by mutableStateOf<String?>(null)
+    // File time of each chat as it was read. A chat that is saved again is taken out, and then lists on top.
+    private val chatTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     init {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { clearInterruptedImport(root) }
@@ -452,6 +462,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             finally { imageWorking = false }
         }
         startChats()
+        restoreUnsent()
     }
 
     // Start-up reads the newest chats, then pinned and project chats beyond them. Other chats wait in olderChats.
@@ -474,9 +485,6 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             catch (_: Exception) { listFailed = true }
         }
     }
-
-    // File time of each chat as it was read. A chat that is saved again is taken out, and then lists on top.
-    private val chatTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // Reads one batch on Dispatchers.IO. A file that cannot be read is kept for Try again, never moved.
     private suspend fun readChatBatch(files: List<File>) {
@@ -819,6 +827,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     // The app left the screen. Downloads run only in the visible app; an import keeps running.
     internal fun pauseForLeaving() {
+        keepUnsent()
         if (importing) return
         val job = transfer ?: return
         if (pausesTransfer(job.isActive, importing)) leftDownload = batch
@@ -945,6 +954,25 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         streaming = ""
         savingReply = false
         unsaved = null
+        keepUnsent()
+    }
+
+    // True until the restored text is changed or sent.
+    internal val restored get() = restoredText != null && draft == restoredText
+
+    internal fun keepUnsent() {
+        val text = unsentText(temporary, draft, pending)
+        viewModelScope.launch(unsentIO + NonCancellable) { runCatching { unsent.keep(text) } }
+    }
+
+    private fun restoreUnsent() {
+        viewModelScope.launch {
+            val text = withContext(unsentIO) { runCatching { unsent.take() }.getOrNull() } ?: return@launch
+            if (draft.isEmpty() && !busy && !temporary) {
+                draft = text
+                restoredText = text
+            }
+        }
     }
 
     private suspend fun publish(updated: ThreadLog) {
@@ -1159,6 +1187,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val request = PartialReplyChoice(originalDraft, model.name, ref, project)
         generation = request
         pending = question; draft = ""; source = ref; streaming = ""
+        // Before the model runs: a long reply is when Android is most likely to end the app.
+        keepUnsent()
         job = viewModelScope.launch {
             var published = false
             var keeping = false

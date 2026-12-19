@@ -38,7 +38,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal val pdf = PdfReaderState(app, viewModelScope)
     internal val home = HomeComposer()
     internal val comparison = PassageComparison()
-    internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, "home-drafts-v1")), viewModelScope)
+    internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, DRAFTS_FILE)), viewModelScope)
         .apply { load() }
     internal var attaching by mutableStateOf(false)
     internal var page by mutableStateOf(Page.Home)

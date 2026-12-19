@@ -60,9 +60,21 @@ internal fun notesHint(notes: List<Note>?): String? = when {
     else -> null
 }
 
-// On stop, an unsaved change is written only if that replaces no saved draft. An unchanged note is never written.
-internal fun stopWritesDraft(note: Note?, body: String?, saved: EditorDraft?) =
-    saved == null && body != null && body != note?.text.orEmpty() && canSave(body)
+// On stop, an unsaved change is written only while draft recovery is on: drafts stay in memory otherwise.
+// It is written over no draft, or over the draft the app itself wrote for this edit. A draft the user kept
+// is never replaced, and an unchanged note is never written.
+internal fun stopWritesDraft(recovery: Boolean, note: Note?, body: String?, saved: EditorDraft?, auto: EditorDraft?) =
+    recovery && body != null && body != note?.text.orEmpty() && canSave(body) &&
+        (saved == null || (saved == auto && saved.body != body))
+
+// The draft that goes when its edit is saved or discarded: only the one the app wrote by itself.
+internal fun autoDraftToDrop(checkpoint: EditorDraft?, auto: EditorDraft?): EditorDraft? = checkpoint?.takeIf { it == auto }
+
+// Remembers across a restart which draft the app wrote by itself. A fingerprint, never the text.
+internal fun EditorDraft.mark(): String = fingerprint("$noteId\u0000$revision\u0000$body")
+
+internal fun automaticDraft(checkpoint: EditorDraft?, mark: String?): EditorDraft? =
+    checkpoint?.takeIf { mark != null && it.mark() == mark }
 
 // The database and its journal files move aside under one suffix. The journal files move first and the
 // database last, so no journal is left beside a missing database. The list starts with the database. Nothing is deleted.
@@ -255,14 +267,27 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         if (!busy && selected == note && transfer == null && previous == null && draft == null) draft = note.text
     }
 
-    init { load() }
-
     internal var checkpoint by mutableStateOf<EditorDraft?>(null)
         private set
+
+    // The draft the app wrote by itself when it stopped during an edit. It follows that edit: updated at the next
+    // stop, removed when the edit is saved or discarded. Its mark survives a restart. A kept draft never has one.
+    private val marks = app.getSharedPreferences("notebook", 0)
+    private var autoKept: EditorDraft? = null
+    internal fun isAutomatic(draft: EditorDraft?) = draft != null && draft == autoKept
+
+    // After the three properties above: load() fills them.
+    init { load() }
+
+    private fun rememberAuto(draft: EditorDraft?) {
+        autoKept = draft
+        marks.edit().apply { if (draft == null) remove("autoDraft") else putString("autoDraft", draft.mark()) }.apply()
+    }
 
     fun load() = change({ store.read() to store.checkpoint() }, { problem = notebookProblem(it) }) {
         notes = it.first
         checkpoint = it.second
+        autoKept = automaticDraft(it.second, marks.getString("autoDraft", null))
         problem = null
     }
 
@@ -279,6 +304,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             opened.onSuccess { (list, saved) ->
                 notes = list
                 checkpoint = saved
+                rememberAuto(null)
                 problem = null
             }.onFailure { problem = notebookProblem(it) }
         }
@@ -292,6 +318,8 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
             if (saved == null) error = conflict else {
                 checkpoint = saved
+                // Kept by the user: from now on the app leaves it alone.
+                rememberAuto(null)
                 if (draft == text && selected == note) {
                     draft = null
                     selected = null
@@ -301,13 +329,31 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Called when the app stops. The editor stays open, so the text is still there on return.
-    internal fun keepOnStop() {
+    // `recovery` is the Home draft recovery switch: without it nothing unsaved is written.
+    internal fun keepOnStop(recovery: Boolean) {
         val text = draft ?: return
         val note = selected
         val expected = checkpoint
-        if (busy || notes == null || transfer != null || previous != null || !stopWritesDraft(note, text, expected)) return
+        if (busy || notes == null || transfer != null || previous != null ||
+            !stopWritesDraft(recovery, note, text, expected, autoKept)) return
         change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
-            if (saved == null) error = conflict else checkpoint = saved
+            if (saved == null) error = conflict else {
+                checkpoint = saved
+                rememberAuto(saved)
+            }
+        }
+    }
+
+    // Leave editor → Discard edits. The draft the app wrote for this edit goes too: the user chose to discard it.
+    internal fun discardEdits() {
+        if (busy) return
+        draft = null
+        val auto = autoDraftToDrop(checkpoint, autoKept) ?: return
+        change({ store.writeCheckpoint(auto, null) }) { removed ->
+            if (removed) {
+                checkpoint = null
+                rememberAuto(null)
+            }
         }
     }
 
@@ -329,17 +375,29 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     internal fun discard(saved: EditorDraft) {
         if (!idleFor(saved)) return
         change({ store.writeCheckpoint(saved, null) }) { removed ->
-            if (removed) checkpoint = null else error = conflict
+            if (removed) {
+                checkpoint = null
+                rememberAuto(null)
+            } else error = conflict
         }
     }
 
     internal var previous by mutableStateOf<String?>(null)
         private set
 
+    // Saving the edit also removes the draft the app wrote for it, in the same step.
     fun save() {
         val body = draft ?: return
         val note = selected
-        if (note == null) insert(listOf(body)) { draft = null } else update(note, body)
+        val auto = autoDraftToDrop(checkpoint, autoKept)
+        if (note == null) insert(listOf(body), auto) { draft = null } else update(note, body, auto)
+    }
+
+    private fun dropped(auto: EditorDraft?) {
+        if (auto != null && checkpoint == auto) {
+            checkpoint = null
+            rememberAuto(null)
+        }
     }
 
     internal fun previewPrevious() {
@@ -357,9 +415,12 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         update(selected ?: return, previous ?: return)
     }
 
-    private fun update(note: Note, body: String) {
+    private fun update(note: Note, body: String, auto: EditorDraft? = null) {
         if (body == note.text || !canSave(body)) return
-        change({ note.revise(body) { _, _, text -> store.replace(note, text) } }) { saved ->
+        change({
+            val saved = note.revise(body) { _, _, text -> store.replace(note, text) }
+            saved to (saved != null && auto != null && store.writeCheckpoint(auto, null))
+        }) { (saved, removed) ->
             if (saved == null) {
                 error = "Note changed or missing. Nothing saved. Copy any draft before reopening the app."
             } else {
@@ -367,11 +428,12 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
                 selected = saved
                 draft = null
                 previous = null
+                if (removed) dropped(auto)
             }
         }
     }
 
-    private fun insert(bodies: List<String>, saved: (Int) -> Unit) {
+    private fun insert(bodies: List<String>, auto: EditorDraft? = null, saved: (Int) -> Unit) {
         val current = notes ?: return
         if (bodies.isEmpty() || !bodies.all(::canSave)) return
         if (!roomFor(current.size, bodies.size)) {
@@ -379,10 +441,11 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // The file lists its newest note first. Insert backwards so that order survives the import.
-        change({ store.addAll(bodies.asReversed()) }) { added ->
+        change({ store.addAll(bodies.asReversed()).let { it to (auto != null && store.writeCheckpoint(auto, null)) } }) { (added, removed) ->
             notes = added.asReversed() + current
             query = ""
             pinnedOnly = false
+            if (removed) dropped(auto)
             saved(added.size)
         }
     }
