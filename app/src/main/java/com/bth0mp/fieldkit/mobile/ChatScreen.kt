@@ -72,6 +72,10 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
+// Lines the message field may grow to. The keyboard or large type gets four.
+internal fun composerLines(compact: Boolean, keyboardOrLargeType: Boolean): Int =
+    if (keyboardOrLargeType) 4 else if (compact) 1 else 3
+
 @Composable
 fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
     SecureWhileTemporary(vm.temporary)
@@ -214,7 +218,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             androidx.compose.foundation.text.BasicTextField(vm.draft, { if (!vm.busy && !vm.reviewing && vm.thread.id == work.id) vm.draft = it },
                 Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Chat message" }
                     .padding(vertical = if (tight) 5.dp else 13.dp),
-                maxLines = if (tight) 1 else 3, readOnly = vm.organizing || vm.reviewing,
+                maxLines = composerLines(compact, typing || largeType), readOnly = vm.organizing || vm.reviewing,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", Modifier.clearAndSetSemantics {}, color = Quiet, maxLines = 1); inner() }
