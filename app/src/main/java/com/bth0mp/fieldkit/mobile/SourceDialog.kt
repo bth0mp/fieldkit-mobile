@@ -66,7 +66,7 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                 PdfOriginal(citation, citation.link.pdfPage)
             } else key(citation, books.files, books.linked, notes) {
                 val sources = remember { books.sources() + localSources(notes, true) }
-                LibraryOriginal(citation, sources)
+                ScanOriginal(citation) { LibraryOriginal(citation, sources) }
             }
         }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
 }

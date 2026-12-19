@@ -1,0 +1,161 @@
+package com.bth0mp.fieldkit.mobile
+
+import java.io.File
+import java.util.concurrent.CancellationException
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ScanPageTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val first = ScanBox(2, 1, 98, 22)
+    private val second = ScanBox(2, 32, 98, 52)
+    private val lines = listOf(ScanLine(first, "Close the valve", 94), ScanLine(second, "at 8O psi", 41))
+    private fun page() = ScanPage("Manual", 100, 120, "OCR", lines)
+    private val image = "synthetic pixels".toByteArray()
+
+    @Test fun straightenFitsTheWholePageWithinTheSameBound() {
+        val scale = straightenScale(1200, 1800, 8f)
+        assertTrue(scale in 0.8f..0.95f)
+        assertEquals(scale, straightenScale(1800, 1200, -8f), .001f)
+        assertEquals(1f, straightenScale(1000, 500, 0f), 0f)
+        assertThrows(IllegalArgumentException::class.java) { straightenScale(10, 20, Float.NaN) }
+    }
+
+    @Test fun stalePdfKeepsOnlyThePinnedSnapshotAndRejectsRecordTampering() {
+        val pdf = temp.newFile("fixture.pdf").apply { writeText("%PDF-old") }
+        val store = ScanStore(temp.root, temp.root)
+        val page = page().copy(kind = "PDF text", lines = listOf(lines.first()), pdf = ScanPdf(pdf.name, 3, scanDigest(pdf)))
+        val saved = store.save(page, image)
+        val key = saved.document.links.single().key
+        assertFalse(saved.stale)
+        pdf.writeText("%PDF-new")
+        val old = store.find(key)!!
+        assertTrue(old.stale)
+        assertArrayEquals(image, old.image())
+        assertEquals(3, old.page.pdf!!.number)
+        File(saved.dir, "record").appendText("tampered")
+        assertThrows(IllegalArgumentException::class.java) { store.find(key) }
+        var warning = false
+        assertTrue(store.entries { warning = true }.isEmpty())
+        assertTrue(warning)
+    }
+
+    @Test fun sampleBeforeDecodeAndHandleMirroredSideways() {
+        assertEquals(8, scanSample(12000, 8000))
+        assertEquals(1, scanSample(1280, 800))
+        assertThrows(IllegalArgumentException::class.java) { scanSample(Int.MAX_VALUE, 100) }
+        assertEquals(90 to false, scanOrientation(6))
+        assertEquals(-90 to true, scanOrientation(7))
+        assertThrows(IllegalArgumentException::class.java) { first.checkSize(50, 100) }
+    }
+
+    @Test fun noIndexUntilApprovalAndCancellationLeavesNothing() {
+        val store = ScanStore(temp.root)
+        assertFalse(page().ready)
+        assertTrue(lines[1].copy(confidence = 100).needsCheck)
+        assertTrue(lines[0].copy(confidence = 20).needsCheck)
+        assertThrows(IllegalArgumentException::class.java) { store.save(page(), image) }
+        val unclear = page().copy(lines = listOf(lines[1].copy(unclear = true)))
+        assertFalse(unclear.body.contains("8O"))
+        assertTrue(unclear.body.contains("unclear"))
+        assertThrows(CancellationException::class.java) { store.save(unclear, image) { throw CancellationException() } }
+        assertTrue(store.entries().isEmpty())
+    }
+
+    @Test fun editedNumberRoundTripsAndSearchOpensOnlyItsRegion() {
+        val store = ScanStore(temp.root)
+        val corrected = page().copy(lines = listOf(lines.first(), lines.last().copy(edit = "at 80 psi", checked = true)))
+        store.save(corrected, image)
+        val entry = ScanStore(temp.root).entries().single()
+        assertEquals("at 8O psi", entry.page.lines.last().raw)
+        assertEquals("at 80 psi", entry.page.lines.last().edit)
+        val sources = listOf(ShelfSource("guide", text = { "maximum 80 psi" }), entry.source)
+        assertEquals(2, searchShelf(sources, "80 psi").hits.size)
+        assertTrue(searchShelf(sources, "8O psi").hits.isEmpty())
+        val quote = entry.document.slice("pressure", corrected.body.indexOf("80"), corrected.body.length)
+        val citation = Citation(decodeLinks(quote.links.encodeLinks()).single(), quote.body)
+        assertEquals(listOf(second), entry.regions(citation))
+        assertTrue(entry.regions(Citation(citation.link, "90 psi")).isEmpty())
+        assertArrayEquals(image, entry.image())
+        entry.picture.writeText("replacement")
+        assertThrows(IllegalArgumentException::class.java) { entry.image() }
+        store.remove(entry)
+        assertTrue(store.entries().isEmpty())
+    }
+
+    @Test fun sameNameAndLengthIsNotSameEdition() {
+        val pdf = temp.newFile("manual.pdf").apply { writeText("%PDF-A") }
+        val edition = ScanPdf(pdf.name, 2, scanDigest(pdf))
+        assertTrue(edition.current(temp.root))
+        pdf.writeText("%PDF-B")
+        assertFalse(edition.current(temp.root))
+        pdf.delete()
+        assertFalse(edition.current(temp.root))
+    }
+
+    @Test fun draftIsSeparateAndEditingInvalidatesPreviousCheck() {
+        val store = ScanStore(temp.root)
+        val reviewed = lines.last().copy(checked = true)
+        val changed = reviewed.revise("at 90 psi")
+        assertTrue(changed.pending)
+        assertEquals(reviewed.raw, changed.raw)
+        val next = page().copy(lines = listOf(changed))
+        store.keep(page(), image)
+        store.keep(next, image)
+        val reload = ScanStore(temp.root)
+        assertEquals(next, reload.restore()!!.page)
+        assertTrue(reload.entries().isEmpty())
+        reload.discard()
+        assertNull(store.restore())
+    }
+
+    @Test fun phraseAcrossLinesPinsBothBoxesAfterRestartAndCannotRebind() {
+        val store = ScanStore(temp.root)
+        val revised = page().copy(lines = lines.map { it.copy(checked = true) })
+        val entry = store.save(revised, image)
+        val range = revised.matches("VALVE at").single()
+        val passage = entry.document.slice("test", range.first, range.last + 1)
+        val turn = Turn("where", "answer", "model", passage.title, passage.body, links = decodeLinks(passage.links.encodeLinks()))
+        val citation = turn.citations().single()
+        val restarted = ScanStore(temp.root)
+        assertEquals(listOf(first, second), restarted.find(citation.link.key)!!.regions(citation))
+        assertEquals(listOf(second), entry.regions(Citation(entry.document.links.single().copy(start = 16, length = 9), "at 8O psi")))
+        store.remove(entry)
+        store.save(revised, image)
+        assertNull(restarted.find(citation.link.key))
+    }
+
+    @Test fun invalidBlockPipeAndOverlongTextFailClosed() {
+        fun block(count: Int, right: Int, text: String): List<ScanLine> {
+            val bytes = java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(bytes).use {
+                it.writeInt(count); it.writeInt(0); it.writeInt(0); it.writeInt(right); it.writeInt(10); it.writeUTF(text)
+            }
+            return java.io.DataInputStream(bytes.toByteArray().inputStream()).scanBlocks(40, 20)
+        }
+        assertEquals("text", block(1, 40, "text").single().raw)
+        assertThrows(IllegalArgumentException::class.java) { block(1, 41, "text") }
+        assertThrows(IllegalArgumentException::class.java) { block(SCAN_LINES + 1, 10, "text") }
+        assertThrows(IllegalArgumentException::class.java) { block(1, 40, "x".repeat(PDF_TEXT + 1)) }
+    }
+
+    @Test fun canceledSetupPreservesPreviousFileAndRemovesPartial() {
+        val pack = temp.newFile("eng.traineddata").apply { writeText("old") }
+        var calls = 0
+        assertThrows(CancellationException::class.java) {
+            installEnglish(ByteArray(65536).inputStream(), pack) { if (++calls == 2) throw CancellationException() }
+        }
+        assertEquals("old", pack.readText())
+        assertEquals(listOf(pack), temp.root.listFiles()!!.toList())
+    }
+
+    @Test fun truncatedOversizedAndWrongLanguagePackAreRejected() {
+        val pack = File(temp.root, "eng.traineddata")
+        for (size in listOf(0, 4113087, 4113088, 4113089)) {
+            assertThrows(IllegalArgumentException::class.java) { installEnglish(ByteArray(size).inputStream(), pack) {} }
+            assertFalse(pack.exists())
+        }
+    }
+}

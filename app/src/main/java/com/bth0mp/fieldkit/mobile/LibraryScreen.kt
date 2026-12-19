@@ -150,6 +150,21 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         vm.page = Page.Chats
         return null
     }
+    val scans = vm.scans
+    LaunchedEffect(pdf, scans.visible) { if (!pdf && !scans.visible) scans.refresh() }
+    if (scans.visible && (!vm.attaching || scans.opened != null)) {
+        ScanScreen(scans, vm.attaching) { passage ->
+            val failure = if (vm.attaching) {
+                vm.home.attach(passage)
+                vm.attaching = false
+                vm.page = Page.Home
+                null
+            } else attachToChat(passage)
+            if (failure == null) { scans.visible = false; scans.opened = null }
+            failure
+        }
+        return
+    }
     if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
         PdfReader(vm.comparison, ::attachToChat) { pdf = false }
@@ -229,7 +244,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
         val picks = vm.searchFiles
-        val all = remember(vm.files, vm.linked) { vm.sources() }
+        val all = remember(vm.files, vm.linked, scans.entries) { vm.sources() + scans.entries.map { it.source } }
         val scope = remember(all, picks) { ShelfScope(all, picks) }
         val prompt = when {
             picks != null -> "Search selected files"
@@ -269,6 +284,12 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val list = rememberLazyListState()
         LaunchedEffect(picks, q) { list.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (scans.indexWarning.isNotBlank()) item { Text(scans.indexWarning, color = Violet) }
+            if (q.isEmpty() && !vm.attaching) item {
+                OutlinedButton(scans::enter, Modifier.fillMaxWidth(), enabled = !vm.busy) {
+                    Text("Scan or import · photos and PDF pages (${scans.entries.size})")
+                }
+            }
             if (all.isNotEmpty() || picks != null) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ choosing = true }, Modifier.weight(1f), enabled = !vm.busy) {
@@ -379,12 +400,18 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 item {
                     when {
                         q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
-                        load != null -> ShelfControls(load, !vm.busy)
+                        load != null -> {
+                            Text("Search covers approved scans, text, titles and indexed articles", color = Quiet, fontSize = 13.sp)
+                            ShelfControls(load, !vm.busy)
+                        }
                     }
                 }
                 if (result != null) {
                     items(result.hits) { hit ->
-                        Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                            val scan = scans.entries.firstOrNull { it.source.identity == hit.source.identity }
+                            if (scan != null) scans.open(scan, q) else vm.open(hit)
+                        }.padding(vertical = 8.dp)) {
                             Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text("${hit.book} · ${hit.source.shelfLabel}", color = Violet, fontSize = 13.sp)
                             hit.preview?.let { Text(it, color = Quiet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
