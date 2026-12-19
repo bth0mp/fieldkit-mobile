@@ -44,7 +44,7 @@ internal fun ModelAdvice(capacity: Capacity, pick: LocalModel?, close: () -> Uni
                 Text(pick?.let { "Start with ${it.name} for chat. ${it.advice()}. Allow about ${ramLabel(it.memoryBudget(), true)} of available RAM." }
                     ?: "No clear chat pick. Close unused apps, check storage and try again.")
                 Text("Smallest chat file: ${small.name} (${small.label}). For more languages, try the Multilingual filter. Language quality varies.")
-                Text("Low, Medium and High describe memory demand, not answer quality. RAM estimates include working space. ‘Ran here’ means the model produced output on this phone. For installed GGUF chat models, tap Test speed to time a short reply without using your chats.")
+                Text("Low, Medium and High describe memory demand, not answer quality. RAM estimates include working space. ‘Ran here’ means the model produced output on this phone. For installed GGUF chat models, tap Test on this phone to time a short reply without using your chats.")
                 Text("Smart puts the suggested chat model and likely fits first. Other sorts rank each section by repository. Downloads cover 30 days across all files. Trending uses Hugging Face’s score, then downloads.")
                 Text("Typing and sorting are local. Browse online or submit a search for current Hugging Face results. Changing the sort returns to the offline catalog. Tap a name to visit its publisher.")
             }

@@ -22,8 +22,16 @@ public final class EngineSmoke {
             throw new AssertionError("Oversized prompt accepted");
         } catch (IllegalArgumentException expected) { /* context overflow is recoverable */ }
         int[] calls = {0};
-        NativeCpu.chat(args[0], prompt, 32, 0f, piece -> ++calls[0] < 2);
-        if (calls[0] != 2) throw new AssertionError("Stop did not interrupt generation");
+        int duringLoad = NativeCpu.generate(args[0], prompt, 32, 0f, 1f, false, piece -> ++calls[0] < 2);
+        if (calls[0] != 2 || duringLoad != 2) throw new AssertionError("Stop during load: callbacks=" + calls[0] + " result=" + duringLoad);
+        int[] tokens = {0};
+        int duringText = NativeCpu.generate(args[0], prompt, 32, 0f, 1f, false, piece -> {
+            if (tokens[0] > 0) throw new AssertionError("Callback after Stop");
+            if (piece.length == 0) return true;
+            tokens[0]++;
+            return false;
+        });
+        if (tokens[0] != 1 || duringText != 2) throw new AssertionError("Stop did not interrupt generation");
         byte[] pcm = Files.readAllBytes(Path.of(args[2]));
         short[] audio = new short[pcm.length / 2];
         ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(audio);

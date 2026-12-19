@@ -83,6 +83,7 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 if (vm.draft.length <= 1500 && draft.instructions.length <= 500) {
                     val plan = model.plan(draft, preset, vm.rules, vm.thread, vm.saver, vm.draft, vm.source)
                     Text("With this draft · ${plan.settings.style} · ${plan.outputLabel}", fontWeight = FontWeight.SemiBold)
+                    Text(plan.budget(model.isGgufChat()).label, color = Quiet, fontSize = 14.sp)
                     Text(plan.memoryLabel, color = Violet)
                     Text("The question, attachment and instructions come first. Only whole exchanges that fit are added. " +
                         if (model.isGgufChat()) "The engine checks the 4,096-token total when you send." else "The engine checks its own context limit.",
@@ -95,7 +96,7 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
             Choices("Battery mode", BatteryMode.entries, draft.battery) { draft = draft.copy(battery = it) }
             Text(if (draft.battery.active(vm.saver))
                 "Active when saved: still fire, up to 2 exchanges (none if memory is off) and 128 reply tokens. Your usual settings stay saved."
-            else "Auto follows Android Battery Saver. On pauses the fire and limits chat memory and reply length.",
+            else "Off ignores Android Saver. Auto follows it. On always limits chat and writing help. Writing: 128 tokens when active, otherwise 384.",
                 color = Quiet, fontSize = 14.sp)
             Choices("Conversation memory", Recall.entries, draft.memory) { draft = draft.copy(memory = it) }
             Text(when (draft.memory) {
@@ -104,7 +105,9 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
             }, color = Quiet, fontSize = 14.sp)
             Choices("Response style", Style.entries, draft.style) { draft = draft.copy(style = it) }
             Choices("Reply limit", Length.entries, draft.length) { draft = draft.copy(length = it) }
-            Text("Short: 128 tokens. Medium: 384. Default follows the model. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
+            Text("Short: 128 tokens. Medium: 384. Default: 384 on GGUF, model-defined on LiteRT. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
+            Choices("Reduce repetition · GGUF chat only", Repetition.entries, draft.repetition) { draft = draft.copy(repetition = it) }
+            Text("Mild discourages repeats in the last 64 generated tokens. Strong also stops after 12 identical words in a row. Leave off for intentional repetition.", color = Quiet, fontSize = 14.sp)
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
                 shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },

@@ -321,9 +321,10 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
         }
         if (test != null && local && model.isGgufChat()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.measurements[model.key]?.label ?: "Check response time offline", Modifier.weight(1f),
+                val cold = vm.measurements[model.key]?.firstOrNull()
+                Text(cold?.let { "Cold · First text: ${it.firstMs} ms" } ?: "Check response time offline", Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall, color = Quiet)
-                TextButton(test, enabled = enabled && model.canMeasure(local, fit)) { Text("Test speed") }
+                TextButton(test, enabled = enabled && model.canMeasure(local, fit)) { Text("Test on this phone") }
             }
         }
     }

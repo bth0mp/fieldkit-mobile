@@ -3,7 +3,15 @@ package com.bth0mp.fieldkit.mobile;
 final class NativeCpu {
     static { System.loadLibrary("fieldkit_cpu"); }
     interface Sink { boolean emit(byte[] piece); }
-    static native void chat(String file, byte[] prompt, int limit, float temperature, Sink sink);
+    static void chat(String file, byte[] prompt, int limit, float temperature, Sink sink) {
+        generate(file, prompt, limit, temperature, 1f, false, sink);
+    }
+    // 0 = end token, 1 = length, 2 = sink cancelled.
+    static native int generate(String file, byte[] prompt, int limit, float temperature,
+                               float penalty, boolean trial, Sink sink);
+    static native void trial(Runnable body);
+    static native boolean retained();
+    static native long residentBytes();
     static native byte[] transcribe(String file, short[] pcm);
     static native void describe(String file, String projector, byte[] rgb, int width, int height,
                                 byte[] question, Sink sink);

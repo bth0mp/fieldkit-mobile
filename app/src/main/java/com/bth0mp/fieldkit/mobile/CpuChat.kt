@@ -21,25 +21,54 @@ internal fun chatMl(system: String, history: List<Turn>, prompt: String) = build
 internal suspend fun LocalModel.replyGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
                                          limit: Int = options.ggufLimit, requireComplete: Boolean = false,
                                          display: (String) -> Unit): String {
-    var pieces = 0
-    val task = currentCoroutineContext()
+    return generateGguf(root, options, history, prompt, limit, display).usable(limit, requireComplete)
+}
+
+internal enum class ReplyStop(val label: String) {
+    Complete("Completed"), Length("Cut off at length limit"), Loop("Stopped for repetition")
+}
+
+// Deliberately narrow: do not treat repeated lines, bullets, numbers or code as a loop.
+private val wordLoop = Regex("""(?:^| )(\p{L}{2,32})(?: +\1){11} *$""", RegexOption.IGNORE_CASE)
+internal fun stuckOnWord(text: String) = wordLoop.containsMatchIn(text.takeLast(512))
+internal data class Generated(val text: String, val stop: ReplyStop) {
+    fun usable(limit: Int, requireComplete: Boolean): String {
+        if (requireComplete && (stop != ReplyStop.Complete || '\uFFFD' in text)) throw IncompleteEdit(limit)
+        return text.trimEnd('\uFFFD').trim().also { check(it.isNotBlank()) }
+    }
+}
+
+internal suspend fun LocalModel.generateGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
+                                            limit: Int = options.ggufLimit, display: (String) -> Unit = {}) =
+    runVerified(root, options, history, prompt, limit, currentCoroutineContext(), false, display)
+
+// Synchronous: diagnostic calls must stay inside the native trial's stack frame.
+internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
+                                    limit: Int, task: kotlin.coroutines.CoroutineContext, trial: Boolean,
+                                    display: (String) -> Unit): Generated {
+    task.ensureActive()
     check(isGgufChat() && checkModel(root, this) { task.ensureActive() } == ModelCheck.Verified)
+    task.ensureActive()
     val buffer = ByteArrayOutputStream()
-    NativeCpu.chat(location(root).absolutePath, chatMl(options.instructions, history, prompt),
-        limit, options.style.heat?.toFloat() ?: 0.0f) { piece ->
+    val code = NativeCpu.generate(location(root).absolutePath, chatMl(options.instructions, history, prompt),
+        limit, options.style.heat?.toFloat() ?: 0.0f, options.repetition.factor, trial) { piece ->
         if (task.isActive && piece.isNotEmpty()) {
-            pieces++
             buffer.write(piece)
             // A token may end midway through a UTF-8 code point.
             val reply = buffer.toString("UTF-8")
-            if (!reply.endsWith('\uFFFD')) display(reply)
+            if (!reply.endsWith('\uFFFD')) {
+                display(reply)
+                if (options.repetition == Repetition.Strong && stuckOnWord(reply)) return@generate false
+            }
         }
         task.isActive
     }
-    task.ensureActive()
-    if (requireComplete) {
-        check(pieces < limit)
-        return buffer.toByteArray().decodeToString(throwOnInvalidSequence = true).trim().also { check(it.isNotBlank()) }
+    task.ensureActive() // user Stop always wins over an automatic stop
+    val stop = when (code) {
+        0 -> ReplyStop.Complete
+        1 -> ReplyStop.Length
+        2 -> ReplyStop.Loop
+        else -> error("Unexpected engine result")
     }
-    return buffer.toString("UTF-8").trimEnd('\uFFFD').trim().also { check(it.isNotBlank()) }
+    return Generated(buffer.toString("UTF-8").trim(), stop)
 }

@@ -42,15 +42,19 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     fun refresh() { capacity = getApplication<Application>().capacity() }
     internal var measuring by mutableStateOf(false)
         private set
-    internal val measurements = mutableStateMapOf<String, PhoneResult>()
+    internal val measurements = mutableStateMapOf<String, List<PhoneResult>>()
     private var writing by mutableStateOf(false)
     private val localIdle = { !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null }
     internal val engineIdle get() = !selectionGate.running && localIdle()
 
-    internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction): WritingEdit {
+    internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction,
+                                     shown: WritingPolicy): WritingEdit {
         refresh()
         check(engineIdle && model.canMeasure(present(model), fit(model)))
-        val limited = power.isPowerSaveMode || options.battery == BatteryMode.On
+        saver = power.isPowerSaveMode
+        val current = WritingPolicy(options.battery, saver)
+        if (shown != current) throw PowerChanged()
+        val limited = current.limited
         writing = true
         try {
             val result = withContext(Dispatchers.Default) { model.writeNote(root, request, action, limited) }
@@ -63,16 +67,29 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal suspend fun measure(model: LocalModel): PhoneResult {
+    internal suspend fun measure(model: LocalModel): PhoneResult = measure(model, false)
+
+    internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
         refresh()
         check(engineIdle && model.canMeasure(present(model), fit(model)))
+        val mode = options.battery
+        fun powerState(): String {
+            val saving = power.isPowerSaveMode
+            return "Battery $mode · Saver ${if (saving) "on" else "off"} · limits ${if (mode.active(saving)) "active" else "off"}"
+        }
         measuring = true
         try {
-            val result = withContext(Dispatchers.Default) { model.phoneCheck(root) }
+            val result = withContext(Dispatchers.Default) {
+                if (!compare) listOf(model.phoneCheck(root, powerState()))
+                else model.compareRuns(root, ::powerState) {
+                    val phone = getApplication<Application>().capacity()
+                    !phone.low && (NativeCpu.retained() || phone.canCompare(model))
+                }
+            }
             currentCoroutineContext().ensureActive()
             measurements[model.key] = result
             success(model)
-            return result
+            return result.first()
         } finally {
             measuring = false
             refresh()
@@ -291,7 +308,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         Style.entries.find { it.name == prefs.getString("style", null) } ?: Style.Default,
         Length.entries.find { it.name == prefs.getString("length", null) } ?: Length.Default,
         prefs.getString("instructions", "").orEmpty(),
-        BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off
+        BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off,
+        Repetition.entries.find { it.name == prefs.getString("repetition", null) } ?: Repetition.Off
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
@@ -312,6 +330,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             putString("length", options.length.name)
             putString("instructions", options.instructions)
             putString("battery", options.battery.name)
+            putString("repetition", options.repetition.name)
             if (model != null) putString(model.presetKey, preset?.encode())
         }
         presets = prefs.all.filterKeys { it.startsWith("reply:") }
@@ -730,7 +749,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startReply(model: LocalModel) {
-        val question = draft.trim()
+        val original = draft
+        val question = original.trim()
         val ref = source
         val systemSaver = power.isPowerSaveMode
         val limited = options.battery.active(systemSaver)
@@ -744,8 +764,13 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             var published = false
             try {
+                var reason = "LiteRT · end reason unavailable"
                 val answer = withContext(Dispatchers.Default) {
-                    if (model.isGgufChat()) return@withContext model.replyGguf(root, settings, recalled, prompt) { streaming = it }
+                    if (model.isGgufChat()) {
+                        val generated = model.generateGguf(root, settings, recalled, prompt) { streaming = it }
+                        reason = generated.stop.label
+                        return@withContext generated.usable(settings.ggufLimit, false)
+                    }
                     val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
                     val cfg = EngineConfig(modelPath = model.location(root).absolutePath,
                         backend = Backend.CPU(), cacheDir = getApplication<Application>().cacheDir.path)
@@ -779,7 +804,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 success(model)
                 val seconds = (android.os.SystemClock.elapsedRealtime() - start) / 100
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
-                    "  ·  ${settings.style}  ·  ${plan.outputLabel}" +
+                    "  ·  ${settings.style}  ·  ${plan.outputLabel}  ·  $reason" +
                     if (limited) "  ·  Battery mode" else ""
                 val updated = thread.copy(turns = thread.turns + Turn(question, answer, model.name,
                     ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1, ref?.links.orEmpty()))
@@ -790,6 +815,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 published = true
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: OutOfMemoryError) {
+                if (!request.requested) error = "Not enough memory. Try a smaller model."
             } catch (_: LinkageError) {
                 if (!request.requested) error = "The local chat engine isn’t available on this phone. Try another model."
             } catch (e: Exception) {

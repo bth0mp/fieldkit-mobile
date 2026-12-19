@@ -157,7 +157,7 @@ private fun PreflightContent(chat: ChatModel, model: LocalModel?, groups: List<S
                 }, color = if (result == ModelCheck.Verified) Violet else LocalContentColor.current)
             }
             if (model != null && model.isGgufChat()) {
-                Text("$CHECK_QUESTION\nUp to 48 tokens. Updates Test speed without using your chats or library.",
+                Text("$CHECK_QUESTION\nUp to 48 tokens. Updates Test on this phone without using your chats or library.",
                     color = Quiet, fontSize = 14.sp)
                 OutlinedButton(::testReply, enabled = !running, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Test local reply")

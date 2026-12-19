@@ -24,6 +24,7 @@ internal fun WritingDialog(chat: ChatModel, request: WritingRequest, dismiss: ()
     var model by remember(choices) { mutableStateOf(chat.active?.takeIf { it in choices }
         ?: choices.firstOrNull { chat.fit(it).allowed } ?: choices.firstOrNull()) }
     val selected = model
+    val policy = WritingPolicy(chat.options.battery, chat.saver)
     fun close() { task?.cancel(); dismiss() }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) close() }
@@ -36,13 +37,12 @@ internal fun WritingDialog(chat: ChatModel, request: WritingRequest, dismiss: ()
         failure = null
         task = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                preview = chat.suggestNote(selected, request, choice)
+                preview = chat.suggestNote(selected, request, choice, policy)
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { failure = "Local engine unavailable on this phone." }
             catch (_: OutOfMemoryError) { failure = "Not enough memory. Try a smaller model." }
-            catch (_: Exception) {
-                failure = "No usable change. Try less text or another model. Check free memory and the model file."
-            } finally { task = null }
+            catch (e: Exception) { failure = writingFailure(e) }
+            finally { task = null }
         }
         task?.start()
     }
@@ -75,6 +75,7 @@ internal fun WritingDialog(chat: ChatModel, request: WritingRequest, dismiss: ()
                         if (!chat.engineIdle) Text("Wait for other model work to finish.")
                         Text(if (request.original == request.draft) "Whole draft" else "Selected text", color = Violet)
                         Text(request.original)
+                        Text(policy.label, color = Quiet)
                         WritingAction.entries.forEach { choice ->
                             OutlinedButton({ start(choice) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 enabled = chat.engineIdle && chat.fit(selected).allowed) { Text(choice.label) }

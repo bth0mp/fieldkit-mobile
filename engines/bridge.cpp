@@ -9,6 +9,14 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <cstdio>
+#include <unistd.h>
+#endif
 
 namespace {
 void ensure(bool ok) {
@@ -57,22 +65,68 @@ auto emitter(JNIEnv *env, jobject sink) {
     };
 }
 template<class Context, class Sampler, class Send>
-void generate(Context &ctx, Sampler &chain, const llama_vocab *vocab, int limit, Send send) {
+int generate(Context &ctx, Sampler &chain, const llama_vocab *vocab, int limit, Send send) {
     char piece[4096];
     for (int i = 0; i < limit; ++i) {
         auto token = llama_sampler_sample(chain.get(), ctx.get(), -1);
-        if (llama_vocab_is_eog(vocab, token)) break;
+        if (llama_vocab_is_eog(vocab, token)) return 0;
         const int length = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, false);
         ensure(length >= 0);
-        if (!send(piece, length) || i + 1 == limit) break;
+        if (!send(piece, length)) return 2;
+        if (i + 1 == limit) break;
         ensure(llama_decode(ctx.get(), llama_batch_get_one(&token, 1)) == 0);
     }
+    return 1;
 }
+
+// Borrow only weights, on this thread, inside one synchronous diagnostic callback.
+// No Java pointer, prompt, sampler or KV cache can survive the callback.
+struct Weights {
+    std::string path;
+    std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
+    int uses = 0;
+};
+thread_local Weights *trial = nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_bth0mp_fieldkit_mobile_NativeCpu_chat(JNIEnv *env, jclass, jstring file, jbyteArray input,
-                                              jint limit, jfloat heat, jobject sink) {
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_trial(JNIEnv *env, jclass, jobject body) {
+    try {
+        ensure(body && !trial);
+        auto cls = env->GetObjectClass(body);
+        ensure(cls);
+        auto run = env->GetMethodID(cls, "run", "()V");
+        ensure(run);
+        Weights weights;
+        trial = &weights;
+        env->CallVoidMethod(body, run);
+        trial = nullptr; // also on pending Java exception
+    } catch (...) { fail(env); }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_retained(JNIEnv *, jclass) {
+    return trial && trial->model;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_residentBytes(JNIEnv *, jclass) {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters{};
+    return GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.WorkingSetSize : 0;
+#else
+    FILE *stat = fopen("/proc/self/statm", "r");
+    if (!stat) return 0;
+    long pages = 0;
+    int fields = fscanf(stat, "%*s %ld", &pages);
+    fclose(stat);
+    return fields == 1 ? static_cast<jlong>(pages) * sysconf(_SC_PAGESIZE) : 0;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_generate(JNIEnv *env, jclass, jstring file, jbyteArray input,
+                                              jint limit, jfloat heat, jfloat penalty, jboolean reuse, jobject sink) {
     try {
         ensure(file && input && sink && limit > 0 && limit <= 1024 && std::isfinite(heat));
         const int n = env->GetArrayLength(input);
@@ -83,11 +137,29 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_chat(JNIEnv *env, jclass, jstring file
         auto send = emitter(env, sink);
         setup();
         Path path(env, file);
-        auto mp = llama_model_default_params();
-        mp.n_gpu_layers = 0;
-        std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
-            llama_model_load_from_file(path.value, mp), llama_model_free);
-        ensure(model != nullptr);
+        ensure(penalty >= 1.f && penalty <= 1.12f);
+        ensure(!reuse || (trial && ++trial->uses <= 3));
+        Weights cold;
+        auto &weights = reuse ? *trial : cold;
+        auto &model = weights.model;
+        if (model) ensure(weights.path == path.value);
+        else {
+            weights.path = path.value;
+            auto mp = llama_model_default_params();
+            mp.n_gpu_layers = 0;
+            // A rejected progress update is final. Never ask the sink again to
+            // distinguish a stopped load from a genuine file failure.
+            struct LoadProgress { decltype(send) &emit; bool stopped; } progress{send, false};
+            mp.progress_callback_user_data = &progress;
+            mp.progress_callback = [](float, void *data) {
+                auto &p = *static_cast<LoadProgress *>(data);
+                if (!p.stopped) p.stopped = !p.emit("", 0);
+                return !p.stopped;
+            };
+            model.reset(llama_model_load_from_file(path.value, mp));
+            if (progress.stopped || env->ExceptionCheck()) { model.reset(); return 2; }
+            ensure(model != nullptr);
+        }
         auto vocab = llama_model_get_vocab(model.get());
         ensure(vocab);
         constexpr int context = 4096, chunk = 128;
@@ -96,7 +168,7 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_chat(JNIEnv *env, jclass, jstring file
         if (count < 0 || count + limit > context) {
             auto error = env->FindClass("java/lang/IllegalArgumentException");
             if (error) env->ThrowNew(error, "Shorten the prompt or reduce chat memory");
-            return;
+            return 2;
         }
         ensure(count > 0);
         auto cp = llama_context_default_params();
@@ -109,6 +181,9 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_chat(JNIEnv *env, jclass, jstring file
         std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> chain(
             llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
         ensure(chain != nullptr);
+        // Only generated tokens enter this window, never prompt or history.
+        if (penalty > 1.f)
+            llama_sampler_chain_add(chain.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, penalty, 0.f, 0.f));
         if (heat > 0) {
             llama_sampler_chain_add(chain.get(), llama_sampler_init_top_k(20));
             llama_sampler_chain_add(chain.get(), llama_sampler_init_top_p(0.9f, 1));
@@ -116,11 +191,11 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_chat(JNIEnv *env, jclass, jstring file
             llama_sampler_chain_add(chain.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         } else llama_sampler_chain_add(chain.get(), llama_sampler_init_greedy());
         for (int i = 0; i < count; i += chunk) {
-            if (!send("", 0)) return; // cancellation checkpoint during prefill
+            if (!send("", 0)) return 2; // cancellation checkpoint during prefill
             ensure(llama_decode(ctx.get(), llama_batch_get_one(tokens.data() + i, std::min(chunk, count - i))) == 0);
         }
-        generate(ctx, chain, vocab, limit, send);
-    } catch (...) { fail(env); }
+        return generate(ctx, chain, vocab, limit, send);
+    } catch (...) { fail(env); return 2; }
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
