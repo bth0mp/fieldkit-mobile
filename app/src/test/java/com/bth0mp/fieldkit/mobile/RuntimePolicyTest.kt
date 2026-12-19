@@ -38,13 +38,13 @@ class RuntimePolicyTest {
     }
 
     @Test fun loopGuardIgnoresListsAndOrdinaryRepeats() {
-        assertFalse(stuckOnWord("blue ".repeat(11)))
-        assertTrue(stuckOnWord("Blue " + "blue ".repeat(11)))
-        assertFalse(stuckOnWord("blue\n".repeat(16)))
-        assertFalse(stuckOnWord("- blue ".repeat(16)))
-        assertFalse(stuckOnWord((1..24).joinToString("\n") { "Item $it" }))
-        assertFalse(stuckOnWord("0 ".repeat(20)))
-        assertFalse(stuckOnWord("ha ".repeat(11) + "haha"))
+        assertNull(wordLoopStart("blue ".repeat(11)))
+        assertNotNull(wordLoopStart("Blue " + "blue ".repeat(11)))
+        assertNull(wordLoopStart("blue\n".repeat(16)))
+        assertNull(wordLoopStart("- blue ".repeat(16)))
+        assertNull(wordLoopStart((1..24).joinToString("\n") { "Item $it" }))
+        assertNull(wordLoopStart("0 ".repeat(20)))
+        assertNull(wordLoopStart("ha ".repeat(11) + "haha"))
     }
 
     @Test fun incompleteOutputAndFailuresNeverMasqueradeAsUnchanged() {

@@ -31,9 +31,67 @@ internal enum class ReplyStop(val label: String) {
     Complete("Completed"), Length("Cut off at length limit"), Loop("Stopped for repetition")
 }
 
-// One word twelve times in a row. Lines, bullets, numbers and code are judged by repeatStart.
+// One word twelve times in a row at the end of a reply. Lines, bullets, numbers and code are judged by repeatStart.
 private val wordLoop = Regex("""(?:^| )(\p{L}{2,32})(?: +\1){11} *$""", RegexOption.IGNORE_CASE)
-internal fun stuckOnWord(text: String) = wordLoop.containsMatchIn(text.takeLast(512))
+// The same anywhere in a text, however long the run is.
+private val wordRun = Regex("""(?<!\p{L})(\p{L}{2,32})(?: +\1){11,}(?!\p{L})""", RegexOption.IGNORE_CASE)
+private val spaces = Regex(" +")
+
+internal class WordRun(val word: String, val times: Int, val firstEnd: Int)
+
+// A run of one word that a reply ends with: the word, how often, and where its first copy ends.
+// Null inside a ``` code block, where a repeated word can be data.
+internal fun wordRunAtEnd(text: String): WordRun? {
+    val match = wordLoop.find(text, maxOf(0, text.length - 512)) ?: return null
+    if (text.lineSequence().count { it.trimStart().startsWith("```") } % 2 == 1) return null
+    val word = match.groupValues[1]
+    var start = checkNotNull(match.groups[1]).range.first
+    var times = 12
+    // A piece can bring several words, so the run may have begun before the twelve that matched.
+    while (true) {
+        var end = start
+        while (end > 0 && text[end - 1] == ' ') end--
+        val from = end - word.length
+        if (end == start || from < 0 || !text.regionMatches(from, word, 0, word.length, ignoreCase = true) ||
+            (from > 0 && text[from - 1].isLetter())) break
+        start = from
+        times++
+    }
+    return WordRun(word, times, start + word.length)
+}
+
+// Where a word began to repeat: the end of its first copy.
+internal fun wordLoopStart(text: String) = wordRunAtEnd(text)?.firstEnd
+
+private fun String.times(part: String): Int {
+    var count = 0
+    var at = indexOf(part)
+    while (at >= 0) { count++; at = indexOf(part, at + 1) }
+    return count
+}
+
+// What the user's own message says more than once (a list to tidy, a chant) may be said back as often.
+internal class Echo(private val message: String) {
+    private val lines = said("$message\n").groupingBy { it.words }.eachCount().filterValues { it > 1 }
+    private val words = wordRun.findAll(message).groupBy({ it.groupValues[1].lowercase() }) {
+        it.value.trim().split(spaces).size
+    }.mapValues { it.value.max() }
+
+    fun line(words: String, times: Int) = times <= (lines[words] ?: 0)
+    fun word(run: WordRun) = run.times <= (words[run.word.lowercase()] ?: 0)
+    fun run(text: String, tail: String) = message.contains(tail) && text.times(tail) <= message.times(tail)
+}
+
+// Decides after each piece of a reply whether the reply has started to repeat itself, and where to cut it.
+// Off never stops a reply.
+internal class LoopGuard(repetition: Repetition, message: String) {
+    private val echo = if (repetition == Repetition.Off) null else Echo(message)
+
+    fun cutAt(reply: String): Int? {
+        val echo = echo ?: return null
+        return repeatStart(reply, echo) ?: wordRunAtEnd(reply)?.takeUnless(echo::word)?.firstEnd
+    }
+}
 
 // The end of a sentence or of a line.
 private val pause = Regex("""(?<=[.!?])\s+|\s*\n\s*""")
@@ -84,23 +142,27 @@ private fun said(text: String): List<Said> {
 // pattern ("Item 1", "Item 2") are different lines. An unfinished last sentence does not count.
 // Inside a ``` code block, where the same line is often written several times on purpose, only six
 // identical lines in a row and the 72-character rule apply.
-internal fun repeatStart(text: String): Int? {
+// With an echo, a line or run that the user's message repeats may come back as often as the message has it.
+internal fun repeatStart(text: String, echo: Echo? = null): Int? {
     val said = said(text)
     val total = said.size
+    fun echoed(line: Said) = echo != null && echo.line(line.words, said.count { it.words == line.words })
     if (total > 0) {
         val last = said[total - 1]
         var run = 1
         while (run < total && said[total - 1 - run].words == last.words) run++
-        if (run >= if (last.count > 1 && !last.code) 3 else 6) return said[total - run].end
+        if (run >= (if (last.count > 1 && !last.code) 3 else 6) && !echoed(last)) return said[total - run].end
         if (!last.code) {
             for (size in 2..6) {
                 var times = 1
                 while ((times + 1) * size <= total && (0 until size).all { said[total - 1 - it].words == said[total - 1 - it - times * size].words }) times++
-                if (times >= 3 && (1..size).sumOf { said[total - it].count } >= 3) return said[total - (times - 1) * size - 1].end
+                if (times >= 3 && (1..size).sumOf { said[total - it].count } >= 3 &&
+                    !(1..size).all { echoed(said[total - it]) }) return said[total - (times - 1) * size - 1].end
             }
             val prose = said.filter { !it.code }
             val repeats = prose.size - prose.distinctBy { it.words }.size
-            if (last.count >= 3 && repeats * 5 >= prose.size * 2 && prose.count { it.words == last.words } >= 4) return said[total - 2].end
+            if (last.count >= 3 && repeats * 5 >= prose.size * 2 && prose.count { it.words == last.words } >= 4 &&
+                !echoed(last)) return said[total - 2].end
         }
     }
     if (text.length < 3 * LONG_RUN) return null
@@ -108,8 +170,11 @@ internal fun repeatStart(text: String): Int? {
     // A table border or a row of dashes is not a sentence.
     if (tail.count { it.isLetter() } < LONG_RUN / 4) return null
     val first = text.indexOf(tail)
-    val second = text.indexOf(tail, first + LONG_RUN)
-    if (second < 0 || text.indexOf(tail, second + LONG_RUN) < 0) return null
+    val apart = text.indexOf(tail, first + LONG_RUN)
+    if (apart < 0 || text.indexOf(tail, apart + LONG_RUN) < 0) return null
+    if (echo != null && echo.run(text, tail)) return null
+    // What repeats can be shorter than the run, and then it comes back sooner than one run later.
+    val second = text.indexOf(tail, first + 1)
     // The second copy began where the two stop matching, reading backwards. Keep the whole sentences before it.
     var back = 0
     while (back < first && text[first - back - 1] == text[second - back - 1]) back++
@@ -141,8 +206,7 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
     check(isGgufChat() && verified == ModelCheck.Verified)
     task.ensureActive()
     val buffer = ByteArrayOutputStream()
-    // Text the user sent that already repeats (a list to tidy, a chant) may be repeated back.
-    val guard = options.repetition != Repetition.Off && repeatStart("$prompt\n") == null
+    val guard = LoopGuard(options.repetition, prompt)
     var cut: Int? = null
     val sink = NativeCpu.Sink { piece ->
         if (task.isActive && piece.isNotEmpty()) {
@@ -151,10 +215,8 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
             val reply = buffer.toString("UTF-8")
             if (!reply.endsWith('\uFFFD')) {
                 display(reply)
-                if (guard) {
-                    cut = repeatStart(reply)
-                    if (cut != null || stuckOnWord(reply)) return@Sink false
-                }
+                cut = guard.cutAt(reply)
+                if (cut != null) return@Sink false
             }
         }
         task.isActive

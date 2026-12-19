@@ -2,15 +2,15 @@
 
 Chats → Reply settings previews the current prompt, instructions, source and recalled turns. Tokens are estimated at three UTF-8 bytes each; the GGUF preview includes ChatML. Sending checks the actual GGUF tokenizer against 4,096 tokens including the reserved reply. Short is 128, Medium 384. Default is 384 on GGUF; LiteRT uses its model default and its text stream does not identify why it ended.
 
-GGUF chat repetition control is saved on this phone and starts at Mild. A value saved by a build that started at Off counts as not chosen until the reply settings are saved again. Off preserves the original sampler. Mild and Strong penalize recent output (1.05 and 1.12). Both also stop a reply that repeats itself and keep the text before the repeats:
+GGUF chat repetition control is saved on this phone and starts at Mild. A value saved by a build that started at Off counts as not chosen until the reply settings are saved again. Off preserves the original sampler. Mild and Strong penalize recent output (1.05 and 1.12). Both also stop a reply that repeats itself and keep the text before the repeats, with one copy of what was repeated:
 
-- one word of 2–32 letters 12 times in a row;
+- one word of 2–32 letters 12 times in a row (kept up to its first copy);
 - the same sentence or line three times in a row, six for a single word;
 - a group of up to six sentences or lines three times in a row;
 - a sentence of three or more words for the fourth time, when at least two in five sentences so far are repeats;
-- the last 72 characters for the third time.
+- the last 72 characters for the third time (kept up to the last whole sentence or line before their second copy; a phrase shorter than 72 characters keeps one copy).
 
-List numbers and bullets are ignored. Rows without letters are not counted. Inside a code block only six identical lines in a row and the 72-character rule apply. The check is skipped when the question itself repeats. Choose Off for intended repeats such as a song. Field kit rehearsal and writing help use Mild; the speed test stays greedy with repetition control off. LiteRT replies are not checked. Chat details distinguish an end token, length cutoff and repetition. Stop before any text restores the draft; once text appears, keep a labeled partial or discard it to restore the draft and source.
+List numbers and bullets are ignored. Rows without letters are not counted. Inside a code block only six identical lines in a row and the 72-character rule apply. What the message to the model itself repeats (a list to tidy, a quoted passage, a chant) may come back as often as the message has it; everything else in that reply is still checked. Choose Off for intended repeats such as a song. Field kit rehearsal and writing help use Mild; the speed test stays greedy with repetition control off. LiteRT replies are not checked. Chat details distinguish an end token, length cutoff and repetition. Stop before any text restores the draft; once text appears, keep a labeled partial or discard it to restore the draft and source.
 
 Battery Off ignores Android Saver, Auto follows it, On always limits. Notes and selected-text writing show the effective cap before running: 128 when limited, 384 otherwise. A cutoff never produces an applicable edit. A model can still omit facts before an end token; review the suggestion.
 

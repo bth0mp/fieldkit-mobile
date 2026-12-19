@@ -129,6 +129,68 @@ class ReplyLoopTest {
         assertNull(repeatStart(""))
     }
 
+    // A short phrase without a full stop. Its second copy starts one phrase later, not 72 characters later.
+    @Test fun aShortPhraseOnALoopKeepsOneCopy() {
+        assertEquals("and then you boil it", kept("and then you boil it ".repeat(12)))
+        assertNull(repeatStart("and then you boil it ".repeat(9)))
+    }
+
+    private fun upTo(text: String, cut: Int?) = cut?.let { text.substring(0, it) }
+
+    // One word over and over has no sentence end, so the rules for sentences never see it.
+    @Test fun aWordTwelveTimesInARowIsCutAfterItsFirstCopy() {
+        val text = "Boil the water. Then go " + "go ".repeat(11)
+        assertEquals("Boil the water. Then go", upTo(text, wordLoopStart(text)))
+        assertNull(wordLoopStart("Then go " + "go ".repeat(10)))
+        // A piece can bring two words, so the run may be longer than twelve when it is seen.
+        val longer = "Then blue " + "Blue ".repeat(12)
+        assertEquals("Then blue", upTo(longer, wordLoopStart(longer)))
+        val line = "Steps:\n" + "wait ".repeat(13)
+        assertEquals("Steps:\nwait", upTo(line, wordLoopStart(line)))
+    }
+
+    @Test fun inACodeBlockARepeatedWordIsNotALoop() {
+        assertNull(wordLoopStart("```\ninsert into t values (" + " NULL".repeat(12)))
+        val after = "```\nx = 1\n```\nThen wait " + "wait ".repeat(11)
+        assertEquals("```\nx = 1\n```\nThen wait", upTo(after, wordLoopStart(after)))
+    }
+
+    // A reply arrives piece by piece. The first cut that is reported is the one that is used.
+    private fun stopped(guard: LoopGuard, text: String) =
+        (1..text.length).firstNotNullOfOrNull { guard.cutAt(text.substring(0, it)) }?.let { text.substring(0, it).trim() }
+
+    private val list = "Tidy this list:\n- oat milk\n- oat milk\n- oat milk\n- brown eggs"
+
+    @Test fun whatTheMessageItselfRepeatsMayBeRepeatedBack() {
+        val reply = "Here is the list:\n- oat milk\n- oat milk\n- oat milk\n- brown eggs\nDone.\n"
+        assertEquals("Here is the list:\n- oat milk", stopped(LoopGuard(Repetition.Mild, "Tidy this list."), reply))
+        assertNull(stopped(LoopGuard(Repetition.Mild, list), reply))
+        // As often as the message has it, not more.
+        assertEquals("Here is the list:\n- oat milk",
+            stopped(LoopGuard(Repetition.Mild, list), "Here is the list:\n" + "- oat milk\n".repeat(5)))
+    }
+
+    // Before, a message that repeated anything switched the whole check off for its reply.
+    @Test fun aLoopOnOtherTextIsStillStoppedWhenTheMessageRepeats() {
+        val guard = LoopGuard(Repetition.Strong, list)
+        assertEquals("Here is the list. I can help you with that.",
+            stopped(guard, "Here is the list. " + "I can help you with that. ".repeat(3)))
+        assertEquals("Here is the list: oat", stopped(guard, "Here is the list: oat " + "oat ".repeat(11)))
+        assertEquals("and then you boil it", stopped(guard, "and then you boil it ".repeat(12)))
+    }
+
+    @Test fun aWordRunInTheMessageMayBeRepeatedBack() {
+        val chant = "Finish this chant: " + "na ".repeat(12) + "hey"
+        assertNull(stopped(LoopGuard(Repetition.Mild, chant), "na ".repeat(12) + "hey hey goodbye"))
+        assertEquals("na", stopped(LoopGuard(Repetition.Mild, "Finish this chant."), "na ".repeat(12) + "hey hey goodbye"))
+    }
+
+    @Test fun withRepetitionControlOffNothingIsStopped() {
+        val guard = LoopGuard(Repetition.Off, "Hello")
+        assertNull(stopped(guard, "Go north now. ".repeat(6)))
+        assertNull(stopped(guard, "go ".repeat(20)))
+    }
+
     @Test fun whatIsKeptIsNeverEmpty() {
         for (text in listOf("Go north. ".repeat(3), "A\nB\n".repeat(9), "x y z. ".repeat(4), "- Water\n".repeat(6))) {
             assertTrue(text, kept(text)!!.isNotEmpty())
