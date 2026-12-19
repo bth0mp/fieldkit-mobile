@@ -4,7 +4,7 @@ Library and combined archive search use ordered FTS4 phrases, then check literal
 
 Find in text searches the entire open text before slicing, with up to 1,000 non-overlapping highlights. Pages prefer whitespace within 950 UTF-16 units; long tokens can wrap. Saved citations still use absolute offsets and verified original text.
 
-Ask library ranks contiguous term coverage, order, proximity and titles with light English ending normalization. Up to 12 indexed candidates plus four title candidates per archive, three displayed results. No automatic selection. Negated queries, incomplete coverage and reference-only matches can produce read-only suggestions. Project choices remain version-pinned. A topic match is not proof of an answer.
+Ask library ranks contiguous term coverage, order, proximity and titles with light English ending normalization. Up to 16 indexed candidates plus four title candidates per archive, three displayed results and, when it would otherwise be missing, the article the question names. Words about the asking (make, build, best and similar) count toward ranking but are not required. Title words are kept in memory per edition after the first question, up to two million words in total. No automatic selection. Negated queries, incomplete coverage and reference-only matches can produce read-only suggestions. Project choices remain version-pinned. A topic match is not proof of an answer.
 
 ## WikiCiv JVM comparison
 

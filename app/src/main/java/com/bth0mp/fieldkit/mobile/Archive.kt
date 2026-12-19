@@ -157,6 +157,22 @@ class Archive(private val open: () -> FileInputStream) {
         }
     }
 
+    internal val entryCount get() = entries
+
+    // Read direct text entries again by their place in the directory, as scanTitles reports them to a visitor.
+    internal fun articlesAt(indices: List<Int>): List<Article> = if (indices.isEmpty()) emptyList() else open().use { f ->
+        require(f.block(0, 80) == header)
+        val length = f.channel.size()
+        val formats = formats(f, length)
+        indices.map { index ->
+            require(index in 0 until entries)
+            val pos = f.block(paths + index * 8L, 8).long
+            require(pos in 80..length - 14)
+            val count = minOf(1024L, length - pos).toInt()
+            requireNotNull(directoryEntry(f.block(pos, count), 0, count, formats, false, "", false)?.article)
+        }
+    }
+
     private fun formats(f: FileInputStream, length: Long): List<String> {
         val mime = header.getLong(56)
         require(mime in 80 until length)

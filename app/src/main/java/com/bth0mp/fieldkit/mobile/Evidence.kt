@@ -163,7 +163,7 @@ private fun questionTokens(question: String): Set<String> {
     return raw.filterNot { it in filler || it == "so" || (genericWork && it == "work") }.map(::stem).toSet()
 }
 
-private fun titleTerms(title: String) = words.findAll(title.substringBefore(" · ").lowercase()).map { it.value }
+internal fun titleTerms(title: String) = words.findAll(title.substringBefore(" · ").lowercase()).map { it.value }
     .filterNot { it in filler }.map { root(stem(it)) }.toList()
 
 // Text extracted from HTML may end with lists of related titles or references.
@@ -290,8 +290,12 @@ internal fun numberedSources(parts: List<Passage>): Passage {
         partialSearch = parts.any { it.partialSearch }, suggestionOnly = parts.any { it.suggestionOnly })
 }
 
-// Articles read per archive for one question: body candidates, then the four best titles.
+// Articles read per archive for one question: body candidates, then the best titles.
 private const val BODY_CANDIDATES = 16
+private const val TITLE_CANDIDATES = 4
+
+// A title made only of words from the question, then the number of specific words shared, then the shorter title.
+internal fun titleRank(size: Int, overlap: Int, whole: Boolean) = (if (whole) 100_000 else 0) + overlap * 1000 - size
 
 internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive: () -> Unit = {}): Evidence {
     val tokens = questionTokens(question)
@@ -358,18 +362,25 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
             if (bodies.size < candidates.size) limited = true
             // Include title candidates even when the index lookups returned nothing.
             // A title made only of words from the question comes before one that shares a word.
-            val titles = mutableListOf<Pair<Archive.Article, Int>>()
-            archive.scanTitles("", Int.MAX_VALUE, checkActive) { item, _ ->
-                val title = titleTerms(item.name).toSet()
-                val overlap = title.count { it in terms.required }
-                if (overlap > 0) {
-                    val rank = (if (title.all { it in terms.all }) 100_000 else 0) + overlap * 1000 - title.size
-                    titles.add(item to rank)
-                    titles.sortByDescending { it.second }
-                    if (titles.size > 4) { titles.removeAt(4); limited = true }
+            val kept = TitleTerms.pick(archive, terms.all, terms.required, TITLE_CANDIDATES, checkActive)
+            val titled = if (kept != null) {
+                if (kept.more) limited = true
+                archive.articlesAt(kept.entries)
+            } else {
+                // Too many titles to keep in memory: read the list for this question.
+                val titles = mutableListOf<Pair<Archive.Article, Int>>()
+                archive.scanTitles("", Int.MAX_VALUE, checkActive) { item, _ ->
+                    val title = titleTerms(item.name).toSet()
+                    val overlap = title.count { it in terms.required }
+                    if (overlap > 0) {
+                        titles.add(item to titleRank(title.size, overlap, title.all { it in terms.all }))
+                        titles.sortByDescending { it.second }
+                        if (titles.size > TITLE_CANDIDATES) { titles.removeAt(TITLE_CANDIDATES); limited = true }
+                    }
                 }
+                titles.map { it.first }
             }
-            for (item in (bodies + titles.map { it.first }).distinct()) {
+            for (item in (bodies + titled).distinct()) {
                 checkActive()
                 try {
                     consider(source.document("${item.name} · ${source.name}", archive.read(item), archive, item))

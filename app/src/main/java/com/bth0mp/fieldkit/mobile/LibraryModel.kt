@@ -167,6 +167,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try { resolver.releasePersistableUriPermission(folder.tree, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         trees.edit { remove(folder.tree.toString()) }
+        TitleTerms.clear()
         scanFolders()
     }, ::showFolders)
 
@@ -176,6 +177,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         links.edit { remove(book.uri.toString()) }
+        TitleTerms.clear()
         listLinks()
     }) { linked = it + folders.flatMap { folder -> folder.books } }
 
@@ -307,7 +309,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun remove(file: File) = load("Could not remove this copy.", {
         require(file in files)
         if (file.extension.equals("zim", true)) index(file.name).remove()
-        require(file.delete()); listFiles()
+        require(file.delete())
+        // Title words kept for Ask library belong to the files that were present.
+        TitleTerms.clear()
+        listFiles()
     }) { files = it }
 
     fun open(file: File) {
