@@ -68,7 +68,8 @@ class VisionTest {
                 describePhoto(dir, rgb, 256, 256, "What is the main color of this image?")
             }
             assertTrue(runCatching { describe() }.exceptionOrNull() is IllegalStateException)
-            val fixtures = System.getenv("FIELDKIT_VISION_FIXTURES") ?: return
+            val fixtures = System.getenv("FIELDKIT_VISION_FIXTURES")
+            org.junit.Assume.assumeNotNull(fixtures)
             visionFiles.forEach { java.io.File(fixtures, it.file).copyTo(it.location(dir)) }
             val reply = describe()
             val text = reply.text

@@ -98,7 +98,8 @@ class ClaimCheckTest {
     }
 
     @Test fun inspectHostRepliesWithAndWithoutTheRequestedFact() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val model = ggufChat.first()
         val dir = java.nio.file.Files.createTempDirectory("claim-check").toFile()
         try {

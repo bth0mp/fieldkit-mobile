@@ -76,7 +76,8 @@ class ModelImportTest {
     }
 
     @Test fun rejectsExtraBytesChangedDigestAndCancellationAtCommit() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val source = File(fixtures, model.file)
         val extra = runCatching {
             model.importGguf(folder.root, { java.io.SequenceInputStream(source.inputStream(), "x".byteInputStream()) }) {}
@@ -102,7 +103,8 @@ class ModelImportTest {
     }
 
     @Test fun pinnedFileImportsIntoTheNormalCatalogAndRuns() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val source = File(fixtures, model.file)
         var copied = 0L
         model.importGguf(folder.root, { source.inputStream() }) { copied = it }

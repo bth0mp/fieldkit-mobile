@@ -72,7 +72,8 @@ class NoteWritingTest {
     }
 
     @Test fun realLocalCorrectionAndCappedReplyRejection() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val model = ggufChat.single { it.name.startsWith("Qwen 2.5 1.5B") }
         val dir = java.nio.file.Files.createTempDirectory("writing-check").toFile()
         try {
