@@ -19,9 +19,15 @@ private data class SampleGroup(val label: String, val sources: List<ShelfSource>
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PreflightSheet(chat: ChatModel, books: LibraryModel, close: () -> Unit, open: (Page) -> Unit) {
+    var kits by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (kits) {
+        KitDialog(chat, books, { kits = false }, open)
+        return
+    }
     val model = chat.active
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Panel, contentColor = MaterialTheme.colorScheme.onSurface) {
+        OutlinedButton({ kits = true }, Modifier.fillMaxWidth().padding(horizontal = 22.dp)) { Text("My kits") }
         // A changed selection or shelf invalidates both the report and the running job.
         key(model, books.files, books.linked) {
             val groups = remember {

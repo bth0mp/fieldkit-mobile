@@ -40,7 +40,7 @@ internal fun articleOffset(body: String, term: String): Int {
     return -1
 }
 
-private fun guideMatch(document: Passage, term: String, source: ShelfSource, whole: Boolean = false): ShelfHit? {
+internal fun guideMatch(document: Passage, term: String, source: ShelfSource, whole: Boolean = false): ShelfHit? {
     val book = document.title
     val body = document.body
     val at = if (whole) articleOffset(body, term) else body.indexOf(term, ignoreCase = true)

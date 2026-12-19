@@ -36,6 +36,7 @@ fun SetupSheet(vm: ChatModel, close: () -> Unit, terms: () -> Unit) {
                         TextButton(onClick = { selection = emptyList() }) { Text("Clear") }
                     }
                 }
+                item { PendingDownloads(vm, close) }
                 items(options, key = { it.sha }) { model ->
                     val fit = if (model == visionModel) capacity.visionFit(saved) else vm.fit(model)
                     val size = if (model == visionModel) capacity.visionLabel(saved) else capacity.downloadLabel(model)

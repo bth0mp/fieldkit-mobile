@@ -29,7 +29,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     val transfer = chat.downloading
     var drafts by remember { mutableStateOf(false) }
     if (drafts) DraftDialog(books.recovery, books.home) { drafts = false }
-    var preflight by remember { mutableStateOf(false) }
+    var preflight by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (preflight) {
         PreflightSheet(chat, books, close = { preflight = false }) { target ->
             preflight = false

@@ -1,6 +1,8 @@
 package com.bth0mp.fieldkit.mobile
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -50,9 +52,9 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
     vm.indexing?.let { count ->
         var stopping by remember { mutableStateOf(false) }
         AlertDialog(onDismissRequest = {}, title = { Text(if (stopping) "Saving progress…" else "Indexing article text") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("$count articles processed. Pause to keep your progress and finish later.")
+                Text("$count articles processed. Leaving the app requests a pause. Reopen this edition to resume from the last saved batch.")
             } }, confirmButton = { TextButton({ stopping = true; vm.pauseIndex() }, enabled = !stopping) { Text("Pause") } })
     }
     if (hasIndex) FilterChip(selected = vm.titlesOnly, onClick = { vm.titlesOnly = !vm.titlesOnly },

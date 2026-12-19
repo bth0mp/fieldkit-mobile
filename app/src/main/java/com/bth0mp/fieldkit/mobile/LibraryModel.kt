@@ -203,6 +203,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var pauseRequested = false
     internal fun pauseIndex() { pauseRequested = true }
 
+    internal val kitConversation = KitConversation()
+    internal val preparation = PreparationQueue(app.noBackupFilesDir)
+    private var reviewedStamp: String? = null
+
     internal fun updateIndex(remove: Boolean) {
         val selected = archive ?: return
         val target = currentIndex ?: return
@@ -212,13 +216,21 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         shelfPages.reset()
         pauseRequested = false
         if (!remove) indexing = status.saved
+        val identity = currentIdentity
+        val expected = reviewedStamp
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (remove) target.remove() else target.build(selected, { ensureActive() }, { pauseRequested }, { indexing = it })
+                    if (remove) target.remove() else {
+                        val stamp = selected.stamp()
+                        check(stamp == expected)
+                        preparation.index(identity, stamp)
+                        target.build(selected, { ensureActive() }, { pauseRequested }, { indexing = it }, stamp)
+                    }
+                    if (remove || target.status(selected).stage == IndexStage.Ready) preparation.forgetIndex(identity)
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t update the index. Check storage space and access to the archive." }
+            catch (_: Exception) { error = "Index paused. Free storage or restore access and reopen the file. For a changed edition discard old progress in Library or My kits, then approve again." }
             finally {
                 finishIndex({ target.status(selected) }) { state ->
                     status = state; indexing = null; busy = false
@@ -232,8 +244,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val target = index(key)
         load("Can’t read this archive. Check its format, location and access.", {
             val source = reader()
-            source to target.status(source)
-        }) { (source, state) ->
+            Triple(source, target.status(source), source.stamp())
+        }) { (source, state, stamp) ->
+            reviewedStamp = stamp
             currentIndex = target; status = state
             currentIdentity = identity
             book = name; archive = source; articleQuery = ""

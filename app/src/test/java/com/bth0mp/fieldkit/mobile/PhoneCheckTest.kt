@@ -5,6 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneCheckTest {
+    @Test fun aTimingIsNotAnAccuracyPass() {
+        val reply = "North answ Yak sacrific " + "North ".repeat(42)
+        val check = PhoneResult(10017, 36382, reply)
+        assertTrue(check.label.contains("Expected word missing: Paris"))
+        assertTrue(check.label.contains("Repetitive output"))
+        assertTrue(check.label.contains("36382 ms"))
+        assertEquals(reply, check.answer)
+        assertTrue(check.copy(answer = "Parisian.").label.contains("Expected word missing"))
+        assertFalse(check.copy(answer = "It is PARIS.").label.contains("missing"))
+        assertFalse(check.copy(answer = "It is PARIS.").label.contains("Repetitive"))
+        assertTrue(check.copy(answer = "It is not Paris.").label.contains("Check the answer"))
+    }
+
     @Test fun measuresFirstVisibleTextAndCompletionSeparately() {
         val clock = ResponseClock(10_000)
         clock.observe("  ", 10_100)

@@ -45,6 +45,14 @@ class MainActivity : ComponentActivity() {
     private val maps by viewModels<MapsModel>()
     private val model by viewModels<NotebookModel>()
 
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            if (!chat.importing) chat.cancelDownload()
+            books.pauseIndex()
+        }
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         darkSurfaceBars()
