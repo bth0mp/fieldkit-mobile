@@ -28,7 +28,8 @@ internal fun captureBlocked(temporary: Boolean): Boolean = temporary
 internal fun claimsCapture(temporary: Boolean, alreadySecure: Boolean): Boolean = captureBlocked(temporary) && !alreadySecure
 
 // Android 13 and later preview copied text. A sensitive clip is hidden in that preview.
-@ChecksSdkIntAtLeast(parameter = 0, api = 33)
+// The annotation tells lint that a true result means API 33 or later, so the call it guards is allowed.
+@ChecksSdkIntAtLeast(api = 33)
 internal fun sensitiveClip(sdk: Int): Boolean = sdk >= 33
 
 // Sets the window flag while a temporary chat is on screen. Leaving the chat clears it, if this chat set it.
