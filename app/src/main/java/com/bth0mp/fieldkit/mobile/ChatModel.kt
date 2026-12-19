@@ -408,7 +408,14 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     // Saved chat files that cannot be read. They stay on disk until the owner removes one.
     internal var damagedChats by mutableStateOf<List<File>>(emptyList())
         private set
-    internal var chatsFailed by mutableStateOf(false)
+    // Files that failed for another reason, and a listing that failed. Try again reads these again.
+    private var unreadableChats by mutableStateOf<List<File>>(emptyList())
+    private var listFailed by mutableStateOf(false)
+    internal val chatsFailed get() = listFailed || unreadableChats.isNotEmpty()
+    // Chat files on disk that are not read yet. Load older chats reads the next batch.
+    internal var olderChats by mutableStateOf<List<ShelfFile>>(emptyList())
+        private set
+    internal var loadingOlder by mutableStateOf(false)
         private set
     var thread by mutableStateOf(ThreadLog())
         private set
@@ -444,27 +451,65 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             catch (_: Exception) { error = "Couldn’t load the gallery." }
             finally { imageWorking = false }
         }
-        loadChats()
+        startChats()
     }
 
-    // Saved chats are read in the background. A file that cannot be read is listed apart and never moved.
-    internal fun loadChats() {
+    // Start-up reads the newest chats, then pinned and project chats beyond them. Other chats wait in olderChats.
+    internal fun startChats() {
         viewModelScope.launch {
             try {
-                val read = withContext(Dispatchers.IO) { shelfRead(chatFiles()) { readChat(it) } }
-                history = (history + read.chats).distinctBy { it.id }
-                damagedChats = read.damaged
-                chatsFailed = read.failed
+                val (start, headFailed) = withContext(Dispatchers.IO) {
+                    val failed = mutableListOf<File>()
+                    val start = shelfStart(chatFiles()) { f ->
+                        try { chatHead(f.file) } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { failed += f.file; ChatHead(pinned = false, project = false) }
+                    }
+                    start to failed
+                }
+                listFailed = false
+                unreadableChats = headFailed
+                olderChats = start.older.filter { it.file !in headFailed }
+                readChatBatch(start.load.map { it.file })
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { chatsFailed = true }
+            catch (_: Exception) { listFailed = true }
+        }
+    }
+
+    // Reads one batch on Dispatchers.IO. A file that cannot be read is kept for Try again, never moved.
+    private suspend fun readChatBatch(files: List<File>) {
+        val read = withContext(Dispatchers.IO) { shelfRead(files) { readChat(it) } }
+        history = (history + read.chats).distinctBy { it.id }
+        damagedChats = (damagedChats + read.damaged).distinct()
+        unreadableChats = unreadableChats + read.unreadable
+    }
+
+    // A failed listing starts over. Unreadable files are read again. Older chats stay where they are.
+    internal fun retryChats() {
+        if (listFailed) { startChats(); return }
+        val files = unreadableChats
+        unreadableChats = emptyList()
+        viewModelScope.launch { readChatBatch(files) }
+    }
+
+    // The next batch of older chats: up to 150 chats or 4 MB, newest first.
+    internal fun loadOlderChats() {
+        if (loadingOlder || olderChats.isEmpty()) return
+        val batch = olderChats.take(shelfBatchEnd(olderChats))
+        loadingOlder = true
+        viewModelScope.launch {
+            try {
+                readChatBatch(batch.map { it.file })
+                olderChats = olderChats.drop(batch.size)
+            } finally { loadingOlder = false }
         }
     }
 
     // Newest first. A folder that exists but cannot be listed is an error, not an empty history.
-    private fun chatFiles(): List<File> {
+    private fun chatFiles(): List<ShelfFile> {
         if (!logs.exists()) return emptyList()
         val listed = logs.listFiles() ?: throw java.io.IOException("Chat folder cannot be listed.")
-        return listed.filter { it.extension == "json" }.sortedByDescending { it.lastModified() }
+        return listed.filter { it.extension == "json" }.map { ShelfFile(it, it.lastModified(), it.length()) }
+            .sortedByDescending { it.modified }
     }
 
     private fun readChat(f: File): ThreadLog = try {

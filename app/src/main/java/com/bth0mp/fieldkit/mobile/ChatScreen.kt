@@ -460,6 +460,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
             trailingIcon = { if (query.isNotEmpty()) Action(Mark.Close, "Clear search") { query = "" } },
             shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
+        if (vm.olderChats.isNotEmpty()) Text("Search covers the chats listed.", color = Quiet, fontSize = 13.sp)
         if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {
             if (selected != null) key(selected) {
@@ -481,7 +482,9 @@ private fun History(vm: ChatModel, books: LibraryModel) {
                     Action(Mark.Compose, "Organize chat", !vm.organizing) { vm.organizeEdit = OrganizeEdit(log) }
                     Action(Mark.Close, "Delete chat", !vm.organizing) { remove = log }
                 }
-            } }
+            }
+            if (vm.olderChats.isNotEmpty()) item { OlderChatsRow(vm) }
+            }
         } else key(query, logs) {
             HistoryMatches(logs, query) { choose(it.log, it.index) }
         }

@@ -20,6 +20,7 @@ class ChatShelfTest {
         assertEquals(listOf("a.json", "d.json"), read.chats)
         assertEquals(listOf(File("b.json")), read.damaged)
         assertTrue(read.failed)
+        assertEquals(listOf(File("c.json"), File("e.json")), read.unreadable)
     }
 
     @Test fun damageAloneIsNotAFailure() {
