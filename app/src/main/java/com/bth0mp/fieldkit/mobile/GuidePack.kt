@@ -10,6 +10,8 @@ private const val MAX_FILES = 20
 private const val FILE_BYTES = 1_000_000
 private const val PACK_BYTES = 5_000_000
 private const val RESERVE = 100_000_000L
+private const val FORM_FEED: Byte = 12
+private const val LINE_FEED: Byte = 10
 
 internal fun importedText(file: File) = ShelfSource(file.name, text = {
     require(file.length() <= FILE_BYTES)
@@ -105,6 +107,8 @@ internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -
                         }
                     }
                     if (size > limit) return@mapIndexed GuideRow(name, if (limit == FILE_BYTES) "Over 1 MB" else "Exceeds 5 MB total")
+                    // A form feed is a page break in plain text. Byte 12 never occurs inside a UTF-8 sequence.
+                    for (i in 0 until size) if (buffer[i] == FORM_FEED) buffer[i] = LINE_FEED
                     val text = buffer.decodeToString(0, size, throwOnInvalidSequence = true)
                     if (text.removePrefix("\uFEFF").isBlank() || text.any { it.isISOControl() && it !in "\r\n\t" }) {
                         return@mapIndexed GuideRow(name, "Empty or not plain text")

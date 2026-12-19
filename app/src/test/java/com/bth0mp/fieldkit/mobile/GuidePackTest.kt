@@ -75,4 +75,14 @@ class GuidePackTest {
         assertEquals(5_000_000, pack.bytes)
         assertEquals(5, pack.count)
     }
+
+    @Test fun formFeedIsAPageBreakAndOtherControlCharactersStillFail() {
+        val pack = previewGuides(root, listOf("pages.txt", "bell.txt"), { it }) {
+            if (it == "pages.txt") "Page one\u000CPage two\n".byteInputStream() else "Bell\u0007".byteInputStream()
+        }
+        assertEquals("Ready", pack.rows[0].status)
+        assertEquals("Empty or not plain text", pack.rows[1].status)
+        assertEquals(1, pack.confirm(root).count)
+        assertEquals("Page one\nPage two\n", File(root, "pages.txt").readText())
+    }
 }
