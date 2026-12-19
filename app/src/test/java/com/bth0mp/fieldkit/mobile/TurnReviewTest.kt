@@ -57,7 +57,7 @@ class TurnReviewTest {
         val session = VoiceTurns().apply { automatic = true }
         val ticket = session.listen()!!
         session.decode(ticket)
-        session.transcript(ticket, true)
+        session.transcript(ticket, true, sendNow = true)
         val voice = model.voiceTurn(ReplyOptions(), null, rules, thread, false,
             ChatWork(thread.id, "next", null), session, ticket)!!
         assertTrue(voice.reply.recalled.isEmpty())
@@ -157,7 +157,7 @@ class TurnReviewTest {
         val session = VoiceTurns()
         val ticket = session.listen()!!
         session.decode(ticket)
-        assertEquals(VoiceStep.Review, session.transcript(ticket, true))
+        assertEquals(VoiceStep.Review, session.transcript(ticket, true, sendNow = true))
         fun voice(thread: ThreadLog = log, draft: ChatWork = work) =
             model.voiceTurn(settings, ModelPreset(Recall.Longer, Style.Focused, Length.Medium), rules,
                 thread, true, draft, session, ticket)
@@ -186,7 +186,7 @@ class TurnReviewTest {
         repeat(2) {
             val ticket = session.listen()!!
             assertTrue(session.decode(ticket))
-            assertEquals(VoiceStep.Thinking, session.transcript(ticket, true))
+            assertEquals(VoiceStep.Thinking, session.transcript(ticket, true, sendNow = true))
             assertNull(plan(old))
             val reply = plan(ticket)!!.reply
             assertTrue(reply.recalled.isEmpty())
