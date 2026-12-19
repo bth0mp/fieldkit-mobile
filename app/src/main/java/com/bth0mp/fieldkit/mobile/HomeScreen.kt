@@ -47,6 +47,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = bannerList, contentPadding = PaddingValues(bottom = 16.dp)) {
         item { FireBanner(chat.lightMode || !bannerOnScreen, chat.appearance.reduced) { library(true) } }
         item { AskPanel(chat, books, notebook, go) }
+        item { VaultSettingsLink() }
         item {
             TextButton({ settings = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Glyph(Mark.Tune, Violet, 18)
