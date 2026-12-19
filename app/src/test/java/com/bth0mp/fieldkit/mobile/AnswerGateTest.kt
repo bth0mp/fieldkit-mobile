@@ -18,15 +18,24 @@ class AnswerGateTest {
         assertFalse(guide(boil).withhold(steps.replace("1. ", "**Step 1:** ").replace("2. ", "**Step 2:** ").replace("3. ", "**Step 3:** ")))
     }
 
-    @Test fun aLeadingNumberIsOnlyListNumberingWhenTheLinesCountFromOne() {
+    @Test fun aLeadingNumberIsListNumberingWhenTheLinesCountOrTwoWordsFollowIt() {
         val gate = guide("North gate 9.")
         assertTrue(gate.withhold("7. North gate [1]."))
         assertTrue(gate.withhold("2. North gate [1].\n3. South gate [1]."))
-        assertTrue(gate.withhold("1. North gate [1]."))
+        assertFalse(gate.withhold("1. North gate [1]."))
         assertTrue(gate.withhold("1. North gate 7 [1].\n2. It is open [1]."))
         assertFalse(gate.withhold("1. North gate 9 [1].\n2. It is open [1]."))
         assertFalse(gate.withhold("What to do:\n1. Go to gate 9 [1].\n2. Wait [1].\n\nWhat to bring:\n1. Water [1].\n2. A map [1]."))
         assertTrue(guide(boil).withhold("1. Boil for 3 minutes [1].\n2. Let it cool [1]."))
+    }
+
+    // One numbered line is list numbering when its number is 1 and at least two words follow it on the line.
+    @Test fun oneLineNumberedAnswerIsCheckedWithoutItsNumberOnlyWithWordsAfterIt() {
+        assertFalse(guide(boil).withhold("1. Boil for one minute [1]."))
+        assertTrue(guide("Boil for 5 minutes.").withhold("1. Boil for 10 minutes [1]."))
+        assertTrue(guide(boil).withhold("1."))
+        assertTrue(guide(boil).withhold("1. Yes [1]."))
+        assertTrue(guide(boil).withhold("7. Boil the water [1]."))
     }
 
     @Test fun rangesMatchWhicheverDashIsUsed() {

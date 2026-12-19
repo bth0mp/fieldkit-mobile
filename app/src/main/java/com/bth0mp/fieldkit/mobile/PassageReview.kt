@@ -106,16 +106,23 @@ private fun literals(text: String) = quantity.findAll(text).map { match ->
     Literal(if (signed && !keep) match.value.drop(1) else match.value, match.range.first, match.range.last + 1)
 }.toList()
 
-// "1. 2. 3." is layout, not a claim. Only when at least two lines count up from one:
-// a lone "7." or "1." can be the answer itself.
+// "1. 2. 3." is layout, not a claim. Only when at least two lines count up from one, or a single "1." has
+// two words after it on its line: a lone "7.", a "1." alone and "1. Yes" can be the answer itself.
 private val listItem = Regex("""(?m)^[ \t]*(?:[-*•][ \t]+)?\*{0,2}(?:step[ \t]+)?\(?(\d{1,2})[.):]\*{0,2}[ \t]+(?=\S)""",
     RegexOption.IGNORE_CASE)
+private val wordLike = Regex("""[\p{L}\p{N}]+""")
 private fun withoutListNumbers(answer: String): String {
-    val items = listItem.findAll(answer).map { it.groupValues[1].toInt() }.toList()
+    val found = listItem.findAll(answer).toList()
+    val items = found.map { it.groupValues[1].toInt() }
     val counted = items.size >= 2 && items.first() == 1 &&
         items.zipWithNext().all { (previous, next) -> next == 1 || next == previous + 1 }
-    return if (counted) listItem.replace(answer, "") else answer
+    val single = items.size == 1 && items[0] == 1 && lineWords(answer, found[0].range.last + 1) >= 2
+    return if (counted || single) listItem.replace(answer, "") else answer
 }
+
+// Words on the rest of the line. Citation markers do not count: "1. Yes [1]." has one word.
+private fun lineWords(text: String, from: Int) =
+    wordLike.findAll(marker.replace(text.substring(from).substringBefore('\n'), " ")).count()
 
 private val letters = Regex("""\p{L}+""")
 
