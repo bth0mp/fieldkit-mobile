@@ -14,6 +14,14 @@ import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
 
+// A file, article or section the reader cannot use. A partial refusal skips only that article or section while indexing.
+internal class ArchiveRefusal(val reason: String, val partial: Boolean = false) : IllegalArgumentException(reason)
+
+private const val XZ_REASON = "This archive uses XZ compression, which Fieldkit cannot read. Get a current edition."
+private const val ARTICLE_LIMIT = "This article is over 1 MB, the most Fieldkit can show."
+private const val BLOCK_LIMIT = "A section of this archive is over 8 MB, the most Fieldkit can read."
+private const val MAX_SECTION = 8 * 1024 * 1024
+
 // Read only ordinary text entries. Never execute a page or open an external resource.
 class Archive(private val open: () -> FileInputStream) {
     constructor(file: File) : this({ file.inputStream() })
@@ -81,10 +89,18 @@ class Archive(private val open: () -> FileInputStream) {
     }
 
     init {
-        require(header.getInt(0) == 72173914 && header.getShort(4).toInt() == 6)
+        require(header.getInt(0) == 72173914)
+        val major = header.getShort(4).toInt()
+        if (major in 0..5) throw ArchiveRefusal("This archive uses an older ZIM format (version $major). Get a current edition.")
+        require(major == 6)
         val size = open().use { it.channel.size() }
         require(entries > 0 && clusters > 0 && paths in 80..size - entries * 8L)
         require(offsets in 80..size - clusters * 8L)
+        // The first article block decides whether the archive can be read at all.
+        open().use { f ->
+            val first = f.block(offsets, 8).long
+            if (first in 80L until size && f.block(first, 1)[0].toInt() == 4) throw ArchiveRefusal(XZ_REASON)
+        }
     }
 
     private fun FileInputStream.block(start: Long, length: Int): ByteBuffer {
@@ -286,6 +302,7 @@ class Archive(private val open: () -> FileInputStream) {
                 decode(item, requireNotNull(block))
             } catch (e: java.util.concurrent.CancellationException) { throw e }
             catch (e: java.io.IOException) { throw e }
+            catch (e: ArchiveRefusal) { if (e.partial) null else throw e }
             catch (_: RuntimeException) { null }
             if (body.isNullOrBlank()) skipped++ else {
                 store(item, body)
@@ -308,7 +325,7 @@ class Archive(private val open: () -> FileInputStream) {
         val ptr = f.block(offsets + 8L * cluster, 8).long
         require(ptr in 80 until f.channel.size())
         val kind = f.block(ptr, 1)[0].toInt()
-        val max = 8 * 1024 * 1024
+        val max = MAX_SECTION
         return when (kind) {
             0, 1 -> f.block(ptr+1, minOf(max.toLong(), f.channel.size()-ptr-1).toInt())
             5 -> {
@@ -319,11 +336,13 @@ class Archive(private val open: () -> FileInputStream) {
                 val bytes = f.block(ptr + 1, minOf(max.toLong(), next - ptr - 1).toInt()).array()
                 val frame = Zstd.findFrameCompressedSize(bytes)
                 require(frame in 1..bytes.size.toLong())
+                if (Zstd.getFrameContentSize(bytes, 0, frame.toInt()) > max) throw ArchiveRefusal(BLOCK_LIMIT, partial = true)
                 val dest = ByteArray(max)
                 val size = Zstd.decompressByteArray(dest, 0, max, bytes, 0, frame.toInt())
                 require(size in 4..max.toLong())
                 ByteBuffer.wrap(dest, 0, size.toInt()).order(LITTLE_ENDIAN)
             }
+            4 -> throw ArchiveRefusal(XZ_REASON)
             else -> error("Unsupported compression")
         }
     }
@@ -340,7 +359,11 @@ class Archive(private val open: () -> FileInputStream) {
         require(table in 8..block.limit() && item.blob < table / 4 - 1)
         val start = block.getInt(item.blob * 4)
         val end = block.getInt(item.blob * 4 + 4)
-        require(start in table..end && end <= block.limit() && end - start <= 1024 * 1024)
+        require(start in table..end)
+        if (end - start > 1024 * 1024) throw ArchiveRefusal(ARTICLE_LIMIT, partial = true)
+        // Only an article in a section cut short at the read limit can end past the loaded bytes.
+        if (end > block.limit() && block.limit() == MAX_SECTION) throw ArchiveRefusal(BLOCK_LIMIT, partial = true)
+        require(end <= block.limit())
         return block.array().decodeToString(start, end)
     }
 

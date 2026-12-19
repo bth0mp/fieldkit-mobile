@@ -160,13 +160,17 @@ internal class ArticleIndex(private val dir: File, key: String) {
         val stamp = archive.stamp()
         check(stamp == expected)
         val fresh = !tmp.exists()
-        val complete = SQLiteDatabase.openDatabase(tmp.path, null, flags or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+        val complete = try { SQLiteDatabase.openDatabase(tmp.path, null, flags or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.disableWriteAheadLogging()
             db.rawQuery("PRAGMA journal_mode=DELETE", null).use {
                 check(it.moveToFirst() && it.getString(0).equals("delete", true))
             }
             if (fresh) initialize(db, stamp)
             writeBatches(db, archive, stamp, checkActive, pause, progress)
+        } } catch (e: ArchiveRefusal) {
+            // Nothing in a partial index of an unreadable archive can be used.
+            SQLiteDatabase.deleteDatabase(tmp)
+            throw e
         }
         if (complete) {
             checkActive()

@@ -14,7 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
 
-data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null)
+data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null, val reason: String? = null)
 
 internal data class CopyProgress(val copied: Long, val total: Long?)
 
@@ -107,6 +107,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try { done(withContext(Dispatchers.IO) { work() }) }
             catch (e: CancellationException) { throw e }
+            catch (e: ArchiveRefusal) { error = e.reason }
             catch (_: Exception) { error = message }
             finally { busy = false }
         }
@@ -129,6 +130,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(resolver.openFileDescriptor(uri, "r")))
     }
 
+    // A format refusal of this file, found before a copy or when a folder is listed. Other read errors are left to later steps.
+    private fun refusal(uri: Uri): ArchiveRefusal? = try { reader(uri); null } catch (e: ArchiveRefusal) { e.takeIf { !it.partial } } catch (_: Exception) { null }
+
     private val trees = app.getSharedPreferences("zim-folders", 0)
     private val children = app.getSharedPreferences("zim-folder-entries", 0)
     internal var folders by mutableStateOf(emptyList<ZimFolder>())
@@ -150,7 +154,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try {
             val folder = resolver.readZimFolder(tree, name)
             updateChildren(tree, folder.books.map { it.uri.toString() }.toSet(), folder.truncated)
-            folder
+            folder.copy(books = folder.books.map { it.copy(reason = refusal(it.uri)?.reason) })
         } catch (_: Exception) {
             // Keep the grant and index for a temporarily disconnected card, but never serve stale hits.
             ZimFolder(tree, name, emptyList(), unavailable = true)
@@ -251,6 +255,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     if (remove || target.status(selected).stage == IndexStage.Ready) preparation.forgetIndex(identity)
                 }
             } catch (e: CancellationException) { throw e }
+            catch (e: ArchiveRefusal) { error = e.reason }
             catch (_: Exception) { error = "Index paused. Free storage or restore access and reopen the file. For a changed edition discard old progress in Library or My kits, then approve again." }
             finally {
                 finishIndex({ target.status(selected) }) { state ->
@@ -317,6 +322,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             try {
                 val updated = withContext(Dispatchers.IO + NonCancellable) {
                     val name = displayName(uri)
+                    if (name.endsWith(".zim", true)) refusal(uri)?.let { throw it }
                     val total = sizeOf(uri)
                     publishGuide(root, name) { tmp ->
                         val zim = name.endsWith(".zim", true)
@@ -338,6 +344,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 error = "Import cancelled."
                 throw e
+            } catch (e: ArchiveRefusal) {
+                error = e.reason
             } catch (_: Exception) {
                 error = "Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy."
             } finally { busy = false; copying = null }

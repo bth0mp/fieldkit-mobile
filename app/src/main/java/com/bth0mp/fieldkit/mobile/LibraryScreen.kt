@@ -447,6 +447,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                         Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val code = remember(link.uri) { fingerprint("link:${link.uri}").take(8) }
                         Text("${link.folder ?: "Linked file"} · $code", color = Violet, fontSize = 13.sp)
+                        link.reason?.let { Text(it, color = Violet, fontSize = 13.sp) }
                     }
                     if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
                 }
