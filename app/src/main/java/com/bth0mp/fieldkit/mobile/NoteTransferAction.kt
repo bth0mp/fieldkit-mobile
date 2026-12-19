@@ -36,7 +36,7 @@ internal fun NoteTransferAction(model: NotebookModel) {
     val title = if (exporting) "Export encrypted note" else "Import encrypted note"
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::openTransfer)
     val create = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"), model::writeTransfer
+        LocalDocument("application/octet-stream"), model::writeTransfer
     )
     TextButton(onClick = model::startTransfer,
         enabled = !model.busy && (exporting || (model.notes?.size ?: 100) < 100)) { Text(title) }

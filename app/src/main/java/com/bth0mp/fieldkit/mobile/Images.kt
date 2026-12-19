@@ -1,7 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,7 +16,7 @@ import androidx.compose.ui.unit.*
 @Composable
 fun ColumnScope.Images(vm: ChatModel, back: () -> Unit, models: () -> Unit) {
     var request by rememberSaveable { mutableStateOf<String?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+    val save = rememberLauncherForActivityResult(LocalDocument("image/png")) { uri ->
         vm.export(request, uri)
         request = null
     }

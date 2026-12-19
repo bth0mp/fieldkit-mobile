@@ -2,7 +2,6 @@ package com.bth0mp.fieldkit.mobile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -24,7 +23,7 @@ internal fun TranscriptAction(log: ThreadLog, enabled: Boolean) = key(log.id) {
     var notice by remember { mutableStateOf("") }
     // Never reconstruct the payload from the current chat if Android recreates this screen.
     var pending by remember { mutableStateOf<ByteArray?>(null) }
-    val picker = rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri: Uri? ->
+    val picker = rememberLauncherForActivityResult(LocalDocument("text/plain")) { uri: Uri? ->
         val bytes = pending
         pending = null
         if (uri == null || bytes == null) {
