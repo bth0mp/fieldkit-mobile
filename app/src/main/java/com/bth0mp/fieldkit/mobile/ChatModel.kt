@@ -71,6 +71,18 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Kit turns live only in the kit sheet. Never borrow the active chat, instructions or draft.
+    internal suspend fun kitReply(kit: FieldKit, evidence: Passage, previous: Turn?, question: String): Turn {
+        val model = checkNotNull(kit.model)
+        refresh()
+        check(engineIdle && model.canMeasure(present(model), fit(model)))
+        val limited = options.battery.active(power.isPowerSaveMode)
+        measuring = true
+        try {
+            return withContext(Dispatchers.Default) { kit.answer(root, evidence, previous, question, limited) }
+        } finally { measuring = false; refresh() }
+    }
+
     internal suspend fun measure(model: LocalModel): PhoneResult = measure(model, false)
 
     internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
@@ -565,8 +577,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
         val files = plan.files
         downloading = files.first()
+        val queue = PreparationQueue(root)
         transfer = viewModelScope.launch {
             try {
+                withContext(Dispatchers.IO) { queue.enqueue(files) }
                 files.forEachIndexed { i, model ->
                     ensureActive()
                     downloading = model
@@ -575,10 +589,18 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     rememberTransfer(model, true)
                     try {
                         withContext(Dispatchers.IO) {
+                            // Persist discovery metadata before publication so process death after
+                            // rename cannot orphan a verified model. Startup still requires the file.
+                            if (model !in catalog && model !in visionFiles && model != voiceModel && model != pictureModel) {
+                                val extras = prefs.getStringSet("extras", emptySet()).orEmpty() + model.metadata()
+                                check(prefs.edit().putStringSet("extras", extras).commit())
+                            }
+                            ensureActive()
                             model.download(root) { count ->
                                 ensureActive()
                                 percent = (count * 100 / model.size).toInt()
                             }
+                            queue.finish(model)
                         }
                     } finally {
                         // Cancellation can arrive after the verified file was renamed.
@@ -597,7 +619,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 val retry = if ((downloading?.partial(root)?.length() ?: 0L) > 0)
-                    "Open Models to resume or discard the partial file." else "Check your connection and storage, then retry."
+                    "Check storage and access. Resume in Offline setup or discard unrecognized partials in Models."
+                else "Check connection, access and free space. Review the queue in Models → Offline setup."
                 error = "Couldn’t finish ${downloading?.name}. $retry"
             }
             finally { downloading = null; progressLabel = ""; refresh() }

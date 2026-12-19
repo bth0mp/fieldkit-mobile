@@ -152,11 +152,13 @@ internal class ArticleIndex(private val dir: File, key: String) {
         }
     }
 
-    fun build(archive: Archive, checkActive: () -> Unit, pause: () -> Boolean, progress: (Int) -> Unit) = synchronized(writer) {
+    fun build(archive: Archive, checkActive: () -> Unit, pause: () -> Boolean, progress: (Int) -> Unit,
+              expected: String) = synchronized(writer) {
         checkActive()
         check(!file.exists() && (dir.isDirectory || dir.mkdirs()))
-        check(dir.usableSpace > 150_000_000L)
+        check(dir.usableSpace > STORAGE_RESERVE)
         val stamp = archive.stamp()
+        check(stamp == expected)
         val fresh = !tmp.exists()
         val complete = SQLiteDatabase.openDatabase(tmp.path, null, flags or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.disableWriteAheadLogging()

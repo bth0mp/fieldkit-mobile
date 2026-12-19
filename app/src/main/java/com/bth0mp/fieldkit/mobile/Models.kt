@@ -22,6 +22,8 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
     val label get() = "${(size + 999_999L) / 1_000_000L} MB"
 
     fun download(root: File, progress: (Long) -> Unit) {
+        check(!location(root).exists() || location(root).length() != size)
+        pinTransfer(root)
         val url = URL("https://huggingface.co/$repo/resolve/$revision/$file")
         val connection = url.openConnection() as HttpsURLConnection
         connection.connectTimeout = 20000

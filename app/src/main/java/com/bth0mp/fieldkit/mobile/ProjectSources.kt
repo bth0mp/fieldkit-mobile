@@ -8,7 +8,7 @@ internal const val PROJECT_FILE_LIMIT = 12
 internal val ShelfSource.projectKey get() = fingerprint(identity)
 
 // Pin private copies by body and archives by edition, never by display name alone.
-private fun ShelfSource.version() = archive?.invoke()?.stamp() ?: fingerprint(requireNotNull(text).invoke())
+internal fun ShelfSource.version() = archive?.invoke()?.stamp() ?: fingerprint(requireNotNull(text).invoke())
 
 internal data class FileSelection(val versions: Map<String, String>) {
     fun allows(passage: Passage) = passage.sourceCount in 1..3 && passage.links.size == passage.sourceCount &&

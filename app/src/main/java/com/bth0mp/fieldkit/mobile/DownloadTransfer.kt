@@ -8,6 +8,7 @@ import java.io.OutputStream
 internal const val STORAGE_RESERVE = 150_000_000L
 internal fun LocalModel.partial(root: File) = File(root, "$key.part")
 internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exists() || it.delete() }
+    .also { if (it) clearPin(root) }
 
 internal data class DownloadResponse(val code: Int, val range: String?, val body: InputStream,
                                      val length: Long = -1, val encoding: String? = null)
@@ -47,14 +48,20 @@ internal fun LocalModel.transfer(root: File, progress: (Long) -> Unit, open: (St
                 // A full response releases the old prefix before budgeting the restart.
                 check(root.usableSpace > size - offset + STORAGE_RESERVE)
                 var count = offset
+                var nextSpaceCheck = offset + 8_000_000L
                 while (n >= 0) {
                     require(n <= size - count)
                     output.write(buffer, 0, n)
                     count += n
                     progress(count)
+                    if (count >= nextSpaceCheck) {
+                        check(root.usableSpace > size - count + STORAGE_RESERVE)
+                        nextSpaceCheck = count + 8_000_000L
+                    }
                     n = input.read(buffer)
                 }
                 check(count == size)
+                output.fd.sync()
             }
         }
     }
@@ -66,5 +73,7 @@ internal fun LocalModel.transfer(root: File, progress: (Long) -> Unit, open: (St
         throw badFile
     }
     progress(size)
-    check(part.length() == size && part.renameTo(location(root)))
+    val target = location(root)
+    check(part.length() == size && (!target.exists() || target.length() != size) && part.renameTo(target))
+    clearPin(root)
 }

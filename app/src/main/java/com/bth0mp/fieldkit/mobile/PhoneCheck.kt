@@ -9,10 +9,19 @@ internal const val CHECK_QUESTION = "What is the capital of France?"
 internal data class PhoneResult(val firstMs: Long, val totalMs: Long, val answer: String,
                                val warm: Boolean = false, val peakBytes: Long = 0,
                                val stop: ReplyStop = ReplyStop.Complete, val power: String = "") {
-    val label get() = (if (warm) "Warm" else "Cold") + " · First text: $firstMs ms · Total: $totalMs ms" +
-        "\n${stop.label} · ${repeatedWindows(answer)} repeated four-word groups" +
-        (if (peakBytes > 0) "\nSampled peak RAM: ${peakBytes / 1_048_576} MiB" else "\nRAM unavailable") +
-        if (power.isEmpty()) "" else "\n$power"
+    // This diagnostic only runs CHECK_QUESTION. Finding one word never proves correctness.
+    val label get() = buildString {
+        val repeats = repeatedWindows(answer)
+        append(if (warm) "Warm" else "Cold")
+        append(" · First text: $firstMs ms · Total: $totalMs ms")
+        if (!Regex("""\bParis\b""", RegexOption.IGNORE_CASE).containsMatchIn(answer))
+            append("\nExpected word missing: Paris. Try another model.")
+        if (repeats >= 6) append("\nRepetitive output. Don’t rely on this reply.")
+        append("\nCheck the answer yourself. Timing only measures speed.")
+        append("\n${stop.label} · $repeats repeated four-word groups")
+        append(if (peakBytes > 0) "\nSampled peak RAM: ${peakBytes / 1_048_576} MiB" else "\nRAM unavailable")
+        if (power.isNotEmpty()) append("\n$power")
+    }
 }
 
 internal fun repeatedWindows(text: String): Int {

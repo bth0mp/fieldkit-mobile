@@ -49,6 +49,15 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
     }
     fun up() = go(page.backTo(books.shortcutFrom))
     BackHandler(page != Page.Home) { up() }
+    if (page != Page.Models && !chat.importing) chat.downloading?.let { file ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${chat.progressLabel}${file.name} · ${chat.percent}%", Modifier.weight(1f), maxLines = 2)
+            TextButton(chat::cancelDownload) { Text("Pause") }
+        }
+    }
+    if (page != Page.Library) books.indexing?.let { count ->
+        TextButton(books::pauseIndex) { Text("Indexing · $count articles · Pause") }
+    }
     when (page) {
         Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
         Page.Chats -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
