@@ -50,10 +50,16 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val measurements = mutableStateMapOf<String, List<PhoneResult>>()
     private var writing by mutableStateOf(false)
-    private val localIdle = { !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null }
+    private val local get() = LocalWork(busy, rendering, dictating, measuring, answeringPhoto, writing, downloading != null)
+    private val localIdle = { local.engineFree }
+    // The engine is free for a reply, dictation, a photo question, an image or writing help.
     internal val engineIdle get() = !selectionGate.running && localIdle()
+    // Also no download or import: for starting a transfer, removing a model and the speed test.
+    internal val transferIdle get() = engineIdle && downloading == null
     // True while this app works on something the user is waiting for. The screen stays on meanwhile.
-    internal val working get() = !localIdle()
+    internal val working get() = local.any
+    // Why Send is off although a message is ready, when nothing else on screen says so.
+    internal val sendWait get() = local.wait ?: "Writing help is running in another window.".takeIf { selectionGate.running }
 
     internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction,
                                      shown: WritingPolicy): WritingEdit {
@@ -93,7 +99,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         // The test starts from nothing: no model of ours is in memory while it runs.
         keptReply.release()
         refresh()
-        check(engineIdle && model.canMeasure(present(model), fit(model)))
+        check(transferIdle && model.canMeasure(present(model), fit(model)))
         val mode = options.battery
         fun powerState(): String {
             val saving = power.isPowerSaveMode
@@ -596,7 +602,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun importModel(model: LocalModel, uri: android.net.Uri) {
         refresh()
-        if (uri.scheme != "content" || !model.isGgufChat() || !engineIdle || present(model) ||
+        if (uri.scheme != "content" || !model.isGgufChat() || !transferIdle || present(model) ||
             capacity.savedBytes(model) > 0 || !fit(model).allowed) {
             error = "Can’t import now. Check the selected file, running tasks, memory and storage."
             return
@@ -655,7 +661,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }.getOrNull()
 
     fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false, approved: Boolean = false) {
-        if (!engineIdle) return
+        if (!transferIdle) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
@@ -735,7 +741,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun resumeLeft() {
         val left = leftDownload ?: return
-        if (!engineIdle) return
+        if (!transferIdle) return
         leftDownload = null
         downloadBatch(left.files, left.activate)
     }
@@ -749,7 +755,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal fun cacheBytes(model: LocalModel) = model.liteRtCaches(liteRtCache).sumOf { it.length() }
 
     fun uninstall(model: LocalModel) {
-        if (!engineIdle || !present(model)) return
+        if (!transferIdle || !present(model)) return
         keptReply.release()
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
         if (!model.removeLiteRtCaches(liteRtCache)) error = "Could not remove the compiled cache for this model."
@@ -958,7 +964,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal fun voiceReply(threadId: String, expected: String, session: VoiceTurns, ticket: Long): Job? {
         val model = active ?: return null
         if (temporary || reviewing || thread.id != threadId || draft != expected || source != null ||
-            !engineIdle || organizing || importing || !canRun(model)) return null
+            !engineIdle || organizing || !canRun(model)) return null
         val reviewed = work
         val turn = model.voiceTurn(options, activePreset, rules, thread, power.isPowerSaveMode,
             reviewed, session, ticket) ?: return null

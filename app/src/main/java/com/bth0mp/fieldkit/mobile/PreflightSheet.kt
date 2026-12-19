@@ -133,7 +133,7 @@ private fun PreflightContent(chat: ChatModel, model: LocalModel?, groups: List<S
         chat.refresh()
         capacity = chat.capacity
         val target = model?.takeIf { it == chat.active && chat.present(it) }
-        reply = tryReply(target, target?.let(chat::fit) ?: Fit("Missing", false), chat.engineIdle, chat::measure)
+        reply = tryReply(target, target?.let(chat::fit) ?: Fit("Missing", false), chat.transferIdle, chat::measure)
         if (reply is ReplyTrial.Output) result = ModelCheck.Verified
         status = "Review the local reply test above"
     }

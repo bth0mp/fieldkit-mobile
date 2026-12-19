@@ -49,11 +49,11 @@ internal fun FirstQuestion(home: HomeComposer, chat: ChatModel, initial: LocalMo
         confirmButton = {
             if (model != null) TextButton(onClick = {
                 if (home.waitFor(model)) {
-                    if (!joining && !installed && chat.engineIdle && !chat.importing) chat.download(model)
+                    if (!joining && !installed && chat.transferIdle) chat.download(model)
                     close()
                 }
             }, enabled = home.ready && (joining || installed ||
-                (chat.engineIdle && !chat.importing && chat.capacity.plan(listOf(model), chat.savedHashes).ready))) {
+                (chat.transferIdle && chat.capacity.plan(listOf(model), chat.savedHashes).ready))) {
                 Text(when {
                     joining -> "Wait for this file"
                     installed -> "Keep for this model"
@@ -101,8 +101,8 @@ internal fun WaitingQuestion(home: HomeComposer, chat: ChatModel, model: LocalMo
             } },
             confirmButton = { TextButton({
                 retry = false
-                if (chat.engineIdle && !chat.importing && home.canRetry(model, chat.capacity, chat.savedHashes)) chat.download(model)
-            }, enabled = chat.engineIdle && !chat.importing && home.canRetry(model, chat.capacity, chat.savedHashes)) {
+                if (chat.transferIdle && home.canRetry(model, chat.capacity, chat.savedHashes)) chat.download(model)
+            }, enabled = chat.transferIdle && home.canRetry(model, chat.capacity, chat.savedHashes)) {
                 Text("Retry")
             } }, dismissButton = { TextButton({ retry = false }) { Text("Cancel") } })
     }

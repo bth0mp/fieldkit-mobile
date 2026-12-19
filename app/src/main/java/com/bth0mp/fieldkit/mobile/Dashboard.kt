@@ -57,10 +57,11 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
     leaving?.let { target -> EndTemporary(chat, { leaving = null }) { go(target) } }
     fun up() = go(page.backTo(books.shortcutFrom))
     BackHandler(page != Page.Home) { up() }
-    if (page != Page.Models && !chat.importing) chat.downloading?.let { file ->
+    // Chats no longer waits for a transfer, so its progress is shown on every page but Models, imports included.
+    if (page != Page.Models) chat.downloading?.let { file ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${chat.progressLabel}${file.name} · ${transferStatus(chat.percent, chat.pausing)}", Modifier.weight(1f), maxLines = 2)
-            TextButton(chat::cancelDownload, enabled = !chat.pausing) { Text("Pause") }
+            TextButton(chat::cancelDownload, enabled = !chat.pausing) { Text(if (chat.importing) "Cancel" else "Pause") }
         }
     }
     if (page != Page.Library) books.indexing?.let { count ->

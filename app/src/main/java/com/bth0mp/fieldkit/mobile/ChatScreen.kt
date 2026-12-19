@@ -160,10 +160,12 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
                 Spacer(Modifier.width(10.dp))
-                Text(when {
+                // The model that answers. A transfer shows here only when no model is installed yet;
+                // otherwise its progress is in the line above the page.
+                Text(vm.active?.name ?: when {
                     vm.importing -> "Importing  ${vm.percent}%"
                     vm.downloading != null -> "Downloading  ${vm.percent}%"
-                    else -> vm.active?.name ?: "Choose model"
+                    else -> "Choose model"
                 },
                     Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (vm.active != null && !largeType) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
@@ -229,6 +231,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     }
     if (vm.rendering && !vm.temporary) TextButton(onClick = images) { Text("Creating image…") }
     if (vm.draft.length > 1500) Text("Limit: 1,500 characters", color = Violet, maxLines = 1)
+    // Send is off while other model work runs. Say which, next to the field, also with the keyboard open.
+    else if (vm.draft.isNotBlank() && !(vm.rendering && !vm.temporary)) vm.sendWait?.let { Text(it, color = Quiet, fontSize = 13.sp) }
     val tight = compact || typing || largeType
     Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
         modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {

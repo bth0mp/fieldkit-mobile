@@ -62,7 +62,7 @@ internal fun LeftWorkNotice(chat: ChatModel, books: LibraryModel) {
     val index = books.leftIndex
     val lines = leftLines(download?.files?.firstOrNull()?.name, index)
     if (lines.isEmpty()) return
-    val ready = (download == null || chat.engineIdle) && (index == null || books.canResumeIndex)
+    val ready = (download == null || chat.transferIdle) && (index == null || books.canResumeIndex)
     fun close() { chat.dismissLeft(); books.dismissLeftIndex() }
     AlertDialog(onDismissRequest = ::close, title = { Text("Paused while the app was off screen") },
         text = {

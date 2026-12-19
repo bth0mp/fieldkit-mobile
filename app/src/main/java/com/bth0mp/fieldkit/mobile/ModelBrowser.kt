@@ -54,7 +54,7 @@ private fun ImportChooser(vm: ChatModel, close: () -> Unit) {
                     !fit.allowed -> fit.status
                     else -> null
                 }
-                TextButton(enabled = blocked == null && vm.engineIdle && requested == null, onClick = {
+                TextButton(enabled = blocked == null && vm.transferIdle && requested == null, onClick = {
                     requested = model.sha
                     try { picker.launch(arrayOf("*/*")) }
                     catch (_: RuntimeException) {
@@ -112,7 +112,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     BackHandler(repos != null || vm.searching || vm.keywords.isNotEmpty()) { back() }
     Heading("Models") {
         if (vm.keywords.isNotEmpty() || live || vm.searching) TextButton(onClick = ::reset) { Text("Clear") }
-        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.engineIdle) {
+        else TextButton(onClick = { vm.refresh(); setup = true }, enabled = vm.transferIdle) {
             Text("Offline setup")
         }
     }
@@ -180,7 +180,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
                         Modifier.padding(top = 5.dp), color = Violet, fontSize = 14.sp)
                 }
                 if (!live && tab == ModelTab.Text) {
-                    TextButton({ vm.refresh(); showImport = true }, enabled = vm.engineIdle) { Text("Import GGUF") }
+                    TextButton({ vm.refresh(); showImport = true }, enabled = vm.transferIdle) { Text("Import GGUF") }
                 }
                 val source = when {
                     !live -> "Catalog · Hugging Face stats $snapshotDate"
@@ -301,7 +301,9 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
                      order: Ranking = Ranking.Smart, test: (() -> Unit)? = null) {
     val local = vm.present(model)
     val fit = vm.fit(model)
-    val enabled = vm.engineIdle
+    // Using an installed model needs a free engine. Downloading, removing and testing also need no transfer.
+    val enabled = if (local) vm.engineIdle else vm.transferIdle
+    val free = vm.transferIdle
     val action = when {
         local && model == voiceModel -> "Chats"
         local -> if (model == pictureModel) "Create" else "Use"
@@ -323,14 +325,14 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
             Text("$size · ${fit.status}" + if (model == vm.active) " · In use" else "", Modifier.weight(1f),
                 fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
             TextButton(choose, enabled = enabled && (local || fit.allowed)) { Text(action) }
-            if (remove != null) Action(Mark.Close, if (local) "Remove ${model.name}" else "Discard ${model.name}", enabled, remove)
+            if (remove != null) Action(Mark.Close, if (local) "Remove ${model.name}" else "Discard ${model.name}", free, remove)
         }
         if (test != null && local && model.isGgufChat()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val cold = vm.measurements[model.key]?.firstOrNull()
                 Text(cold?.let { "Cold · First text: ${it.firstMs} ms" } ?: "Check response time offline", Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall, color = Quiet)
-                TextButton(test, enabled = enabled && model.canMeasure(local, fit)) { Text("Test on this phone") }
+                TextButton(test, enabled = free && model.canMeasure(local, fit)) { Text("Test on this phone") }
             }
         }
     }
@@ -380,8 +382,8 @@ private fun VisionCard(vm: ChatModel, ranking: Ranking) {
         Text("$size · ${fit.status}" + if (ready) " · Installed" else "", Modifier.weight(1f),
             fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
         TextButton({ if (ready) { vm.photoQuestion = vm.photoQuestion ?: PhotoQuestion(); ask = true } else confirm = true },
-            enabled = vm.engineIdle && (if (ready) fit.allowed else plan.ready)) { Text(action) }
-        if (started) Action(Mark.Close, "Remove SmolVLM files", vm.engineIdle) { remove = true }
+            enabled = if (ready) vm.engineIdle && fit.allowed else vm.transferIdle && plan.ready) { Text(action) }
+        if (started) Action(Mark.Close, "Remove SmolVLM files", vm.transferIdle) { remove = true }
     }
     HorizontalDivider(color = Rule)
     if (ask) vm.photoQuestion?.let { held -> PhotoDialog(vm, held) { ask = false } }
@@ -389,7 +391,7 @@ private fun VisionCard(vm: ChatModel, ranking: Ranking) {
         text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             RepoLink(visionModel.repo, visionModel.repo)
             Text("$size · ${fit.status}\n\nPhoto questions need both the model and visual encoder. Keep the app open until both files are verified. A server without resume support may restart a file.")
-        } }, confirmButton = { TextButton({ vm.downloadBatch(visionFiles); confirm = false }, enabled = vm.engineIdle && plan.ready) { Text(action) } },
+        } }, confirmButton = { TextButton({ vm.downloadBatch(visionFiles); confirm = false }, enabled = vm.transferIdle && plan.ready) { Text(action) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
     if (remove) AlertDialog(onDismissRequest = { remove = false }, title = { Text("Remove SmolVLM?") },
         text = { Text("Remove the model, visual encoder and any partial downloads. Your photos won’t change.") },
@@ -399,6 +401,6 @@ private fun VisionCard(vm: ChatModel, ranking: Ranking) {
                 vm.discardDownload(file)
             }
             remove = false
-        }, enabled = vm.engineIdle) { Text("Remove") } },
+        }, enabled = vm.transferIdle) { Text("Remove") } },
         dismissButton = { TextButton({ remove = false }) { Text("Cancel") } })
 }

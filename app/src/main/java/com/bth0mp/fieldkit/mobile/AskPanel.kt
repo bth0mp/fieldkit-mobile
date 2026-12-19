@@ -40,7 +40,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     var choosing by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf<LocalModel?>(null) }
     val transfer = chat.downloading
-    val choose = mode == HomeMode.Chat && (chat.active == null || transfer != null)
+    // With a model installed, a question goes to it even while another file downloads.
+    val choose = mode == HomeMode.Chat && chat.active == null
     val waiting = home.waitingFor.takeIf { mode == HomeMode.Chat }
     if (choosing) FirstQuestion(home, chat, joining) { choosing = false }
     fun submit(replace: Boolean = false) {
