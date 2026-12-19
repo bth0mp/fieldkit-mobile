@@ -31,7 +31,7 @@ class PdfPageService : Service() {
                 DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(pipe).buffered()).use { out ->
                     @Suppress("DEPRECATION")
                     checkNotNull(data.getParcelable<ParcelFileDescriptor>("input")).use { input ->
-                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), out) }
+                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), data.getInt("edge", PDF_EDGE), out) }
                     }
                 }
             } catch (_: Exception) {
@@ -47,9 +47,9 @@ class PdfPageService : Service() {
         super.onDestroy()
     }
 
-    private fun send(pdf: PdfRenderer, number: Int, query: String?, out: DataOutputStream) {
+    private fun send(pdf: PdfRenderer, number: Int, query: String?, edge: Int, out: DataOutputStream) {
         val count = pdf.pageCount
-        require(number in 1..count)
+        require(number in 1..count && edge in 1..SCAN_EDGE)
         out.writeInt(count)
         if (query != null) {
             if (Build.VERSION.SDK_INT < 35) error("No text API")
@@ -61,7 +61,7 @@ class PdfPageService : Service() {
             return
         }
         pdf.openPage(number - 1).use { page ->
-            val (w, h) = pdfDimensions(page.width, page.height)
+            val (w, h) = pdfDimensions(page.width, page.height, edge)
             val bitmap = createBitmap(w, h)
             try {
                 bitmap.eraseColor(Color.WHITE)
@@ -123,7 +123,7 @@ private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelF
     }
 }
 
-internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null): PdfResult =
+internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null, edge: Int = PDF_EDGE): PdfResult =
     withContext(Dispatchers.IO) {
         withTimeout(20000) {
             val bound = CompletableDeferred<IBinder>()
@@ -144,6 +144,7 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                                     putParcelable("input", file)
                                     putParcelable("pipe", write)
                                     putString("find", query)
+                                    putInt("edge", edge)
                                 }
                             })
                         }

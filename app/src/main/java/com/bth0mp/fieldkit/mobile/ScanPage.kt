@@ -11,11 +11,47 @@ internal const val SCAN_LINES = 256
 internal const val SCAN_LIMIT = 48
 private const val IMAGE_LIMIT = 18_000_000
 
+// The largest power of two that keeps the long side at or above the scan edge.
 internal fun scanSample(width: Int, height: Int): Int {
     require(width in 1..32000 && height in 1..32000 && width.toLong() * height <= 160_000_000)
     var sample = 1
-    while (maxOf(width, height) > SCAN_EDGE * sample) sample *= 2
+    while (maxOf(width, height) / (sample * 2) >= SCAN_EDGE) sample *= 2
     return sample
+}
+
+// Size of a decoded photo after it is scaled down to the scan edge. A smaller photo is not enlarged.
+internal fun scanFit(width: Int, height: Int): Pair<Int, Int> {
+    require(width in 1..32000 && height in 1..32000)
+    val edge = maxOf(width, height)
+    if (edge <= SCAN_EDGE) return width to height
+    fun scaled(n: Int) = maxOf(1, (n.toLong() * SCAN_EDGE / edge).toInt())
+    return scaled(width) to scaled(height)
+}
+
+// Maps a box on the oriented draft to the same area of the original photo file.
+internal fun scanRegion(box: ScanBox, width: Int, height: Int, rawWidth: Int, rawHeight: Int, exif: Int): ScanBox {
+    box.checkSize(width, height)
+    require(rawWidth in 1..32000 && rawHeight in 1..32000)
+    val (angle, mirror) = scanOrientation(exif)
+    val swap = angle == 90 || angle == -90
+    val orientedWidth = if (swap) rawHeight else rawWidth
+    val orientedHeight = if (swap) rawWidth else rawHeight
+    val xs = mutableListOf<Double>()
+    val ys = mutableListOf<Double>()
+    for (x in listOf(box.left, box.right)) for (y in listOf(box.top, box.bottom)) {
+        var dx = x * orientedWidth.toDouble() / width - orientedWidth / 2.0
+        val dy = y * orientedHeight.toDouble() / height - orientedHeight / 2.0
+        if (mirror) dx = -dx
+        // Undo the quarter turn that the orientation applied to the original pixels.
+        val (ux, uy) = when (angle) { 90 -> dy to -dx; -90 -> -dy to dx; 180 -> -dx to -dy; else -> dx to dy }
+        xs += ux + rawWidth / 2.0
+        ys += uy + rawHeight / 2.0
+    }
+    val left = kotlin.math.floor(xs.min()).toInt().coerceIn(0, rawWidth - 1)
+    val top = kotlin.math.floor(ys.min()).toInt().coerceIn(0, rawHeight - 1)
+    val right = kotlin.math.ceil(xs.max()).toInt().coerceIn(left + 1, rawWidth)
+    val bottom = kotlin.math.ceil(ys.max()).toInt().coerceIn(top + 1, rawHeight)
+    return ScanBox(left, top, right, bottom)
 }
 
 internal fun straightenScale(width: Int, height: Int, degrees: Float): Float {

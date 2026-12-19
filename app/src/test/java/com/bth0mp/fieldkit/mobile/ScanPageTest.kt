@@ -42,8 +42,27 @@ class ScanPageTest {
         assertTrue(warning)
     }
 
+    @Test fun photoSizesReachTheScanEdgeFromEveryReportedSize() {
+        for ((width, height) in listOf(4000 to 3000, 8160 to 6120, 4160 to 3120, 4624 to 3468, 9248 to 6936)) {
+            val sample = scanSample(width, height)
+            val (fitWidth, fitHeight) = scanFit(width / sample, height / sample)
+            assertEquals("$width x $height", SCAN_EDGE, maxOf(fitWidth, fitHeight))
+            assertTrue(fitWidth in 1..SCAN_EDGE && fitHeight in 1..SCAN_EDGE)
+        }
+        assertEquals(1, scanSample(1280, 800))
+        assertEquals(1280 to 800, scanFit(1280, 800))
+        assertEquals(2048 to 1536, scanFit(4000, 3000))
+    }
+
+    @Test fun cropBoxMapsBackToTheOriginalPhotoWithItsOrientation() {
+        assertEquals(ScanBox(0, 0, 1536, 2048), scanRegion(ScanBox(0, 0, 768, 1024), 1536, 2048, 3072, 4096, 1))
+        assertEquals(ScanBox(0, 1500, 2000, 3000), scanRegion(ScanBox(0, 0, 768, 1024), 1536, 2048, 4000, 3000, 6))
+        assertEquals(ScanBox(2000, 0, 4000, 3000), scanRegion(ScanBox(0, 0, 1024, 1536), 2048, 1536, 4000, 3000, 2))
+        assertThrows(IllegalArgumentException::class.java) { scanRegion(ScanBox(0, 0, 1537, 10), 1536, 2048, 4000, 3000, 1) }
+    }
+
     @Test fun sampleBeforeDecodeAndHandleMirroredSideways() {
-        assertEquals(8, scanSample(12000, 8000))
+        assertEquals(4, scanSample(12000, 8000))
         assertEquals(1, scanSample(1280, 800))
         assertThrows(IllegalArgumentException::class.java) { scanSample(Int.MAX_VALUE, 100) }
         assertEquals(90 to false, scanOrientation(6))

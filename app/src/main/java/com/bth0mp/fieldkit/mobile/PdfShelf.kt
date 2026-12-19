@@ -71,9 +71,9 @@ internal const val PDF_EDGE = 1280
 internal const val PDF_TEXT = 12000
 internal const val PDF_BATCH = 12
 
-internal fun pdfDimensions(width: Int, height: Int): Pair<Int, Int> {
-    require(width > 0 && height > 0)
-    val scale = PDF_EDGE.toDouble() / maxOf(width, height)
+internal fun pdfDimensions(width: Int, height: Int, edge: Int = PDF_EDGE): Pair<Int, Int> {
+    require(width > 0 && height > 0 && edge in 1..SCAN_EDGE)
+    val scale = edge.toDouble() / maxOf(width, height)
     return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
 }
 
@@ -97,7 +97,7 @@ internal data class PdfPixels(val width: Int, val height: Int, val bytes: ByteAr
 internal fun DataInputStream.pdfPixels(): PdfPixels {
     val w = readInt()
     val h = readInt()
-    require(w in 1..PDF_EDGE && h in 1..PDF_EDGE)
+    require(w in 1..SCAN_EDGE && h in 1..SCAN_EDGE)
     return PdfPixels(w, h, ByteArray(w * h * 4).also { readFully(it) })
 }
 

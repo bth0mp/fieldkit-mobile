@@ -80,6 +80,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
             cameraFolder.deleteRecursively()
             inputFolder.deleteRecursively()
             File(app.cacheDir, "scan-input").deleteRecursively()
+            if (needRestore) File(app.cacheDir, "scan-source").deleteRecursively()
             val restored = if (needRestore) runCatching { store.restore()?.loadImage() } else null
             val list = PdfShelf(File(app.noBackupFilesDir, "pdf-v1")).books()
             Triple(restored, list, engine.problem() to engine.english.validEnglish())
@@ -102,6 +103,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
 
     private fun replace(next: ScanDraft, reviewing: Boolean = false) {
+        draft?.source?.file?.takeIf { it != next.source?.file }?.delete()
         draft = next
         review = reviewing
         writer?.cancel()
@@ -115,8 +117,11 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         }
     }
     fun edit(page: ScanPage) { draft?.let { replace(it.edit(page), review) } }
-    fun clear() = runTask("Could not remove the draft.", true, { store.discard() }) {
-        draft = null; review = false; brokenDraft = false
+    fun clear() {
+        val source = draft?.source?.file
+        runTask("Could not remove the draft.", true, { store.discard(); source?.delete() }) {
+            draft = null; review = false; brokenDraft = false
+        }
     }
     fun remove(entry: ScanEntry) = runTask("Could not remove that copy.", true, { store.remove(entry) }) {
         entries = entries - entry
@@ -127,6 +132,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         val current = draft ?: return
         runTask("Could not save. Check storage and the $SCAN_LIMIT page limit.", true, {
             val saved = store.save(current.page, current.png)
+            current.source?.file?.delete()
             saved to runCatching { store.discard() }.isSuccess
         }) { (saved, cleared) ->
             entries = listOf(saved) + entries
