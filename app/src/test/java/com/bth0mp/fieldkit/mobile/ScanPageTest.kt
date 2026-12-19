@@ -200,6 +200,11 @@ class ScanPageTest {
         assertEquals(listOf(pack), temp.root.listFiles()!!.toList())
     }
 
+    @Test fun everyExifOrientationValueMapsToItsRotationAndMirror() {
+        val expected = listOf(0 to false, 0 to true, 180 to false, 180 to true, 90 to true, 90 to false, -90 to true, -90 to false)
+        for ((index, pair) in expected.withIndex()) assertEquals("exif ${index + 1}", pair, scanOrientation(index + 1))
+    }
+
     @Test fun cropOfACropKeepsItsPlaceInTheWholePhoto() {
         assertEquals(ScanBox(0, 0, 4000, 3000), scanOriented(4000, 3000, 1))
         assertEquals(ScanBox(0, 0, 3000, 4000), scanOriented(4000, 3000, 6))
