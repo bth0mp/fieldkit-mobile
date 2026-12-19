@@ -26,6 +26,7 @@ internal class MapArea(val region: MapsRegion) {
 
 internal class MapsModel(private val app: Application, private val state: androidx.lifecycle.SavedStateHandle) : AndroidViewModel(app) {
     private val bookFile get() = File(app.noBackupFilesDir, "places.fkj")
+    private val photoDir get() = File(app.noBackupFilesDir, "map-photos-v1")
     private val areaFile get() = File(app.noBackupFilesDir, "area.ppm")
     var journal by mutableStateOf<MapJournal?>(null)
         private set
@@ -75,8 +76,9 @@ internal class MapsModel(private val app: Application, private val state: androi
     }.also { activeImport = it }
 
     fun load() = runTask("Cannot open local files. Retry.") {
+        val photos = PhotoStore(photoDir)
         val book = withContext(Dispatchers.IO) {
-            runCatching { if (bookFile.exists()) bookFile.inputStream().buffered().use(MapJournal::read) else MapJournal() }
+            runCatching { if (bookFile.exists()) bookFile.inputStream().buffered().use { MapJournal.read(it, photos) } else MapJournal() }
         }
         val kept = book.exceptionOrNull()?.takeIf { it.isDamage() }?.let { withContext(Dispatchers.IO) { bookFile.setAside() } }
         journal = if (kept != null) MapJournal() else book.getOrNull()
@@ -88,6 +90,7 @@ internal class MapsModel(private val app: Application, private val state: androi
         message = listOfNotNull(
             if (kept != null) "Journal could not be read. The damaged file was kept on this phone and the journal starts empty."
             else if (book.isFailure) "Journal unavailable; not overwritten." else null,
+            if (photos.lost > 0) "${photos.lost} photo(s) could not be read and are left out." else null,
             if (saved.isFailure) "Saved map unreadable. Import a valid replacement." else null)
             .joinToString(" ").ifEmpty { null }
     }
@@ -101,8 +104,15 @@ internal class MapsModel(private val app: Application, private val state: androi
         }
     }
 
+    // New photo files first, then the journal, then the files of photos that left it.
     private suspend fun persist(next: MapJournal) {
-        withContext(NonCancellable + Dispatchers.IO) { replaceMapFile(bookFile, write = next::write) }
+        val before = journal
+        withContext(NonCancellable + Dispatchers.IO) {
+            val photos = PhotoStore(photoDir)
+            photos.ensure(next.places.mapNotNull { it.photo })
+            replaceMapFile(bookFile, write = next::write)
+            droppedPhotoKeys(before, next).forEach(photos::delete)
+        }
         journal = next
         message = "Saved on this phone"
     }

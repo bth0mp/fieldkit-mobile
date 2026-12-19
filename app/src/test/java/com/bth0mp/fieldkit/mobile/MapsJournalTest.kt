@@ -2,9 +2,12 @@ package com.bth0mp.fieldkit.mobile
 
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class MapsJournalTest {
+    @get:Rule val folder = TemporaryFolder()
     private val a = MapPlace("secret 12.3", "0,179.9", 123456L, notes = listOf(42L),
         photo = MapPhoto(2, 1, "Exif!!".toByteArray()))
     private val b = MapPlace("Camp", "0,-179.9", 456789L, 10f)
@@ -23,8 +26,10 @@ class MapsJournalTest {
     }
 
     @Test fun orderedLinksAndCopySurviveReload() {
+        val store = PhotoStore(folder.newFolder("photos"))
+        store.ensure(listOf(a.photo!!))
         val bytes = ByteArrayOutputStream().also { journal.move(1,0).write(it) }.toByteArray()
-        val loaded = MapJournal.read(bytes.inputStream())
+        val loaded = MapJournal.read(bytes.inputStream(), store)
         assertEquals(listOf(1,0), loaded.route)
         assertEquals(270.0, loaded.leg(1)!!.trueDegrees!!, 0.01)
         assertEquals(listOf(42L), loaded.places.first().notes)

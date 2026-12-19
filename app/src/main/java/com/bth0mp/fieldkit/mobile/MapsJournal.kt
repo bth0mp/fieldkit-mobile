@@ -3,6 +3,7 @@ package com.bth0mp.fieldkit.mobile
 import java.io.*
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
+import java.util.UUID
 
 internal const val MAX_PLACES = 100
 internal const val MAX_MAP_PHOTOS = 8
@@ -10,8 +11,14 @@ internal const val MAX_MAP_PHOTOS = 8
 internal fun freshMapFix(sampleMs: Long, elapsedMs: Long) =
     sampleMs > 0 && sampleMs <= elapsedMs && elapsedMs - sampleMs <= 30_000
 
-internal class MapPhoto(val width: Int, val height: Int, val rgb: ByteArray) {
-    init { require(width in 1..512 && height in 1..512 && rgb.size == width * height * 3) }
+private val photoKey = Regex("[0-9a-f-]{36}")
+
+// The key names the photo's own file, so a photo is never rewritten when the journal changes.
+internal class MapPhoto(val width: Int, val height: Int, val rgb: ByteArray, val key: String = UUID.randomUUID().toString()) {
+    init {
+        require(width in 1..512 && height in 1..512 && rgb.size == width * height * 3)
+        require(photoKey.matches(key))
+    }
 }
 
 internal data class MapDraft(val name: String = "", val point: String = "") {
@@ -33,6 +40,12 @@ internal data class MapPlace(
         require(notes.size <= 100 && notes.distinct() == notes && notes.all { it > 0 })
     }
 }
+
+internal fun MapJournal.photoKeys() = places.mapNotNull { it.photo?.key }
+
+// Photos whose key left the journal. Their files are deleted only after the new journal is saved.
+internal fun droppedPhotoKeys(before: MapJournal?, after: MapJournal) =
+    before?.photoKeys().orEmpty() - after.photoKeys().toSet()
 
 internal data class MapJournal(val places: List<MapPlace> = emptyList(), val route: List<Int> = emptyList()) {
     init {
@@ -59,8 +72,9 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
         }
     }
 
+    // The journal holds photo keys only. The pixels are in the photo files, see PhotoStore.
     fun write(out: OutputStream) = with(DataOutputStream(out)) {
-        writeUTF("FK journal 1")
+        writeUTF("FK journal 2")
         writeByte(places.size)
         for (place in places) {
             writeUTF(place.name); writeUTF(place.point); writeLong(place.time)
@@ -69,16 +83,21 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
             writeByte(place.notes.size)
             place.notes.forEach(::writeLong)
             writeBoolean(place.photo != null)
-            place.photo?.let { writeInt(it.width); writeInt(it.height); write(it.rgb) }
+            place.photo?.let { writeUTF(it.key) }
         }
         writeByte(route.size)
         route.forEach(::writeByte)
     }
 
     companion object {
-        fun read(input: InputStream): MapJournal = with(DataInputStream(input)) {
-            require(readUTF() == "FK journal 1")
-            var photos = 0
+        // Version 1 stored each photo inside the journal. It still loads and is saved as version 2.
+        fun read(input: InputStream, photos: PhotoStore? = null): MapJournal = with(DataInputStream(input)) {
+            val version = when (readUTF()) {
+                "FK journal 1" -> 1
+                "FK journal 2" -> 2
+                else -> throw IllegalArgumentException("Not a field journal.")
+            }
+            var inline = 0
             fun count() = readUnsignedByte().also { require(it <= 100) }
             val places = List(count()) {
                 val name = readUTF()
@@ -86,12 +105,12 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
                 val time = readLong()
                 val accuracy = if (readBoolean()) readFloat() else null
                 val notes = List(count()) { readLong() }
-                val photo = if (!readBoolean()) null else {
+                val photo = if (!readBoolean()) null else if (version == 1) {
                     val w = readInt()
                     val h = readInt()
-                    require(++photos <= MAX_MAP_PHOTOS && w in 1..512 && h in 1..512)
+                    require(++inline <= MAX_MAP_PHOTOS && w in 1..512 && h in 1..512)
                     MapPhoto(w, h, ByteArray(w * h * 3).also { readFully(it) })
-                }
+                } else readUTF().let { photos?.read(it) }
                 MapPlace(name, point, time, accuracy, notes, photo)
             }
             val route = List(count()) { readUnsignedByte() }
@@ -99,6 +118,49 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
             MapJournal(places, route)
         }
     }
+}
+
+// One file per photo, named by its key. A file is written once and never edited.
+internal class PhotoStore(private val dir: File) {
+    var lost = 0
+        private set
+
+    fun file(key: String): File {
+        require(photoKey.matches(key))
+        return File(dir, "$key.photo")
+    }
+
+    // Returns how many photos were written. A photo that already has its file is skipped.
+    fun ensure(photos: List<MapPhoto>): Int {
+        var written = 0
+        for (photo in photos) {
+            val target = file(photo.key)
+            if (target.exists()) continue
+            dir.mkdirs()
+            replaceMapFile(target) { out ->
+                with(DataOutputStream(out)) { writeInt(photo.width); writeInt(photo.height); write(photo.rgb) }
+            }
+            written++
+        }
+        return written
+    }
+
+    // A missing or unreadable photo leaves its place without a photo. It is counted in lost.
+    fun read(key: String): MapPhoto? = try {
+        file(key).inputStream().buffered().use { input ->
+            with(DataInputStream(input)) {
+                val w = readInt()
+                val h = readInt()
+                require(w in 1..512 && h in 1..512)
+                MapPhoto(w, h, ByteArray(w * h * 3).also { readFully(it) }, key)
+            }
+        }
+    } catch (_: Exception) {
+        lost++
+        null
+    }
+
+    fun delete(key: String) { file(key).delete() }
 }
 
 // Same-directory atomic rename: failed writes never truncate the last usable copy.
