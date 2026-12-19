@@ -118,7 +118,8 @@ internal fun repeatStart(text: String): Int? {
 }
 internal data class Generated(val text: String, val stop: ReplyStop) {
     fun usable(limit: Int, requireComplete: Boolean): String {
-        if (requireComplete && (stop != ReplyStop.Complete || '\uFFFD' in text)) throw IncompleteEdit(limit)
+        if (requireComplete && (stop != ReplyStop.Complete || '\uFFFD' in text))
+            throw IncompleteEdit(limit, repeated = stop == ReplyStop.Loop)
         return text.trimEnd('\uFFFD').trim().also { check(it.isNotBlank()) }
     }
 }

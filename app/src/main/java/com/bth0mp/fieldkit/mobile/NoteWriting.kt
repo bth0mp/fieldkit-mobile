@@ -34,7 +34,7 @@ internal class WritingRequest(val note: Note?, val draft: String, val start: Int
         if (output == original.trim()) throw UnchangedEdit()
         if ('\uFFFD' in output) throw IncompleteEdit(settings.ggufLimit)
         check(canSave(output))
-        if (action == WritingAction.Shorten) check(output.length < original.trim().length)
+        if (action == WritingAction.Shorten && output.length >= original.trim().length) throw NotShorter()
         val replacement = original.takeWhile { it.isWhitespace() } + output + original.takeLastWhile { it.isWhitespace() }
         val result = draft.replaceRange(start, end, replacement)
         check(canSave(result))

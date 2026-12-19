@@ -48,12 +48,19 @@ class RuntimePolicyTest {
     }
 
     @Test fun incompleteOutputAndFailuresNeverMasqueradeAsUnchanged() {
-        val reasons = listOf(UnchangedEdit(), IncompleteEdit(128), IllegalStateException(), PowerChanged())
-        assertEquals(4, reasons.map(::writingFailure).distinct().size)
+        val reasons = listOf(UnchangedEdit(), IncompleteEdit(128), IncompleteEdit(128, repeated = true), NotShorter(),
+            IllegalStateException(), PowerChanged())
+        assertEquals(6, reasons.map(::writingFailure).distinct().size)
         for (reply in listOf(Generated("partial", ReplyStop.Length), Generated("bad\uFFFD", ReplyStop.Complete),
             Generated("blue", ReplyStop.Loop))) {
-            assertTrue(runCatching { reply.usable(128, true) }.exceptionOrNull() is IncompleteEdit)
+            val failure = runCatching { reply.usable(128, true) }.exceptionOrNull()
+            assertTrue(failure is IncompleteEdit)
+            // A reply stopped for repeating itself did not run out of room: do not blame the token budget.
+            assertEquals(reply.stop == ReplyStop.Loop, (failure as IncompleteEdit).repeated)
         }
+        assertTrue(writingFailure(IncompleteEdit(128)).contains("128 token"))
+        assertFalse(writingFailure(IncompleteEdit(128, repeated = true)).contains("token"))
+        assertTrue(writingFailure(IncompleteEdit(128, repeated = true)).contains("repeat"))
         assertEquals("partial", Generated("partial", ReplyStop.Length).usable(128, false))
     }
 

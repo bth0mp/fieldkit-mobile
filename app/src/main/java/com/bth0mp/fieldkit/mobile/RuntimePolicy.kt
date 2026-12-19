@@ -30,11 +30,14 @@ internal data class WritingPolicy(val mode: BatteryMode, val saver: Boolean) {
 
 internal fun writingLength(limited: Boolean) = if (limited) Length.Short else Length.Medium
 internal class UnchangedEdit : IllegalStateException()
-internal class IncompleteEdit(val limit: Int) : IllegalStateException()
+internal class IncompleteEdit(val limit: Int, val repeated: Boolean = false) : IllegalStateException()
+internal class NotShorter : IllegalStateException()
 internal class PowerChanged : IllegalStateException()
 internal fun writingFailure(e: Exception) = when (e) {
     is PowerChanged -> "Power settings changed. Review the limit and choose an action again."
     is UnchangedEdit -> "No change. The model returned the original text."
-    is IncompleteEdit -> "Incomplete suggestion (${e.limit} token budget). Nothing applied. Select less text and retry."
+    is IncompleteEdit -> if (e.repeated) "Incomplete suggestion. The model began to repeat itself. Nothing applied. Try again or select less text."
+        else "Incomplete suggestion (${e.limit} token budget). Nothing applied. Select less text and retry."
+    is NotShorter -> "The suggestion was not shorter than the original. Nothing applied. Try again or select less text."
     else -> "Writing failed. Check free memory and the model file, or try less text. Nothing applied."
 }
