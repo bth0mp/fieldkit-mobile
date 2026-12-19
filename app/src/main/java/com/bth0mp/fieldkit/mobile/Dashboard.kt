@@ -32,7 +32,12 @@ internal fun Page.backTo(origin: Page): Page = when (this) {
 }
 
 @Composable
-fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel) {
+internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
+    var mapSource by rememberSaveable { mutableStateOf<String?>(null) }
+    mapSource?.let { source ->
+        MapsPanel(maps, notes, source) { mapSource = null }
+        return
+    }
     LaunchedEffect(chat.models) {
         chat.models?.let { chat.showTab(it); books.page = Page.Models; chat.models = null }
     }
@@ -66,9 +71,10 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
-        Page.Notes -> Notes(model, notes) { go(Page.Library) }
+        Page.Notes -> Notes(model, notes, { mapSource = "Notes" }) { go(Page.Library) }
         Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Heading("Tools") }
+            item { ToolLink("Maps and waypoints", "Offline area, saved places and field journal") { mapSource = "Tools" } }
             item { ToolLink(Page.Sensors.title, "Magnetic heading, level and air pressure") { go(Page.Sensors) } }
             item { ToolLink(Page.Distance.title, "Measure between two coordinates offline") { go(Page.Distance) } }
             item { ToolLink(Page.Units.title, "Length, mass, volume, pressure and temperature") { go(Page.Units) } }
