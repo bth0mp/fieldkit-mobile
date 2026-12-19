@@ -13,7 +13,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -155,7 +154,7 @@ class VaultActivity : ComponentActivity() {
             window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
         }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
-        enableEdgeToEdge()
+        darkSurfaceBars()
         setContent {
             MaterialTheme(colorScheme = palette) {
                 CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
