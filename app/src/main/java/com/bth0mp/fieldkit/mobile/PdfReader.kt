@@ -83,7 +83,9 @@ internal class PdfReaderState(private val request: suspend (PdfBook, Int, String
         if (job != null) return
         val text = query.trim()
         failed = false
-        job = scope.launch {
+        // Started only after it is stored. A request that ends before its first pause would otherwise clear
+        // `job` first and be stored afterwards, and Find would show as searching for ever.
+        val next = scope.launch(start = CoroutineStart.LAZY) {
             val self = currentCoroutineContext().job
             try {
                 val result = request(target, group.first, text)
@@ -98,6 +100,8 @@ internal class PdfReaderState(private val request: suspend (PdfBook, Int, String
             catch (_: OutOfMemoryError) { failed = true }
             finally { if (job === self) job = null }
         }
+        job = next
+        next.start()
     }
 
     fun cancel() {

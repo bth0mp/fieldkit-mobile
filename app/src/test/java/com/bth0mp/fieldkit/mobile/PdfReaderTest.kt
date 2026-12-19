@@ -80,6 +80,24 @@ class PdfReaderTest {
         assertFalse(state.searching)
     }
 
+    // The real request always suspends first. One that ends or fails at once must not leave Find searching for ever.
+    @Test fun aRequestThatEndsAtOnceDoesNotLeaveFindSearching() {
+        val quick = PdfReaderState({ _, _, _ -> PdfResult(30, hits = emptyList()) }, unconfined())
+        quick.open(copy)
+        quick.setQuery("valve", 1)
+        quick.search(30)
+        assertFalse(quick.searching)
+        assertEquals(13, quick.cursor)
+        val broken = PdfReaderState({ _, _, _ -> throw java.io.IOException("pipe") }, unconfined())
+        broken.open(copy)
+        broken.setQuery("valve", 1)
+        broken.search(30)
+        assertFalse(broken.searching)
+        assertTrue(broken.failed)
+        broken.search(30)
+        assertFalse(broken.searching)
+    }
+
     @Test fun failedZoomedRenderFallsBackToFitOnceAndAFailedFitShowsUnavailable() {
         assertEquals(PdfAfterFailure.FitAgain, pdfAfterFailure(true))
         assertEquals(PdfAfterFailure.Unavailable, pdfAfterFailure(false))
