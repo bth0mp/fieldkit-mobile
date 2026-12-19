@@ -362,7 +362,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         prefs.getString("instructions", "").orEmpty(),
         BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off,
         savedRepetition(prefs.getString("repetition", null), prefs.getBoolean("repetitionChosen", false)),
-        keepLoaded = prefs.getBoolean("keepLoaded", false)
+        keepLoaded = prefs.getBoolean("keepLoaded", false),
+        reviewEach = prefs.getBoolean("reviewEach", true)
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
@@ -386,6 +387,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             putString("repetition", options.repetition.name)
             putBoolean("repetitionChosen", true)
             putBoolean("keepLoaded", options.keepLoaded)
+            putBoolean("reviewEach", options.reviewEach)
             if (model != null) putString(model.presetKey, preset?.encode())
         }
         presets = prefs.all.filterKeys { it.startsWith("reply:") }
@@ -953,7 +955,23 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (reviewing || memoryPanel != null || !engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
         val model = active ?: run { models = ModelTab.Text; return }
         if (!canRun(model)) return
-        reviewChoice = TurnChoice(thread.project)
+        reviewOrSend(model)
+    }
+
+    // Send, Home handoff and retry. Next reply opens when there is something to choose; otherwise the message goes out.
+    private fun reviewOrSend(model: LocalModel) {
+        val choice = TurnChoice(thread.project)
+        val usual = model.reviewTurn(options, activePreset, rules, thread, power.isPowerSaveMode, draft, source,
+            temporary, choice, emptyList(), System.currentTimeMillis())
+        if (usual.sendsDirectly(thread.project, options.reviewEach)) startReply(model, work, usual)
+        else reviewChoice = choice
+    }
+
+    // Reply settings → Preview next reply. The same review, also when Send would skip it.
+    internal fun previewReply() {
+        if (temporary || reviewing || memoryPanel != null || !engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
+        val model = active ?: return
+        if (canRun(model)) reviewChoice = TurnChoice(thread.project)
     }
 
     internal fun stopVoiceReply(expected: Job) {
@@ -978,7 +996,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!open()) return@deliver false
         draft = text
         source = guide
-        reviewChoice = TurnChoice(thread.project)
+        reviewOrSend(model)
         true
     }
 

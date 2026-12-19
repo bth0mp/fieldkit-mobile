@@ -122,8 +122,13 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
                     vm.reviewChoice = selected.copy(skipTurns = selected.skipTurns.withItem(index, !it))
                 }
             }
-            Text(if (model.isGgufChat()) "Effective input · ChatML" else "Message to model", color = Violet)
-            Text(if (model.isGgufChat()) plan.settings.chatInput(plan.recalled, plan.prompt).decodeToString() else plan.prompt)
+            // The exact text handed to the model, markers included. Useful for checking, not needed to send.
+            var exact by remember { mutableStateOf(false) }
+            TextButton({ exact = !exact }) { Text(if (exact) "Hide exact input" else "Show exact input") }
+            if (exact) {
+                Text(if (model.isGgufChat()) "Effective input · ChatML" else "Message to model", color = Violet)
+                Text(if (model.isGgufChat()) plan.settings.chatInput(plan.recalled, plan.prompt).decodeToString() else plan.prompt)
+            }
             if (review.source?.partialSearch == true) Text("Partial search · question or results limited", color = Violet)
             if (review.evidenceStop != null) Text("${review.evidenceStop} Review or remove the attachment before sending.", color = Violet)
             else if (!review.valid) Text("Selection expired or exceeds the recall budget. Remove facts or shorten your message.", color = Violet)

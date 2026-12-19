@@ -21,7 +21,10 @@ internal data class ReplyOptions(
     val omitSystem: Boolean = false,
     // GGUF chat only. The model and its context stay loaded after a reply (see keptReply). Off at first:
     // docs/phase-15.md asks for a memory check on a phone before a model stays loaded.
-    val keepLoaded: Boolean = false
+    val keepLoaded: Boolean = false,
+    // On: Send opens Next reply whenever there is something to choose (docs/phase-18.md). Off: Send sends
+    // with the usual choice. Read by Send only; it changes nothing in the reply itself.
+    val reviewEach: Boolean = true
 ) {
     fun forPower(saver: Boolean) = if (!battery.active(saver)) this else copy(
         memory = if (memory == Recall.Off) Recall.Off else Recall.Brief,

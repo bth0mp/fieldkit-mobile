@@ -122,6 +122,14 @@ internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
                 Text("Keep the model loaded · GGUF chat only", fontWeight = FontWeight.SemiBold)
             }
             Text("A follow-up in the same chat starts sooner, because only its new part is read. The model stays in memory for up to two minutes after a reply, only when the phone has room, and is released when you leave the app. Never for a temporary chat. A follow-up can be worded differently than with this off.", color = Quiet, fontSize = 14.sp)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(draft.reviewEach, { draft = draft.copy(reviewEach = it) })
+                Text("Review each reply before sending", fontWeight = FontWeight.SemiBold)
+            }
+            Text("On: Send opens Next reply whenever there is something to choose, such as an instruction, an attached passage, earlier exchanges or project facts. With nothing to choose it sends at once. Off: Send sends at once, with your instruction, the attached passages and the earlier exchanges that memory allows, and without project facts. Next reply still opens when an attachment cannot be sent.", color = Quiet, fontSize = 14.sp)
+            TextButton({ close(); vm.previewReply() }, enabled = model == vm.active && !vm.busy && vm.draft.isNotBlank() && vm.draft.length <= 1500) {
+                Text("Preview next reply · saved settings")
+            }
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
                 shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },
