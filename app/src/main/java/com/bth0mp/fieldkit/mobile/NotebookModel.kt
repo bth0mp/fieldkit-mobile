@@ -17,6 +17,14 @@ import kotlinx.coroutines.withContext
 
 data class Note(val id: Long, val text: String, val revision: Long = 0, val pinned: Boolean = false)
 
+internal fun vaultSourceNotes(app: Application, offset: Int): List<Note> = Store(app).use { store ->
+    store.readableDatabase.rawQuery(
+        "SELECT id, body FROM notes ORDER BY id DESC LIMIT 21 OFFSET ?", arrayOf(offset.toString())
+    ).use { rows ->
+        buildList { while (rows.moveToNext()) add(Note(rows.getLong(0), rows.getString(1))) }
+    }
+}
+
 private class Store(app: Application) : SQLiteOpenHelper(app, "notebook.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
