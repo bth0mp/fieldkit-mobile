@@ -14,6 +14,13 @@ internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exi
 internal class ChecksumFailure(name: String) : IllegalArgumentException(
     "Verification failed for $name. The file did not match its SHA-256 checksum and was removed. It must be downloaded again.")
 
+// A metered connection asks once per batch before a download starts or resumes. An unreadable state never blocks.
+internal fun needsMeteredAnswer(metered: Boolean?, approved: Boolean) = metered == true && !approved
+
+internal fun meteredSizeLabel(bytes: Long) = "${(bytes + 999_999L) / 1_000_000L} MB"
+
+internal data class MeteredAsk(val files: List<LocalModel>, val activate: Boolean, val bytes: Long)
+
 internal fun transferStatus(percent: Int, pausing: Boolean) = when {
     pausing -> "Pausing…"
     percent == 100 -> "Verifying"

@@ -9,6 +9,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.core.content.edit
+import android.net.ConnectivityManager
 import android.util.AtomicFile
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
@@ -629,11 +630,31 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
-    fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
+    // One answer on a metered connection covers the whole batch.
+    internal var meteredAsk by mutableStateOf<MeteredAsk?>(null)
+        private set
+
+    internal fun allowMetered() {
+        val ask = meteredAsk ?: return
+        meteredAsk = null
+        downloadBatch(ask.files, ask.activate, approved = true)
+    }
+
+    internal fun cancelMetered() { meteredAsk = null }
+
+    private fun meteredNow(): Boolean? = runCatching {
+        getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered
+    }.getOrNull()
+
+    fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false, approved: Boolean = false) {
         if (!engineIdle) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
+        if (needsMeteredAnswer(meteredNow(), approved)) {
+            meteredAsk = MeteredAsk(chosen, activate, plan.bytes)
+            return
+        }
         val files = plan.files
         downloading = files.first()
         val queue = PreparationQueue(root)
