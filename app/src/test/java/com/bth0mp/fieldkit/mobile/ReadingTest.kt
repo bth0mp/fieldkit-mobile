@@ -130,6 +130,19 @@ class ReadingTest {
         assertEquals("• bold and soft", responseText("- **bold** and *soft*").text)
     }
 
+    @Test fun aStarInsideACodeSpanDoesNotCloseAnItalicSpan() {
+        val styled = responseText("*x `a*b` y*")
+        assertEquals("x `a*b` y", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 0 && it.end == 9 })
+    }
+
+    @Test fun aLongLineOfUnmatchedStarsIsFormattedInLinearWork() {
+        val raw = "*a ".repeat(10_923).take(32_768)
+        val steps = FormatSteps()
+        assertEquals(raw, responseText(raw, steps).text)
+        assertTrue("steps ${steps.count}", steps.count < 100_000)
+    }
+
     @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {
         val raw = "# Read\n- **bold**\n```\n# code\n```\n![x](https://invalid.example) <img>"
         val styled = responseText(raw)

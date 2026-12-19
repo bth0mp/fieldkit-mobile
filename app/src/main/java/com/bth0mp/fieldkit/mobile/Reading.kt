@@ -71,18 +71,38 @@ private fun listMarkerEnd(line: String): Int {
     return if (digits in 1..3 && (mark == '.' || mark == ')') && spaced) indent + digits + 2 else 0
 }
 
-// The closing star of an italic span is not after a space and not beside another star.
-private fun closingItalic(line: String, from: Int): Int {
-    var j = line.indexOf('*', from)
-    while (j > 0) {
-        if (line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') return j
-        j = line.indexOf('*', j + 1)
+// Counts the characters the italic search reads. A test checks the count, so the work stays linear.
+internal class FormatSteps { var count = 0 }
+
+// The stars that can close an italic span on one line, in order. A star inside a complete code span is not one.
+private class ItalicClosers(private val line: String, private val steps: FormatSteps) {
+    private val stars = ArrayList<Int>()
+    private var next = 0
+
+    init {
+        steps.count += line.length
+        val code = BooleanArray(line.length)
+        var open = line.indexOf('`')
+        while (open >= 0) {
+            val close = line.indexOf('`', open + 1)
+            if (close < 0) break
+            code.fill(true, open, close + 1)
+            open = line.indexOf('`', close + 1)
+        }
+        for (j in 1 until line.length) {
+            if (line[j] == '*' && !code[j] && line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') stars.add(j)
+        }
     }
-    return -1
+
+    // Searches on one line start further on each time, so the pointer only moves forward.
+    fun from(start: Int): Int {
+        while (next < stars.size && stars[next] < start) { next++; steps.count++ }
+        return if (next < stars.size) stars[next] else -1
+    }
 }
 
 // Presentation only. No HTML, URI handlers, image requests or regex backtracking.
-internal fun responseText(raw: String): AnnotatedString {
+internal fun responseText(raw: String, steps: FormatSteps = FormatSteps()): AnnotatedString {
     if (raw.length > 32_768) return AnnotatedString(raw)
     val lines = raw.lineSequence().take(513).toList()
     val fences = lines.filter { it.startsWith("```") }
@@ -113,6 +133,7 @@ internal fun responseText(raw: String): AnnotatedString {
                 if (line[indent] == '-' || line[indent] == '*') append("• ") else append(line.substring(indent, listEnd))
                 i = listEnd
             }
+            val closers by lazy { ItalicClosers(line, steps) }
             while (i < line.length) {
                 val marker = when {
                     line[i] == '`' -> "`"
@@ -121,7 +142,7 @@ internal fun responseText(raw: String): AnnotatedString {
                     else -> { append(line[i++]); continue }
                 }
                 val start = i + marker.length
-                val end = if (marker == "*") closingItalic(line, start) else line.indexOf(marker, start)
+                val end = if (marker == "*") closers.from(start) else line.indexOf(marker, start)
                 if (end <= start) { append(marker); i = start; continue }
                 withStyle(when (marker) { "`" -> code; "*" -> italic; else -> strong }) { append(line.substring(start, end)) }
                 i = end + marker.length
