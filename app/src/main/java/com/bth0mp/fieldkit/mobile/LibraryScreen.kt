@@ -168,7 +168,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     }
     if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
-        PdfReader(vm.comparison, ::attachToChat) { pdf = false }
+        PdfReader(vm.pdf, vm.comparison, ::attachToChat) { pdf = false }
         return
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
