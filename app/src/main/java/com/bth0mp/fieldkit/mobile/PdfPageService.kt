@@ -68,6 +68,8 @@ class PdfPageService : Service() {
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 val pixels = ByteBuffer.allocate(w * h * 4)
                 bitmap.copyPixelsToBuffer(pixels)
+                out.writeInt(page.width)
+                out.writeInt(page.height)
                 out.writeInt(w)
                 out.writeInt(h)
                 out.write(pixels.array())
@@ -108,7 +110,10 @@ class PdfPageService : Service() {
 
 internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "",
                               val hits: List<PdfHit> = emptyList(), val renderHash: String = "",
-                              val blocks: List<ScanLine> = emptyList())
+                              val blocks: List<ScanLine> = emptyList(), val pageWidth: Int = 0, val pageHeight: Int = 0)
+
+// Largest page side, in PDF points, that the isolated process may report.
+private const val PDF_POINTS = 20_000
 
 // Poll before each read so a stalled renderer cannot keep a canceled reader waiting.
 private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelFileDescriptor.AutoCloseInputStream(fd) {
@@ -155,6 +160,8 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                         if (query != null) {
                             PdfResult(count, hits = input.pdfHits(range))
                         } else {
+                            val pageWidth = input.readInt().also { require(it in 1..PDF_POINTS) }
+                            val pageHeight = input.readInt().also { require(it in 1..PDF_POINTS) }
                             val (w, h, pixels) = input.pdfPixels()
                             val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
                             val image = createBitmap(w, h)
@@ -164,7 +171,7 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                                 "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
                             }
                             val blocks = input.scanBlocks(w, h)
-                            PdfResult(count, image, text, renderHash = hash, blocks = blocks)
+                            PdfResult(count, image, text, renderHash = hash, blocks = blocks, pageWidth = pageWidth, pageHeight = pageHeight)
                         }
                     }
                 }
