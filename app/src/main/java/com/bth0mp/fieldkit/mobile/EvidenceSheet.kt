@@ -27,7 +27,7 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
             }
         }
         val found = result
-        var picks by remember { mutableStateOf(setOf(0)) }
+        var picks by remember { mutableStateOf(emptySet<Int>()) }
         val available = found?.matches.orEmpty()
         val selected = remember(available, picks) { chooseSources(question, available, picks) }
         AlertDialog(onDismissRequest = close, containerColor = Panel,
@@ -51,11 +51,15 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                             Text("Search stopped. A project file changed or couldn’t be read. Check access and save the versions you want to use.", color = Violet)
                         }
                         available.isEmpty() -> {
-                            Text("No matching passage", fontWeight = FontWeight.SemiBold)
+                            Text(when {
+                                found.limited || found.unavailable > 0 -> "Incomplete search · no selectable passage yet"
+                                found.suggestions.isNotEmpty() -> "No strong match"
+                                else -> "No matching passage"
+                            }, fontWeight = FontWeight.SemiBold)
                             Text("Try fewer words or index article text in Library. Unindexed archives use titles first. Nothing was sent to the model.")
                         }
                         else -> {
-                            Text("Choose passages to save with this chat. Review the exact text below.", color = Quiet)
+                            Text("Choose passages to save with this chat. A topic match may just point to another article. Review the exact text below.", color = Quiet)
                             available.forEachIndexed { i, passage ->
                                 val checked = i in picks
                                 Surface(color = if (checked) Soft else Ink, shape = RoundedCornerShape(14.dp)) {
@@ -69,6 +73,13 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                             }
                             if (selected == null) Text(if (picks.isEmpty()) "Select at least one passage."
                                 else "The matches are too far apart to fit. Select fewer passages.", color = Violet)
+                        }
+                    }
+                    if (!found?.suggestions.isNullOrEmpty()) {
+                        Text("Suggestions only · incomplete coverage, references or negative wording. Not selectable as evidence.", color = Quiet)
+                        found?.suggestions?.forEach { suggestion ->
+                            Text(suggestion.title, color = Violet)
+                            Text(suggestion.body, fontSize = 14.sp)
                         }
                     }
                     if (found != null && found.unavailable > 0) Text("Couldn’t read ${found.unavailable} file(s) or article(s).", color = Violet)

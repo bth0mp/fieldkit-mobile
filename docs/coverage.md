@@ -6,6 +6,8 @@ This is an engineering backlog, not a release announcement. The Android review b
 
 **10 · Protect work and fix imports.** Guard unsent chat work when switching, starting or deleting chats. Show and preserve project scope for Edit and Retry. Single-file and pack imports use the same private, no-replacement publication step instead of hard links. Check on Android with a text-only draft, attachment, both, Cancel, rotation, and a mixed pack including a duplicate, valid TXT and MD, and invalid input. Restart and verify both valid bodies are searchable. JVM file tests do not replace this picker test.
 
+**11 · Find the right passage.** Library checks ordered phrase candidates against the original text and pages through the matches. Read the coverage notices: a missing index, stopped search or unreadable file is not a negative result. Reader offsets remain anchored to the source, not the visible page. Ask library separately ranks questions; weak suggestions are not selectable evidence. Check Android FTS, cancellation and saved citations on a real phone.
+
 ## Nine-phase review map
 
 A merged feature is not a finished phase. The acceptance test remains a cold start on an older ARM64 phone with airplane mode on and Wi-Fi off, followed by a local reply, cross-file search and a checkable answer. Test this with the actual guides and models before travel.

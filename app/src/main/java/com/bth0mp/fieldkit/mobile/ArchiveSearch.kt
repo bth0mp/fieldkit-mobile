@@ -59,6 +59,7 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
         label = { Text("Titles only · paged") })
     val combined = hasIndex && !vm.titlesOnly
     Find(vm.articleQuery, if (combined) "Search titles and article text" else "Search article titles") {
+        if (it.trim() != vm.articleQuery.trim()) vm.archivePages.reset()
         vm.articleQuery = it
         vm.titlePosition = TitlePosition()
     }
@@ -69,24 +70,13 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
     val q = vm.articleQuery.trim()
     if (combined && q.isNotEmpty()) {
         val source = remember(archive, vm.status) { vm.activeSource() }
-        val result = key(q, source) {
-            produceState<ShelfResult?>(null) {
-                delay(300)
-                value = withContext(Dispatchers.IO) { searchShelf(listOf(source), q) { ensureActive() } }
-            }.value
-        }
-        if (result == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            return
-        }
+        val load = shelfLoad(vm.archivePages, listOf(source), q)
+        val result = load.result
         LazyColumn(Modifier.weight(1f)) {
-            item {
-                when {
-                    result.unavailable.isNotEmpty() -> Text("Search incomplete. Check archive access or rebuild the index.", color = Violet)
-                    result.limited -> Text("Partial results. Try a more specific phrase.", color = Quiet)
-                    result.hits.isEmpty() -> Text("No matching title or whole-word phrase.", color = Quiet)
-                    else -> Text("Titles and article text", color = Quiet, fontSize = 13.sp)
-                }
+            item { ShelfControls(load, !vm.busy) }
+            if (result == null) return@LazyColumn
+            if (!result.limited && result.hits.isEmpty() && load.position.cursor == ShelfCursor()) {
+                item { Text("No matching title or whole-word phrase.", color = Quiet) }
             }
             items(result.hits) { hit ->
                 Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 15.dp)) {

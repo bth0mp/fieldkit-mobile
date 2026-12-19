@@ -28,8 +28,8 @@ internal data class FileSelection(val versions: Map<String, String>) {
             }, findBodies = file.findBodies, identity = file.identity)
         }
         val result = retrieve(question, allowed, checkActive)
-        if (result.unavailable > 0) return result.copy(matches = emptyList())
-        if (!result.matches.all(::allows)) return Evidence(emptyList(), 1, false)
+        if (result.unavailable > 0) return result.copy(matches = emptyList(), suggestions = emptyList())
+        if (!(result.matches + result.suggestions).all(::allows)) return Evidence(emptyList(), 1, false)
         return result
     }
 }

@@ -42,6 +42,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal var focusSearch by mutableStateOf(false)
     var files by mutableStateOf(listFiles())
         private set
+    internal val shelfPages = ShelfPages()
+    internal val archivePages = ShelfPages()
     var query by mutableStateOf("")
     internal var searchFiles by mutableStateOf<Set<String>?>(null)
     var articleQuery by mutableStateOf("")
@@ -177,10 +179,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }) { linked = it + folders.flatMap { folder -> folder.books } }
 
     internal fun sources() = files.map { file ->
-        if (file.extension.equals("zim", true)) ShelfSource(file.name, archive = { Archive(file) }, findBodies = index(file.name)::search)
-        else importedText(file)
-    } + linked.map { link -> ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = index(link.uri.toString())::search,
-        identity = "link:${link.uri}") }
+        if (file.extension.equals("zim", true)) index(file.name).let {
+            ShelfSource(file.name, archive = { Archive(file) }, findBodies = it::search, phrase = it::phrase)
+        } else importedText(file)
+    } + linked.map { link ->
+        val search = index(link.uri.toString())
+        ShelfSource(link.name, archive = { reader(link.uri) }, findBodies = search::search,
+            identity = "link:${link.uri}", phrase = search::phrase)
+    }
 
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
         fullGuide = false
@@ -201,6 +207,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val target = currentIndex ?: return
         if (busy) return
         busy = true
+        archivePages.reset()
+        shelfPages.reset()
         pauseRequested = false
         if (!remove) indexing = status.saved
         viewModelScope.launch {
@@ -233,7 +241,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun activeSource() = ShelfSource(requireNotNull(book), archive = requireNotNull(archive).let { source -> { source } },
-        findBodies = requireNotNull(currentIndex)::search, identity = currentIdentity)
+        findBodies = requireNotNull(currentIndex)::search, identity = currentIdentity, phrase = requireNotNull(currentIndex)::phrase)
 
     fun open(link: LinkedBook) = openArchive(link.name, link.uri.toString(), "link:${link.uri}") { reader(link.uri) }
 

@@ -4,11 +4,26 @@ import java.util.concurrent.CancellationException
 
 internal data class BodyMatches(val articles: List<Archive.Article>, val limited: Boolean)
 internal class ShelfSource(val name: String, val text: (() -> String)? = null, val archive: (() -> Archive)? = null,
-                           val findBodies: ((Archive, Set<String>) -> BodyMatches?)? = null, val identity: String = "copy:$name")
+                           val findBodies: ((Archive, Set<String>) -> BodyMatches?)? = null, val identity: String = "copy:$name",
+                           val phrase: ((Archive, List<String>, Int) -> PhrasePage?)? = null)
 internal class ShelfHit(val source: ShelfSource, val label: String, val preview: String? = null, val read: () -> Passage) {
     val book get() = source.name
 }
-internal class ShelfResult(val hits: List<ShelfHit>, val unavailable: List<String>, val limited: Boolean)
+internal const val PHRASE_BATCH = 4
+internal data class PhrasePage(val articles: List<Archive.Article>, val after: Int?, val skipped: Int)
+internal fun phrasePage(rows: List<Pair<Int, Archive.Article>>, skipped: Int) = PhrasePage(
+    rows.take(PHRASE_BATCH).map { it.second },
+    if (rows.size > PHRASE_BATCH) rows[PHRASE_BATCH - 1].first else null, skipped)
+
+internal fun phraseExpression(tokens: List<String>) = tokens.joinToString(" ", "\"", "\"") { it.replace("\"", "\"\"") }
+
+// Keep only the direct and redirect destinations already displayed for this file.
+internal data class ShelfCursor(val file: Int = 0, val after: Int = 0, val edition: String = "",
+    val titles: Set<Archive.Article> = emptySet())
+internal class ShelfResult(val hits: List<ShelfHit>, val unavailable: List<String>,
+    val gaps: List<String>, val next: ShelfCursor?) {
+    val limited get() = gaps.isNotEmpty() || next != null || unavailable.isNotEmpty()
+}
 
 // The index folds plurals, but a literal search must still match the complete words.
 internal fun articleOffset(body: String, term: String): Int {
@@ -48,47 +63,88 @@ private fun guideMatch(document: Passage, term: String, source: ShelfSource, who
     return ShelfHit(source, preview.trim().replace(Regex("\\s+"), " ")) { excerpt }
 }
 
-internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive: () -> Unit = {}): ShelfResult {
+internal fun searchShelf(sources: List<ShelfSource>, query: String, checkActive: () -> Unit = {}) =
+    shelfPage(sources, query, ShelfCursor(), checkActive)
+
+internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfCursor,
+                       checkActive: () -> Unit = {}): ShelfResult {
     val term = query.trim()
     require(term.length <= 950)
+    val tokens = indexWords(term).toList()
     val hits = mutableListOf<ShelfHit>()
     val unavailable = mutableListOf<String>()
-    var limited = false
-    if (term.isNotEmpty()) for (source in sources) {
+    val gaps = mutableListOf<String>()
+    var next: ShelfCursor? = null
+    if (term.isNotEmpty()) for (i in cursor.file until sources.size) {
         checkActive()
-        if (hits.size == 60) { limited = true; break }
+        val source = sources[i]
+        val book = source.name
+        val file = "${i + 1}. $book"
+        if (i - cursor.file >= 32 || hits.size > 60 - (if (source.archive == null) 1 else 24)) {
+            next = ShelfCursor(i)
+            break
+        }
         try {
-            val book = source.name
             val archive = source.archive?.invoke()
             if (archive == null) {
-                guideMatch(Passage(book, requireNotNull(source.text).invoke()), term, source = source)?.let { hits.add(it) }
-            } else {
-                val room = minOf(12, 60 - hits.size)
-                val ceiling = hits.size + room
-                val articles = archive.scanTitles(term, room + 1, checkActive, aliases = true, keepKeys = false,
-                    aliasesLimited = { limited = true })
-                if (articles.size > room) limited = true
-                for (item in articles.take(room)) {
+                guideMatch(Passage(book, requireNotNull(source.text).invoke()), term, source)?.let(hits::add)
+                continue
+            }
+            val edition = archive.stamp()
+            val resume = cursor.takeIf { it.file == i && it.after > 0 }
+            if (resume != null) check(resume.edition == edition)
+            val titles = resume?.titles ?: run {
+                var skippedAlias = false
+                val found = archive.scanTitles(term, 13, checkActive, aliases = true, keepKeys = false,
+                    aliasesLimited = { skippedAlias = true })
+                if (skippedAlias) gaps.add("$file · some redirects unchecked")
+                if (found.size > 12) gaps.add("$file · titles after 12 not shown; open Titles only for more")
+                found.take(12).map { item ->
                     hits.add(ShelfHit(source, item.label) {
-                        source.document("${item.name} · $book", archive.read(item).also { require(it.isNotBlank()) }, archive, item)
+                        val fresh = requireNotNull(archive.readCitation(item, edition) {})
+                        require(fresh.isNotBlank())
+                        source.document("${item.name} · $book", fresh, archive, item)
                     })
-                }
-                val indexed = source.findBodies?.invoke(archive, indexWords(term).toSet()) ?: continue
-                if (indexed.limited) limited = true
-                for (item in indexed.articles) {
-                    checkActive()
-                    if (articles.any { it.copy(alias = null) == item }) continue
-                    if (hits.size >= ceiling) { limited = true; break }
-                    val title = "${item.name} · $book"
-                    val preview = guideMatch(Passage(title, archive.read(item)), term, source, whole = true)?.label ?: continue
-                    hits.add(ShelfHit(source, item.name, preview) {
-                        val document = source.document(title, archive.read(item), archive, item)
-                        requireNotNull(guideMatch(document, term, source, whole = true)).read()
-                    })
-                }
+                    item.copy(alias = null)
+                }.toSet()
+            }
+            if (tokens.size !in 1..32 || tokens.any { it.length > 128 }) {
+                gaps.add("$file · text unchecked; use 1–32 words of up to 128 characters")
+                continue
+            }
+            val after = resume?.after ?: 0
+            val page = if (source.phrase != null) source.phrase.invoke(archive, tokens, after)
+            else source.findBodies?.invoke(archive, tokens.toSet())?.let {
+                if (it.limited) gaps.add("$file · some candidates unchecked")
+                PhrasePage(it.articles, null, 0)
+            }
+            if (page == null) {
+                gaps.add("$file · article text unchecked; open the archive to index it")
+                continue
+            }
+            if (page.skipped > 0) gaps.add("$file · ${page.skipped} articles skipped during indexing")
+            for (item in page.articles) {
+                checkActive()
+                if (item in titles) continue
+                val title = "${item.name} · $book"
+                val body = try { requireNotNull(archive.readCitation(item, edition, checkActive)) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { gaps.add("$file · unreadable: ${item.name}"); continue }
+                val preview = guideMatch(Passage(title, body), term, source, whole = true)?.label ?: continue
+                hits.add(ShelfHit(source, item.name, preview) {
+                    val fresh = requireNotNull(archive.readCitation(item, edition) {})
+                    val document = source.document(title, fresh, archive, item)
+                    requireNotNull(guideMatch(document, term, source, whole = true)).read()
+                })
+            }
+            if (page.after != null) {
+                check(page.after > after)
+                next = ShelfCursor(i, page.after, edition, titles)
+                break
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { unavailable.add(source.name) }
+        catch (_: Exception) { unavailable.add(book) }
     }
-    return ShelfResult(hits, unavailable, limited)
+    checkActive()
+    return ShelfResult(hits, unavailable, gaps, next)
 }

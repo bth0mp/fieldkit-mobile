@@ -66,6 +66,27 @@ internal class ArticleIndex(private val dir: File, key: String) {
         }
     }
 
+    // Contentless FTS4 stores positions for the existing normalized token stream.
+    // Read one extra posting, not one extra article, to detect continuation.
+    fun phrase(archive: Archive, tokens: List<String>, after: Int): PhrasePage? {
+        if (!file.isFile) return null
+        require(tokens.size in 1..32 && tokens.all { it.length in 1..128 } && after >= 0)
+        return read().use { db ->
+            val stats = coverage(db, archive)
+            val sql = "SELECT id, title, cluster, blobnum, html FROM articles WHERE id IN " +
+                "(SELECT docid FROM tokens WHERE tokens MATCH ? AND docid > CAST(? AS INTEGER) " +
+                "ORDER BY docid LIMIT ${PHRASE_BATCH + 1}) ORDER BY id"
+            val args = arrayOf(phraseExpression(tokens), after.toString())
+            db.rawQuery(sql, args).use { rows ->
+                val items = buildList {
+                    while (rows.moveToNext()) add(rows.getInt(0) to Archive.Article(rows.getString(1),
+                        rows.getInt(2), rows.getInt(3), rows.getInt(4) != 0))
+                }
+                phrasePage(items, stats.skipped)
+            }
+        }
+    }
+
     fun remove() = synchronized(writer) {
         if (dir.isDirectory) {
             SQLiteDatabase.deleteDatabase(tmp)
