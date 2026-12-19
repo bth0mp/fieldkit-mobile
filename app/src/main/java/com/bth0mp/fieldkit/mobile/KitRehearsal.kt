@@ -72,23 +72,25 @@ internal fun ColumnScope.KitRehearsal(kit: FieldKit, chat: ChatModel, files: Lis
             work.message = "Guide unavailable. Recheck versions before retrying."
             return@run
         }
-        var failure = "No reply. Check model and memory, or shorten your question and retry."
+        session.cut = null
         val reply = try { chat.kitReply(kit, fresh, prior, question) }
         catch (e: CancellationException) { throw e }
         catch (e: KitEvidenceStop) {
             work.message = e.message ?: "Check the passage."
             return@run
         }
-        catch (e: IncompleteEdit) {
-            failure = "Incomplete reply (${e.limit} token budget). Nothing added. Try a narrower question."
-            null
-        }
         catch (_: LinkageError) { null }
         catch (_: Exception) { null }
-        if (reply == null) work.message = failure
-        else { turns = (turns + reply).takeLast(2); change("") }
-        save(kit.copy(ran = prior != null || reply != null, followed = if (prior == null) null else reply != null,
-            repliedAt = System.currentTimeMillis()))
+        when {
+            reply == null -> work.message = "No reply. Check model and memory, or shorten your question and retry."
+            reply.partial -> {
+                // Keep the question so it can be narrowed. The cut text is shown below, marked.
+                session.cut = reply
+                work.message = "Incomplete reply: it reached the output limit. Shown below, not counted. Try a narrower question."
+            }
+            else -> { turns = (turns + reply).takeLast(2); change("") }
+        }
+        save(kit.replied(prior, reply, System.currentTimeMillis()))
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Offline rehearsal", style = MaterialTheme.typography.titleMedium)
@@ -147,7 +149,13 @@ internal fun ColumnScope.KitRehearsal(kit: FieldKit, chat: ChatModel, files: Lis
             Text("Original · ${current.title} · character ${current.links.single().start + 1}", color = Violet)
             Text(current.body)
             turns.forEach { Text(it.question, color = Violet); Text(it.answer) }
-            Text("Uses only this passage and the last exchange. Up to ${Length.Short.tokens} output tokens. Only complete replies count. Verify against the original.")
+            // Tied to the passage it was generated from, so a stale one can never be shown under another.
+            session.cut?.takeIf { it.links == current.links && it.excerpt == current.body }?.let {
+                Text(it.question, color = Violet)
+                Text("Incomplete reply · stopped at the output limit · not counted", color = Quiet)
+                Text(it.answer)
+            }
+            Text("Uses only this passage and the last exchange. Up to ${kitOptions(chat.lightMode).ggufLimit} output tokens. Only complete replies count. Verify against the original.")
         }
         if (passage != null || question.isNotEmpty()) {
             OutlinedTextField(question, { if (it.length <= 500) change(it) }, Modifier.fillMaxWidth(), enabled = idle,

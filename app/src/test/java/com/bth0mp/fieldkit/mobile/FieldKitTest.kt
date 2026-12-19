@@ -122,12 +122,43 @@ class FieldKitTest {
         assertThrows(IllegalStateException::class.java) { cold.reopen(file) }
     }
 
-    @Test fun kitPowerUsesShortOutputAndNeverSilentlyDropsFollowUp() {
+    @Test fun aCutKitReplyIsShownAsIncompleteAndNeverCounts() {
+        val source = ShelfSource("guide", { "The amber marker is at gate 17." })
+        val kit = fieldKit("Test", model, listOf(source), "amber").searchBodies(listOf(source))
+        val passage = kit.reopen(source)
+        val question = "Where is the amber marker?"
+        val whole = kitTurn(question, Generated("The amber marker is at gate 17 [1].", ReplyStop.Complete), model.name, passage)
+        assertFalse(whole.partial)
+        assertEquals(passage.links, whole.links)
+        val cut = kitTurn(question, Generated("The amber marker is at gate", ReplyStop.Length), model.name, passage)
+        assertTrue(cut.partial)
+        assertEquals("The amber marker is at gate", cut.answer)
+        assertTrue(kitTurn(question, Generated("The amber marker\uFFFD", ReplyStop.Complete), model.name, passage).partial)
+        assertTrue(kitTurn(question, Generated("The amber marker marker", ReplyStop.Loop), model.name, passage).partial)
+        val withheld = assertThrows(KitEvidenceStop::class.java) {
+            kitTurn(question, Generated("The amber marker is at gate 18", ReplyStop.Length), model.name, passage)
+        }
+        assertTrue(withheld.message!!.contains("18"))
+        assertThrows(IllegalStateException::class.java) { kitTurn(question, Generated("\uFFFD", ReplyStop.Length), model.name, passage) }
+
+        assertEquals(true, kit.replied(null, whole, 5).ran)
+        assertNull(kit.replied(null, whole, 5).followed)
+        assertEquals(5L, kit.replied(null, whole, 5).repliedAt)
+        assertEquals(false, kit.replied(null, cut, 5).ran)
+        assertEquals(false, kit.replied(null, null, 5).ran)
+        assertEquals(true, kit.replied(whole, whole, 5).followed)
+        assertEquals(false, kit.replied(whole, cut, 5).followed)
+        assertEquals(true, kit.replied(whole, cut, 5).ran)
+    }
+
+    @Test fun kitPowerUsesShortOutputOnlyUnderBatteryLimitsAndNeverSilentlyDropsFollowUp() {
         val regular = kitOptions(false)
         val limited = kitOptions(true)
-        assertEquals(Length.Short.tokens, regular.ggufLimit)
-        assertEquals(regular.ggufLimit, limited.ggufLimit)
+        assertEquals(Length.Medium.tokens, regular.ggufLimit)
+        assertEquals(Length.Short.tokens, limited.ggufLimit)
         assertEquals(Recall.Brief, limited.memory)
+        assertTrue(regular.instructions.contains("two or three sentences"))
+        assertEquals(regular.instructions, limited.instructions)
         val source = ShelfSource("guide", { "needle" })
         val kit = fieldKit("Test", model, listOf(source), "needle").searchBodies(listOf(source))
         val passage = kit.reopen(source)

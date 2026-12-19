@@ -21,6 +21,8 @@ internal class KitConversation {
     var question by mutableStateOf("")
     var passage by mutableStateOf<Passage?>(null)
     var turns by mutableStateOf(emptyList<Turn>())
+    // The last reply when it stopped at the output limit. Shown, never used as the previous turn.
+    var cut by mutableStateOf<Turn?>(null)
     private var owner: FieldKit? = null
     fun bind(kit: FieldKit) {
         val old = owner
@@ -32,7 +34,7 @@ internal class KitConversation {
         }
         owner = kit
     }
-    fun clear() { owner = null; question = ""; passage = null; turns = emptyList() }
+    fun clear() { owner = null; question = ""; passage = null; turns = emptyList(); cut = null }
 }
 
 internal class KitWork(private val scope: CoroutineScope) {
