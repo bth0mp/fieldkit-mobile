@@ -72,6 +72,15 @@ class NoteTransferTest {
         }
     }
 
+    @Test fun exportRefusesAPassphraseThatUtf8CannotHold() {
+        // A lone surrogate is written as '?', so the file could not be opened with the passphrase that was typed.
+        val broken = "synthetic test phrase\uD83D".toCharArray()
+        assertFalse(NoteTransfer.confirmed(broken, broken))
+        assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encrypt("synthetic note", broken) }
+        val paired = "synthetic test phrase \uD83D\uDD10".toCharArray()
+        assertTrue(NoteTransfer.confirmed(paired, paired))
+    }
+
     @Test fun readBackMustMatchTheWrittenFileExactly() {
         val written = byteArrayOf(1, 2, 3)
         assertTrue(NoteTransfer.matches(written.inputStream(), written))

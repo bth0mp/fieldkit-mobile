@@ -130,7 +130,7 @@ internal fun NoteTransferAction(model: NotebookModel) {
                 }) { Text("Choose destination") }
                 is NoteTransferStep.Export, is NoteTransferStep.ExportAll, is NoteTransferStep.Unlock -> TextButton(
                     enabled = password.text.isNotBlank() && (!encrypting || passphraseLengthOk(password.text.length) &&
-                        confirmation.text.isNotEmpty() && !mismatch),
+                        confirmation.text.isNotEmpty() && !mismatch && Charsets.UTF_8.newEncoder().canEncode(password.text)),
                     onClick = { model.submitPassword(password.takeChars(), confirmation.takeChars()) }
                 ) { Text(if (encrypting) "Encrypt" else "Decrypt for review") }
                 is NoteTransferStep.Review -> TextButton(onClick = model::saveReviewedNote, enabled = room) {

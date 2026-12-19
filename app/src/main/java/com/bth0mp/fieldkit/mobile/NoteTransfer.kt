@@ -3,6 +3,7 @@ package com.bth0mp.fieldkit.mobile
 import java.io.DataInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -24,8 +25,10 @@ internal object NoteTransfer {
     private fun valid(password: CharArray) =
         password.size in 1..MAX_PASSWORD && password.any { !it.isWhitespace() }
 
-    // Export follows the vault's passphrase rule. Import still opens files made with shorter ones.
-    private fun exportable(password: CharArray) = passphraseLengthOk(password.size) && valid(password)
+    // Export follows the vault's passphrase rule, and refuses text that UTF-8 cannot hold, as the vault does.
+    // Import still opens files made with shorter ones.
+    private fun exportable(password: CharArray) = passphraseLengthOk(password.size) && valid(password) &&
+        Charsets.UTF_8.newEncoder().canEncode(CharBuffer.wrap(password))
 
     fun confirmed(password: CharArray, repeat: CharArray) = exportable(password) && password.contentEquals(repeat)
 
