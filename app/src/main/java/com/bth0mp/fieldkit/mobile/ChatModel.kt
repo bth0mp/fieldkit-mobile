@@ -31,6 +31,7 @@ data class Passage(val title: String, val body: String, val sourceCount: Int = 1
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
+    private val liteRtCache = app.cacheDir
     private val prefs = app.getSharedPreferences("chat", 0)
     private val ruleStore = app.getSharedPreferences("project-instructions", 0)
     internal var rules by mutableStateOf(ProjectRules(ruleStore.all))
@@ -712,10 +713,13 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putStringSet("extras", installed.filterNot { it in catalog }.map { it.metadata() }.toSet()).apply()
     }
 
+    internal fun cacheBytes(model: LocalModel) = model.liteRtCaches(liteRtCache).sumOf { it.length() }
+
     fun uninstall(model: LocalModel) {
         if (!engineIdle || !present(model)) return
         keptReply.release()
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
+        if (!model.removeLiteRtCaches(liteRtCache)) error = "Could not remove the compiled cache for this model."
         refresh()
         if (model in visionFiles) { visionParts = visionParts - model; return }
         if (model == voiceModel) { voiceReady = false; return }
@@ -992,7 +996,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     keptReply.release()
                     val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
                     val cfg = EngineConfig(modelPath = model.location(root).absolutePath,
-                        backend = Backend.CPU(), cacheDir = getApplication<Application>().cacheDir.path)
+                        backend = Backend.CPU(), cacheDir = liteRtCache.path)
                     Engine(cfg).use { engine ->
                         engine.initialize()
                         ensureActive()

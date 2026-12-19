@@ -11,6 +11,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+// LiteRT names its compiled cache after the model file it was given: <file>_<id>.xnnpack_cache in the cache folder.
+// Removal and the storage figure both use this one function, so they cannot drift apart.
+internal fun LocalModel.liteRtCaches(cacheDir: File): List<File> = cacheDir.listFiles().orEmpty().filter {
+    it.isFile && it.name.startsWith("${key}_") && it.name.endsWith(".xnnpack_cache")
+}
+
+internal fun LocalModel.removeLiteRtCaches(cacheDir: File): Boolean = liteRtCaches(cacheDir).map { it.delete() }.all { it }
+
+internal fun megabyteLabel(bytes: Long) = "${(bytes + 999_999L) / 1_000_000L} MB"
+
 internal const val USER_AGENT = "FieldkitAI/0.1"
 
 // Every request opens through here, so no call site can send Android's default agent (phone model and build).

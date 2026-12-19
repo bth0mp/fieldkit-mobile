@@ -271,7 +271,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         confirmButton = { TextButton(onClick = { vm.discardDownload(model); discard = null }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
     remove?.let { model -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${model.name}?") },
-        text = { Text("Your saved chats will stay on this phone.") },
+        text = { Text("Your saved chats will stay on this phone. The compiled cache for this model is removed with it.") },
         confirmButton = { TextButton(onClick = { vm.uninstall(model); remove = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
     vm.meteredAsk?.let { ask ->
@@ -319,7 +319,9 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
         if (vm.repo == null) snapshots[model.repo]?.let { Text(it.caption(order), color = Quiet, fontSize = 13.sp) }
         if (remove != null && !local) Text(model.file, color = Quiet, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val size = if (local) model.label else vm.capacity.downloadLabel(model)
+            val cache = if (local) vm.cacheBytes(model) else 0L
+            val size = if (local) model.label + if (cache > 0) " + ${megabyteLabel(cache)} cache" else ""
+                else vm.capacity.downloadLabel(model)
             Text("$size · ${fit.status}" + if (model == vm.active) " · In use" else "", Modifier.weight(1f),
                 fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
             TextButton(choose, enabled = enabled && (local || fit.allowed)) { Text(action) }
