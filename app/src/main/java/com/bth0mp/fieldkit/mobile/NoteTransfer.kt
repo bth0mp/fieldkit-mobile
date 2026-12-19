@@ -58,6 +58,19 @@ internal object NoteTransfer {
         }
     }
 
+    // Reads at most one byte past the expected size, so a provider cannot make the check unbounded.
+    fun matches(input: InputStream, expected: ByteArray): Boolean {
+        val bytes = ByteArray(expected.size + 1)
+        var size = 0
+        while (size < bytes.size) {
+            val count = input.read(bytes, size, bytes.size - size)
+            if (count == -1) break
+            require(count > 0)
+            size += count
+        }
+        return bytes.copyOf(size).contentEquals(expected)
+    }
+
     private fun cipher(mode: Int, header: ByteArray, password: CharArray): Cipher {
         require(valid(password))
         val spec = PBEKeySpec(password, header.copyOfRange(5, 21), 600_000, 256)

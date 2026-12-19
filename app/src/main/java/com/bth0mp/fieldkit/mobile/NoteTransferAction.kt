@@ -26,6 +26,7 @@ internal sealed interface NoteTransferStep {
     class Export(val note: Note) : NoteTransferStep
     class Destination(val bytes: ByteArray) : NoteTransferStep
     object Exported : NoteTransferStep
+    object Unverified : NoteTransferStep
 }
 
 // Use in the Notes list for import and the selected note's reader for export.
@@ -44,7 +45,7 @@ internal fun NoteTransferAction(model: NotebookModel) {
     val password = remember(step) { TextFieldState() }
     val confirmation = remember(step) { TextFieldState() }
     var pickerError by remember(step) { mutableStateOf(false) }
-    val done = step == NoteTransferStep.Exported
+    val done = step == NoteTransferStep.Exported || step == NoteTransferStep.Unverified
     val mismatch = exporting && confirmation.text.isNotEmpty() && !password.text.contentEquals(confirmation.text)
     AlertDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -55,7 +56,8 @@ internal fun NoteTransferAction(model: NotebookModel) {
                 if (model.busy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (done) {
-                    Text("Encrypted note exported.")
+                    Text(if (step == NoteTransferStep.Exported) "Encrypted note exported."
+                        else "The export could not be verified. Delete that file and export again.")
                 } else {
                     Text("Only the file is encrypted. Notes saved on this phone are stored as plain text.")
                     if (step is NoteTransferStep.Review) {
@@ -89,7 +91,7 @@ internal fun NoteTransferAction(model: NotebookModel) {
                     onClick = { model.submitPassword(password.takeChars(), confirmation.takeChars()) }
                 ) { Text(if (exporting) "Encrypt" else "Decrypt for review") }
                 is NoteTransferStep.Review -> TextButton(onClick = model::saveReviewedNote) { Text("Save as new note") }
-                NoteTransferStep.Exported -> TextButton(onClick = model::cancelTransfer) { Text("Done") }
+                NoteTransferStep.Exported, NoteTransferStep.Unverified -> TextButton(onClick = model::cancelTransfer) { Text("Done") }
             }
         },
         dismissButton = {

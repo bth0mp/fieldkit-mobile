@@ -333,7 +333,9 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             require(uri.scheme == "content")
             val resolver = getApplication<Application>().contentResolver
             checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(step.bytes) }
-            NoteTransferStep.Exported
+            // Read the file back: a provider can drop or truncate a write without an error.
+            val stored = runCatching { checkNotNull(resolver.openInputStream(uri)).use { NoteTransfer.matches(it, step.bytes) } }
+            if (stored.getOrNull() == true) NoteTransferStep.Exported else NoteTransferStep.Unverified
         }
     }
 

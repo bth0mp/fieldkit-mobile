@@ -72,6 +72,15 @@ class NoteTransferTest {
         }
     }
 
+    @Test fun readBackMustMatchTheWrittenFileExactly() {
+        val written = byteArrayOf(1, 2, 3)
+        assertTrue(NoteTransfer.matches(written.inputStream(), written))
+        assertFalse(NoteTransfer.matches(written.copyOf(2).inputStream(), written))
+        assertFalse(NoteTransfer.matches((written + 4.toByte()).inputStream(), written))
+        assertFalse(NoteTransfer.matches(byteArrayOf(1, 2, 9).inputStream(), written))
+        assertFalse(NoteTransfer.matches(ByteArray(0).inputStream(), written))
+    }
+
     @Test fun importStillOpensFilesMadeWithShorterPassphrases() {
         val bytes = legacyFile("synthetic note", "abc".toCharArray())
         assertEquals("synthetic note", NoteTransfer.decrypt(bytes.inputStream(), "abc".toCharArray()))
