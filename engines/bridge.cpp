@@ -4,6 +4,7 @@
 #include <mtmd.h>
 #include <mtmd-helper.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -198,10 +199,53 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_generate(JNIEnv *env, jclass, jstring 
     } catch (...) { fail(env); return 2; }
 }
 
+namespace {
+// Whisper may poll on a worker. Only the JavaVM, global reference and method ID
+// cross threads; the calling thread owns the reference through context teardown.
+struct SpeechAbort {
+    JavaVM *vm = nullptr;
+    jobject supplier = nullptr;
+    jmethodID poll = nullptr;
+    std::atomic<bool> stopped{false};
+
+    static bool check(void *data) {
+        auto &state = *static_cast<SpeechAbort *>(data);
+        if (state.stopped.load()) return true;
+        JNIEnv *local = nullptr;
+        const auto status = state.vm->GetEnv(reinterpret_cast<void **>(&local), JNI_VERSION_1_6);
+        if (status == JNI_EDETACHED) {
+#if defined(__ANDROID__)
+            const auto attached = state.vm->AttachCurrentThread(&local, nullptr);
+#else
+            const auto attached = state.vm->AttachCurrentThread(reinterpret_cast<void **>(&local), nullptr);
+#endif
+            if (attached != JNI_OK) return state.stopped = true;
+        } else if (status != JNI_OK) return state.stopped = true;
+        const auto stop = local->CallBooleanMethod(state.supplier, state.poll);
+        if (local->ExceptionCheck()) {
+            local->ExceptionClear();
+            state.stopped = true;
+        } else if (stop) state.stopped = true;
+        if (status == JNI_EDETACHED) state.vm->DetachCurrentThread();
+        return state.stopped.load();
+    }
+};
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_bth0mp_fieldkit_mobile_NativeCpu_transcribe(JNIEnv *env, jclass, jstring file, jshortArray audio) {
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_decodeSpeech(JNIEnv *env, jclass, jstring file, jshortArray audio, jobject cancelled) {
     try {
-        ensure(file && audio);
+        ensure(file && audio && cancelled);
+        SpeechAbort abort;
+        ensure(env->GetJavaVM(&abort.vm) == JNI_OK);
+        auto cls = env->GetObjectClass(cancelled);
+        ensure(cls);
+        abort.poll = env->GetMethodID(cls, "getAsBoolean", "()Z");
+        ensure(abort.poll);
+        auto release = [env](jobject ref) { env->DeleteGlobalRef(ref); };
+        std::unique_ptr<_jobject, decltype(release)> ref(env->NewGlobalRef(cancelled), release);
+        abort.supplier = ref.get();
+        ensure(abort.supplier);
         const int n = env->GetArrayLength(audio);
         ensure(n >= 8000 && n <= 16000 * 30);
         std::vector<jshort> pcm(n);
@@ -224,7 +268,11 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_transcribe(JNIEnv *env, jclass, jstrin
         params.no_context = true;
         params.no_timestamps = true;
         params.suppress_blank = true;
-        ensure(whisper_full(ctx.get(), params, samples.data(), n) == 0);
+        params.abort_callback = SpeechAbort::check;
+        params.abort_callback_user_data = &abort;
+        const int result = whisper_full(ctx.get(), params, samples.data(), n);
+        if (abort.stopped.load()) return bytes(env, "", 0);
+        ensure(result == 0);
         std::string text;
         for (int i = 0; i < whisper_full_n_segments(ctx.get()); ++i) {
             auto segment = whisper_full_get_segment_text(ctx.get(), i);

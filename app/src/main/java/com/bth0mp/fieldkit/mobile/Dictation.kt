@@ -7,15 +7,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 
@@ -33,7 +27,7 @@ internal fun mergeDictation(draft: String, text: String): String? {
 }
 
 // Keep ownership of the buffer in the caller so a cancelled dispatcher handoff can still wipe it.
-private suspend fun capture(context: Context, samples: ShortArray, finish: AtomicBoolean): Int {
+internal suspend fun capture(context: Context, samples: ShortArray, finish: AtomicBoolean, endpoint: VoiceEndpoint?): Int {
     check(ContextCompat.checkSelfPermission(context, MIC) == PackageManager.PERMISSION_GRANTED)
     val channel = AudioFormat.CHANNEL_IN_MONO
     val format = AudioFormat.ENCODING_PCM_16BIT
@@ -51,7 +45,10 @@ private suspend fun capture(context: Context, samples: ShortArray, finish: Atomi
             currentCoroutineContext().ensureActive()
             val n = mic.read(samples, count, minOf(1600, samples.size - count), AudioRecord.READ_NON_BLOCKING)
             check(n >= 0)
-            if (n == 0) delay(20) else count += n
+            if (n == 0) delay(20) else {
+                count += n
+                if (endpoint?.add(samples, count - n, n) == true) break
+            }
         }
         return count
     } finally {
@@ -63,78 +60,11 @@ private suspend fun capture(context: Context, samples: ShortArray, finish: Atomi
 @Composable
 internal fun DictationDialog(vm: ChatModel, dismiss: () -> Unit) {
     if (!vm.voiceReady) {
-        AlertDialog(onDismissRequest = dismiss, title = { Text("Offline dictation") },
-            text = { Text("In Models → Voice, download Whisper Tiny (${voiceModel.label}). Then tap the microphone here to dictate a draft without a connection.") },
+        AlertDialog(onDismissRequest = dismiss, title = { Text("Dictation and voice sessions") },
+            text = { Text("In Models → Voice, download Whisper Tiny (${voiceModel.label}). Then tap the microphone to dictate a draft or start a voice session with a local chat model.") },
             confirmButton = { TextButton({ vm.models = ModelTab.Voice; dismiss() }) { Text("Open Models") } },
             dismissButton = { TextButton(dismiss) { Text("Cancel") } })
         return
     }
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val scope = rememberCoroutineScope()
-    val finish = remember { AtomicBoolean() }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var recording by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Record up to 30 seconds. Audio stays in memory on this phone. Review the text before sending.") }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        status = if (granted) "Microphone ready. Tap Start when you’re ready to speak."
-            else "Microphone access is off. Allow it in Android settings to dictate, or type instead."
-    }
-    fun close() { job?.cancel(); dismiss() }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && job != null) close()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); job?.cancel() }
-    }
-    fun start() {
-        if (!vm.engineIdle || lifecycle.currentState != Lifecycle.State.RESUMED) return
-        if (ContextCompat.checkSelfPermission(context, MIC) != PackageManager.PERMISSION_GRANTED) {
-            permission.launch(MIC)
-            return
-        }
-        vm.refresh()
-        val fit = vm.fit(voiceModel)
-        if (!fit.allowed) { status = fit.status; return }
-        finish.set(false)
-        val thread = vm.thread.id
-        job = scope.launch {
-            vm.dictating = true
-            recording = true
-            status = "Listening… Tap Finish when you’re done. Recording stops after 30 seconds."
-            val buffer = ShortArray(RATE * SECONDS)
-            try {
-                val count = withContext(Dispatchers.IO) { capture(context, buffer, finish) }
-                recording = false
-                status = "Transcribing on this phone…"
-                val clip = buffer.copyOf(count)
-                val words = try { if (audible(clip)) vm.transcribe(clip) else "" } finally { clip.fill(0) }
-                ensureActive()
-                if (thread != vm.thread.id || lifecycle.currentState != Lifecycle.State.RESUMED) return@launch
-                val draft = mergeDictation(vm.draft, words)
-                when {
-                    words.isBlank() -> status = "No clear speech detected. Try again closer to the microphone."
-                    draft == null -> status = "That would exceed 1,500 characters. Your draft is unchanged. Try a shorter clip."
-                    else -> { vm.draft = draft; dismiss() }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (_: LinkageError) { status = "Offline dictation isn’t available on this phone." }
-            catch (_: Exception) {
-                status = if (recording) "Can’t access the microphone. Check permissions or close other audio apps."
-                    else "Couldn’t transcribe. Check free memory or download Whisper Tiny again."
-            } finally {
-                buffer.fill(0)
-                recording = false
-                vm.dictating = false
-                job = null
-            }
-        }
-    }
-    AlertDialog(onDismissRequest = ::close, title = { Text("Offline dictation") }, text = { Text(status) },
-        confirmButton = {
-            if (recording) Button({ finish.set(true) }) { Text("Finish") }
-            else if (job == null) Button(::start) { Text("Start") }
-        },
-        dismissButton = { TextButton(::close) { Text("Cancel") } })
+    VoicePanel(vm, dismiss)
 }
