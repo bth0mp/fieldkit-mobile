@@ -17,6 +17,9 @@ class DamagedFilesTest {
         assertTrue(EOFException().isDamage())
         assertTrue(UTFDataFormatException().isDamage())
         assertFalse(IOException("disk").isDamage())
+        // A cancelled task is an IllegalStateException by type, and says nothing about the file.
+        assertFalse(java.util.concurrent.CancellationException("stopped").isDamage())
+        assertFalse(kotlinx.coroutines.CancellationException("stopped").isDamage())
     }
 
     @Test fun damagedCopyIsKeptBesideTheOriginalUnderANewName() {

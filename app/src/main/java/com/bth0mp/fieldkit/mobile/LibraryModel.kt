@@ -71,12 +71,25 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private val copies = SavedPassages(File(app.noBackupFilesDir, "saved-passages-v1"))
-    private val opened = runCatching { copies.readOrSetAside() }.getOrNull()
-    var saved by mutableStateOf(opened?.first)
+    private val opened = runCatching { copies.read() }
+    var saved by mutableStateOf(opened.getOrNull())
         private set
-    var savedNotice by mutableStateOf(if (opened?.second == null) "" else
-        "Saved passages could not be read. The damaged file was kept on this phone, and the list starts empty.")
+    // The list exists and cannot be read. It stays where it is until the user starts a new one:
+    // a later build may be able to read it.
+    var savedDamaged by mutableStateOf(opened.exceptionOrNull()?.isDamage() == true)
         private set
+    var savedNotice by mutableStateOf("")
+        private set
+
+    fun startNewSavedList() {
+        if (!savedDamaged) return
+        load("Could not start a new list. Check storage.", { copies.readOrSetAside() }) { (items, kept) ->
+            saved = items
+            savedDamaged = false
+            savedNotice = if (kept == null) "" else
+                "The unreadable list was kept on this phone as ${kept.name}. A new list has been started."
+        }
+    }
 
     fun bookmark(item: Passage) = load("Could not save this passage. Check storage and saved passage limit.",
         { copies.save(item) }) { saved = it }

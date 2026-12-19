@@ -75,24 +75,45 @@ internal class MapsModel(private val app: Application, private val state: androi
         }
     }.also { activeImport = it }
 
+    // The journal file exists and cannot be read. It stays where it is until the user starts a new one.
+    var journalDamaged by mutableStateOf(false)
+        private set
+
+    private fun setAsideJournals() = bookFile.parentFile?.listFiles { file -> file.name.startsWith(bookFile.name + ".damaged") }.orEmpty()
+
     fun load() = runTask("Cannot open local files. Retry.") {
         val photos = PhotoStore(photoDir)
         val book = withContext(Dispatchers.IO) {
-            runCatching { if (bookFile.exists()) bookFile.inputStream().buffered().use { MapJournal.read(it, photos) } else MapJournal() }
+            runCatching {
+                val read = if (bookFile.exists()) bookFile.inputStream().buffered().use { MapJournal.read(it, photos) } else MapJournal()
+                // Photos of a journal that was set aside are kept with it.
+                if (setAsideJournals().isEmpty()) runCatching { photos.prune() }
+                read
+            }
         }
-        val kept = book.exceptionOrNull()?.takeIf { it.isDamage() }?.let { withContext(Dispatchers.IO) { bookFile.setAside() } }
-        journal = if (kept != null) MapJournal() else book.getOrNull()
+        journal = book.getOrNull()
+        journalDamaged = book.exceptionOrNull()?.isDamage() == true
         val saved = withContext(Dispatchers.IO) {
             val job = currentCoroutineContext()
             runCatching { if (!areaFile.exists()) null else areaFile.inputStream().use { MapArea(readRegion(it) { job.ensureActive() }) } }
         }
         area = saved.getOrNull()
         message = listOfNotNull(
-            if (kept != null) "Journal could not be read. The damaged file was kept on this phone and the journal starts empty."
-            else if (book.isFailure) "Journal unavailable; not overwritten." else null,
+            if (book.isFailure) "Journal unavailable; not overwritten." else null,
             if (photos.lost > 0) "${photos.lost} photo(s) could not be read and are left out." else null,
             if (saved.isFailure) "Saved map unreadable. Import a valid replacement." else null)
             .joinToString(" ").ifEmpty { null }
+    }
+
+    // Only on request: the unreadable journal is renamed, never deleted, and an empty one takes its place.
+    fun startNewJournal() {
+        if (!journalDamaged || journal != null) return
+        runTask("Journal not changed. Check free space and retry.") {
+            val kept = withContext(Dispatchers.IO) { bookFile.setAside() }
+            journal = MapJournal()
+            journalDamaged = false
+            message = "The unreadable journal was kept on this phone as ${kept.name}. A new journal has been started."
+        }
     }
 
     fun save(next: MapJournal, added: Boolean = false) = runTask("Journal not saved. Check free space and retry.") {

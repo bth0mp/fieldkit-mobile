@@ -101,7 +101,17 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>, source: 
                         model.area?.let { AreaViewer(it, book?.places.orEmpty()) } ?: Text("No map · coverage unavailable")
                     }
                 }
-                book == null -> if (ready) item { Button(onClick = model::load) { Text("Retry journal") } }
+                book == null -> if (ready) item {
+                    Button(onClick = model::load) { Text("Retry journal") }
+                    // Never moved without being asked: a later build may be able to read it.
+                    if (model.journalDamaged) {
+                        Text("The journal file cannot be read. You can keep it under another name and start a new journal.", color = Quiet)
+                        OutlinedButton(onClick = {
+                            confirm = MapConfirmation("Start a new, empty journal? The unreadable file stays on this phone " +
+                                "under another name. Its places will not be shown.", model::startNewJournal)
+                        }) { Text("Start a new journal") }
+                    }
+                }
                 place != null -> {
                     item {
                         Text(place.name, style = MaterialTheme.typography.titleLarge)
@@ -206,16 +216,15 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>, source: 
 
 @Composable
 private fun PlaceStamp(place: MapPlace) {
-    Text("${place.point}\n${mapTimestamp(place.time)} · " +
-        (place.accuracy?.let { "Saved GPS snapshot ±$it m" } ?: "Manual · accuracy unknown"), color = Quiet)
+    Text("${place.point}\n${mapTimestamp(place.time)} · ${place.sourceLabel}", color = Quiet)
 }
 
 @Composable
 private fun PlaceEntry(model: MapsModel, book: MapJournal) {
     val ready = !model.busy
     val canAdd = model.name.isNotBlank() && book.places.size < MAX_PLACES
-    fun add(point: String, time: Long, accuracy: Float?) {
-        val place = MapPlace(model.name.trim(), point.trim(), time, accuracy)
+    fun add(point: String, time: Long, accuracy: Float?, approximate: Boolean = false) {
+        val place = MapPlace(model.name.trim(), point.trim(), time, accuracy, approximate = approximate)
         model.save(book.copy(places = book.places + place), added = true)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,8 +234,8 @@ private fun PlaceEntry(model: MapsModel, book: MapJournal) {
         Button(enabled = ready && canAdd && validPoint(model.manual), onClick = {
             add(model.manual, System.currentTimeMillis(), null)
         }) { Text("Save manual waypoint") }
-        Text("Optional: foreground GPS for up to 30 seconds. No tracking.", color = Quiet)
-        MapsLocation(ready, canAdd, ::add)
+        Text("Optional: foreground GPS for up to ${GPS_WAIT_MS / 1000} seconds. No tracking.", color = Quiet)
+        MapsLocation(ready, canAdd) { point, time, accuracy, approximate -> add(point, time, accuracy, approximate) }
         HorizontalDivider()
         Text("Distance from a manual point · true bearings, not magnetic compass readings. No sensor needed.")
         CoordinateField("From latitude, longitude", model.origin, true) { model.origin = it }

@@ -111,10 +111,14 @@ internal class ProjectMemory(root: File, private val project: String) {
                 for (path in paths) {
                     val file = path.toFile()
                     if (file.extension == "tmp") { file.delete(); continue }
-                    val name = try { DataInputStream(file.inputStream()).use { it.readUTF() } }
-                        catch (e: Exception) { if (!e.isDamage()) throw e; null }
-                    if (name != null && name.length in 1..40 && fingerprint(name) == file.name) names += name
-                    else damaged += file
+                    // The whole file is read, not just the name at its start: a project is listed only
+                    // when it can be opened.
+                    val name = try {
+                        DataInputStream(file.inputStream()).use { it.readUTF() }
+                            .takeIf { it.length in 1..40 && fingerprint(it) == file.name }
+                            ?.also { ProjectMemory(root, it).readAll() }
+                    } catch (e: Exception) { if (!e.isDamage()) throw e; null }
+                    if (name != null) names += name else damaged += file
                 }
             }
             Scan(names.sorted(), damaged.sortedBy { it.name })

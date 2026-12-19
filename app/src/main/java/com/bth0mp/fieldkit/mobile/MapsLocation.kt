@@ -48,7 +48,7 @@ private fun Location.usable(): Boolean = hasAccuracy() && time > 0 &&
     readingUsable(accuracy, elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime(), latitude, longitude)
 
 @Composable
-internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float) -> Unit) {
+internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float, Boolean) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var requested by remember { mutableStateOf(false) }
@@ -138,7 +138,7 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
     sample?.let { fix ->
         Text("${positionTitle(approximate)}\n${coordinateText(fix.latitude, fix.longitude, approximate)} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
         Button(enabled = enabled && canSave, onClick = {
-            save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy)
+            save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy, approximate)
         }) { Text(saveLabel(approximate)) }
         TextButton(onClick = { sample = null }) { Text("Dismiss snapshot") }
     }

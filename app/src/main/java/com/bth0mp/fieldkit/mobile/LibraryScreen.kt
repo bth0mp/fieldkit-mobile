@@ -281,6 +281,11 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 confirmButton = { TextButton({ vm.deleteBookmark(copy); deleting = null }, enabled = !vm.busy) { Text("Delete") } },
                 dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
         }
+        var restarting by remember { mutableStateOf(false) }
+        if (restarting) AlertDialog(onDismissRequest = { restarting = false }, title = { Text("Start a new list?") },
+            text = { Text("The saved passages file cannot be read. It stays on this phone under another name, and its passages will not be shown.") },
+            confirmButton = { TextButton({ vm.startNewSavedList(); restarting = false }, enabled = !vm.busy) { Text("Start a new list") } },
+            dismissButton = { TextButton({ restarting = false }) { Text("Cancel") } })
         val saved = vm.saved
         val list = rememberLazyListState()
         LaunchedEffect(picks, q) { list.scrollToItem(0) }
@@ -303,7 +308,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             }
             if (q.isEmpty()) {
                 item {
-                    if (saved == null) Text("Saved passages unavailable") else {
+                    if (saved == null) {
+                        Text("Saved passages unavailable")
+                        if (vm.savedDamaged) TextButton({ restarting = true }, enabled = !vm.busy) { Text("Start a new list") }
+                    } else {
                         TextButton({ expanded = !expanded }) {
                             Text(if (expanded) "Hide saved passages" else "Saved passages (${saved.size}/$COPY_LIMIT)")
                         }

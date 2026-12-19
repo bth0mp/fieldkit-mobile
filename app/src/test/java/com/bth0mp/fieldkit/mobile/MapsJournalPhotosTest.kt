@@ -49,6 +49,7 @@ class MapsJournalPhotosTest {
         val photo = loaded.places[0].photo!!
         assertArrayEquals(ByteArray(12) { (it + 1).toByte() }, photo.rgb)
         assertEquals(listOf(42L), loaded.places[0].notes)
+        assertFalse(loaded.places[0].approximate)
         assertFalse(store.file(photo.key).exists())
         assertEquals(1, store.ensure(loaded.places.mapNotNull { it.photo }))
         val converted = bytes(loaded)
@@ -75,6 +76,44 @@ class MapsJournalPhotosTest {
         assertEquals("Camp", loaded.places[0].name)
         assertNull(loaded.places[0].photo)
         assertEquals(1, store.lost)
+    }
+
+    // A save that stops after the photo is written and before the journal is saved leaves a file nothing names.
+    @Test fun photoFilesThatTheSavedJournalDoesNotNameAreRemovedAfterLoading() {
+        val dir = folder.newFolder("photos")
+        val store = PhotoStore(dir)
+        val kept = photo(1)
+        val orphan = photo(2)
+        val unreadable = photo(3)
+        store.ensure(listOf(kept, orphan, unreadable))
+        store.file(unreadable.key).writeText("x")
+        java.io.File(dir, "${kept.key}.photo.pending").writeText("half")
+        val saved = bytes(MapJournal(listOf(place("Camp", kept), place("Gate", unreadable)), listOf(0)))
+
+        val loading = PhotoStore(dir)
+        val loaded = MapJournal.read(saved.inputStream(), loading)
+        assertEquals(1, loading.lost)
+        assertEquals(2, loading.prune())
+        assertNotNull(loaded.places[0].photo)
+        assertTrue(store.file(kept.key).exists())
+        assertFalse(store.file(orphan.key).exists())
+        assertFalse(java.io.File(dir, "${kept.key}.photo.pending").exists())
+        // The journal on disk still names it, so it is not removed while it cannot be read.
+        assertTrue(store.file(unreadable.key).exists())
+        assertEquals(0, PhotoStore(folder.newFolder("none")).prune())
+    }
+
+    @Test fun anApproximatePositionKeepsItsLabelAfterSaving() {
+        val store = PhotoStore(folder.newFolder("photos"))
+        val coarse = MapPlace("Ridge", "45.123,-122.988", 100L, 2000f, approximate = true)
+        val exact = MapPlace("Camp", "45.1234568,-122.9876543", 100L, 4.5f)
+        val loaded = MapJournal.read(bytes(MapJournal(listOf(coarse, exact, place("Typed")))).inputStream(), store)
+        assertEquals(listOf(true, false, false), loaded.places.map { it.approximate })
+        assertEquals("Saved approximate position ±2000.0 m", loaded.places[0].sourceLabel)
+        assertEquals("Saved GPS snapshot ±4.5 m", loaded.places[1].sourceLabel)
+        assertEquals("Manual · accuracy unknown", loaded.places[2].sourceLabel)
+        // Only a reading has an accuracy, so only a reading can be approximate.
+        assertThrows(IllegalArgumentException::class.java) { MapPlace("Typed", "1,2", 100L, approximate = true) }
     }
 
     @Test fun photoNamesMustBeSafeFileNames() {

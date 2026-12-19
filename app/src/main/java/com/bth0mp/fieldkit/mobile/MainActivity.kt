@@ -33,7 +33,7 @@ internal val palette = darkColorScheme(
     surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel
 )
 
-// Both activities draw Ink behind the bars regardless of the Android theme.
+// Every activity draws Ink behind the bars regardless of the Android theme.
 internal fun ComponentActivity.darkSurfaceBars() {
     val style = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)

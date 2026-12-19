@@ -30,14 +30,22 @@ internal data class MapDraft(val name: String = "", val point: String = "") {
     }
 }
 
+// `approximate`: the reading was taken with approximate location access only, so Android had moved it.
 internal data class MapPlace(
     val name: String, val point: String, val time: Long, val accuracy: Float? = null,
-    val notes: List<Long> = emptyList(), val photo: MapPhoto? = null
+    val notes: List<Long> = emptyList(), val photo: MapPhoto? = null, val approximate: Boolean = false
 ) {
     init {
         require(name.isNotBlank() && name.length <= 80 && validPoint(point))
         require(accuracy == null || (accuracy.isFinite() && accuracy >= 0))
+        require(!approximate || accuracy != null)
         require(notes.size <= 100 && notes.distinct() == notes && notes.all { it > 0 })
+    }
+
+    val sourceLabel get() = when {
+        accuracy == null -> "Manual · accuracy unknown"
+        approximate -> "Saved approximate position ±$accuracy m"
+        else -> "Saved GPS snapshot ±$accuracy m"
     }
 }
 
@@ -80,6 +88,7 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
             writeUTF(place.name); writeUTF(place.point); writeLong(place.time)
             writeBoolean(place.accuracy != null)
             place.accuracy?.let(::writeFloat)
+            writeBoolean(place.approximate)
             writeByte(place.notes.size)
             place.notes.forEach(::writeLong)
             writeBoolean(place.photo != null)
@@ -90,7 +99,8 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
     }
 
     companion object {
-        // Version 1 stored each photo inside the journal. It still loads and is saved as version 2.
+        // Version 1 stored each photo inside the journal and had no approximate mark. It still loads and
+        // is saved as version 2.
         fun read(input: InputStream, photos: PhotoStore? = null): MapJournal = with(DataInputStream(input)) {
             val version = when (readUTF()) {
                 "FK journal 1" -> 1
@@ -104,6 +114,7 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
                 val point = readUTF()
                 val time = readLong()
                 val accuracy = if (readBoolean()) readFloat() else null
+                val approximate = version >= 2 && readBoolean()
                 val notes = List(count()) { readLong() }
                 val photo = if (!readBoolean()) null else if (version == 1) {
                     val w = readInt()
@@ -111,7 +122,7 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
                     require(++inline <= MAX_MAP_PHOTOS && w in 1..512 && h in 1..512)
                     MapPhoto(w, h, ByteArray(w * h * 3).also { readFully(it) })
                 } else readUTF().let { photos?.read(it) }
-                MapPlace(name, point, time, accuracy, notes, photo)
+                MapPlace(name, point, time, accuracy, notes, photo, approximate)
             }
             val route = List(count()) { readUnsignedByte() }
             require(read() == -1)
@@ -124,6 +135,8 @@ internal data class MapJournal(val places: List<MapPlace> = emptyList(), val rou
 internal class PhotoStore(private val dir: File) {
     var lost = 0
         private set
+    // Every photo the journal read through this store names, readable or not.
+    private val named = HashSet<String>()
 
     fun file(key: String): File {
         require(photoKey.matches(key))
@@ -147,6 +160,7 @@ internal class PhotoStore(private val dir: File) {
 
     // A missing or unreadable photo leaves its place without a photo. It is counted in lost.
     fun read(key: String): MapPhoto? = try {
+        named += key
         file(key).inputStream().buffered().use { input ->
             with(DataInputStream(input)) {
                 val w = readInt()
@@ -161,6 +175,15 @@ internal class PhotoStore(private val dir: File) {
     }
 
     fun delete(key: String) { file(key).delete() }
+
+    // Call after the journal was read through this store. Removes photo files the journal does not name
+    // and unfinished writes: what a save leaves when it stops between the photo and the journal.
+    // Returns how many files were removed.
+    fun prune(): Int = dir.listFiles().orEmpty().count { file ->
+        val stale = file.name.endsWith(".pending") ||
+            (file.name.endsWith(".photo") && file.name.removeSuffix(".photo") !in named)
+        stale && file.delete()
+    }
 }
 
 // Same-directory atomic rename: failed writes never truncate the last usable copy.
