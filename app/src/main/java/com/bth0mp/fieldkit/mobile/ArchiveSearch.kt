@@ -54,7 +54,8 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
         AlertDialog(onDismissRequest = {}, title = { Text(if (stopping) "Saving progress…" else "Indexing article text") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("$count articles processed. Leaving the app requests a pause. Reopen this edition to resume from the last saved batch.")
+                Text("${count.percent}% of the title list checked" + (count.left?.let { " · $it" } ?: ""))
+                Text("${count.articles} articles processed. Leaving the app requests a pause. Reopen this edition to resume from the last saved batch.")
             } }, confirmButton = { TextButton({ stopping = true; vm.pauseIndex() }, enabled = !stopping) { Text("Pause") } })
     }
     if (hasIndex) FilterChip(selected = vm.titlesOnly, onClick = { vm.titlesOnly = !vm.titlesOnly },

@@ -223,7 +223,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private var currentIndex: ArticleIndex? = null
     internal var status by mutableStateOf(IndexStatus())
         private set
-    internal var indexing by mutableStateOf<Int?>(null)
+    internal var indexing by mutableStateOf<IndexProgress?>(null)
         private set
     @Volatile private var pauseRequested = false
     internal fun pauseIndex() { pauseRequested = true }
@@ -240,7 +240,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         archivePages.reset()
         shelfPages.reset()
         pauseRequested = false
-        if (!remove) indexing = status.saved
+        val startEntry = status.entry
+        val startedAt = System.nanoTime()
+        if (!remove) indexing = indexProgress(status.saved, startEntry, startEntry, selected.entryCount, 0)
         val identity = currentIdentity
         val expected = reviewedStamp
         viewModelScope.launch {
@@ -250,7 +252,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                         val stamp = selected.stamp()
                         check(stamp == expected)
                         preparation.index(identity, stamp)
-                        target.build(selected, { ensureActive() }, { pauseRequested }, { indexing = it }, stamp)
+                        target.build(selected, { ensureActive() }, { pauseRequested }, { coverage ->
+                            indexing = indexProgress(coverage.count, coverage.nextEntry, startEntry, selected.entryCount,
+                                System.nanoTime() - startedAt)
+                        }, stamp)
                     }
                     if (remove || target.status(selected).stage == IndexStage.Ready) preparation.forgetIndex(identity)
                 }

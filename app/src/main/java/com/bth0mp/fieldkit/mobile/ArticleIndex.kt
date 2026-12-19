@@ -7,7 +7,31 @@ import java.security.MessageDigest
 import java.math.BigInteger
 
 internal enum class IndexStage { Empty, Paused, Ready, Invalid }
-internal data class IndexStatus(val stage: IndexStage = IndexStage.Empty, val message: String = "Titles only", val saved: Int = 0)
+internal data class IndexStatus(val stage: IndexStage = IndexStage.Empty, val message: String = "Titles only", val saved: Int = 0,
+                                val entry: Int = 0)
+
+// What an index build shows: articles saved, percent of the title list, and an estimate once it means something.
+internal data class IndexProgress(val articles: Int, val percent: Int, val left: String?) {
+    val summary get() = "$articles articles · $percent%" + (left?.let { " · $it" } ?: "")
+}
+
+internal fun indexProgress(articles: Int, entry: Int, startEntry: Int, total: Int, elapsedNanos: Long): IndexProgress {
+    val percent = if (total <= 0) 0 else (entry.toLong() * 100 / total).toInt().coerceIn(0, 100)
+    val left = timeLeft(elapsedNanos / 1_000_000, (entry - startEntry).toLong(), (total - startEntry).toLong())
+    return IndexProgress(articles, percent, left)
+}
+
+// Time left at this session's pace. Nothing is estimated before 5 % of the list and 20 seconds have passed.
+internal fun timeLeft(elapsedMillis: Long, done: Long, total: Long): String? {
+    if (done <= 0 || total <= done || elapsedMillis < 20_000 || done * 20 < total) return null
+    val remaining = elapsedMillis * (total - done) / done
+    val minutes = maxOf(1L, (remaining + 59_999) / 60_000)
+    return when {
+        minutes < 120 -> "about $minutes min left"
+        minutes < 24 * 60 -> "about ${(minutes + 30) / 60} h left"
+        else -> "more than a day left"
+    }
+}
 
 // Private, rebuildable search data. Never use a provider filename as a database path.
 internal class ArticleIndex(private val dir: File, key: String) {
@@ -41,7 +65,7 @@ internal class ArticleIndex(private val dir: File, key: String) {
                 tmp.isFile -> {
                     // Open writable so SQLite can roll back an interrupted batch before reading its cursor.
                     val saved = SQLiteDatabase.openDatabase(tmp.path, null, flags).use { draft(it, archive) }
-                    IndexStatus(IndexStage.Paused, "Paused · ${saved.count} articles saved", saved.count)
+                    IndexStatus(IndexStage.Paused, "Paused · ${saved.count} articles saved", saved.count, saved.nextEntry)
                 }
                 else -> IndexStatus()
             }
@@ -106,9 +130,9 @@ internal class ArticleIndex(private val dir: File, key: String) {
 
     // The article rows, FTS postings and next directory pointer commit together.
     private fun writeBatches(db: SQLiteDatabase, archive: Archive, stamp: String, checkActive: () -> Unit,
-                             pause: () -> Boolean, progress: (Int) -> Unit): Boolean {
+                             pause: () -> Boolean, progress: (Archive.Coverage) -> Unit): Boolean {
         var cursor = draft(db, archive)
-        progress(cursor.count)
+        progress(cursor)
         fun commit() {
             db.execSQL("UPDATE edition SET articles=?, skipped=?, nextEntry=?",
                 arrayOf(cursor.count, cursor.skipped, cursor.nextEntry))
@@ -127,7 +151,7 @@ internal class ArticleIndex(private val dir: File, key: String) {
                     val processed = next.count + next.skipped
                     if (processed % 16 == 0) {
                         check(dir.usableSpace > 150_000_000L)
-                        progress(next.count)
+                        progress(next)
                     }
                     if (processed % 64 == 0) {
                         commit()
@@ -152,7 +176,7 @@ internal class ArticleIndex(private val dir: File, key: String) {
         }
     }
 
-    fun build(archive: Archive, checkActive: () -> Unit, pause: () -> Boolean, progress: (Int) -> Unit,
+    fun build(archive: Archive, checkActive: () -> Unit, pause: () -> Boolean, progress: (Archive.Coverage) -> Unit,
               expected: String) = synchronized(writer) {
         checkActive()
         check(!file.exists() && (dir.isDirectory || dir.mkdirs()))

@@ -64,7 +64,7 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
         }
     }
     if (page != Page.Library) books.indexing?.let { count ->
-        TextButton(books::pauseIndex) { Text("Indexing · $count articles · Pause") }
+        TextButton(books::pauseIndex) { Text("Indexing · ${count.summary} · Pause") }
     }
     when (page) {
         Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
