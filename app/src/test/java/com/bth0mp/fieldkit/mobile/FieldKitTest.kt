@@ -135,6 +135,13 @@ class FieldKitTest {
         assertEquals("The amber marker is at gate", cut.answer)
         assertTrue(kitTurn(question, Generated("The amber marker\uFFFD", ReplyStop.Complete), model.name, passage).partial)
         assertTrue(kitTurn(question, Generated("The amber marker marker", ReplyStop.Loop), model.name, passage).partial)
+        // The screen says why it is incomplete.
+        assertEquals("", whole.details)
+        assertEquals("stopped at the output limit", cut.details)
+        assertEquals("stopped at the output limit",
+            kitTurn(question, Generated("The amber marker\uFFFD", ReplyStop.Complete), model.name, passage).details)
+        assertEquals("stopped for repetition",
+            kitTurn(question, Generated("The amber marker marker", ReplyStop.Loop), model.name, passage).details)
         val withheld = assertThrows(KitEvidenceStop::class.java) {
             kitTurn(question, Generated("The amber marker is at gate 18", ReplyStop.Length), model.name, passage)
         }

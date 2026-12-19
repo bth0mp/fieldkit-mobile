@@ -104,10 +104,11 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 else -> "Include up to ${draft.memory.turns} recent exchanges from this chat. Long messages leave less room. Brief is lighter on older phones."
             }, color = Quiet, fontSize = 14.sp)
             Choices("Response style", Style.entries, draft.style) { draft = draft.copy(style = it) }
+            Text("Default picks the most likely next word on GGUF models, so the same question gets the same answer. On LiteRT it is the model’s own setting. Focused and Creative set how much chance is allowed.", color = Quiet, fontSize = 14.sp)
             Choices("Reply limit", Length.entries, draft.length) { draft = draft.copy(length = it) }
             Text("Short: 128 tokens. Medium: 384. Default: 384 on GGUF, model-defined on LiteRT. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
             Choices("Reduce repetition · GGUF chat only", Repetition.entries, draft.repetition) { draft = draft.copy(repetition = it) }
-            Text("Mild discourages repeats in the last 64 generated tokens. Strong also stops after 12 identical words in a row. Leave off for intentional repetition.", color = Quiet, fontSize = 14.sp)
+            Text("Mild and Strong discourage repeats in the last 64 generated tokens, Strong more firmly. Both stop a reply that keeps repeating a word, line or sentence, and keep one copy. Choose Off for intended repetition, such as a song or a drill.", color = Quiet, fontSize = 14.sp)
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
                 shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },

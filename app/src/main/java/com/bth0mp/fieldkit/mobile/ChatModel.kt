@@ -328,7 +328,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         Length.entries.find { it.name == prefs.getString("length", null) } ?: Length.Default,
         prefs.getString("instructions", "").orEmpty(),
         BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off,
-        Repetition.entries.find { it.name == prefs.getString("repetition", null) } ?: Repetition.Off
+        savedRepetition(prefs.getString("repetition", null), prefs.getBoolean("repetitionChosen", false))
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
@@ -350,6 +350,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             putString("instructions", options.instructions)
             putString("battery", options.battery.name)
             putString("repetition", options.repetition.name)
+            putBoolean("repetitionChosen", true)
             if (model != null) putString(model.presetKey, preset?.encode())
         }
         presets = prefs.all.filterKeys { it.startsWith("reply:") }

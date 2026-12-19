@@ -2,6 +2,11 @@ package com.bth0mp.fieldkit.mobile
 
 internal enum class Repetition(val factor: Float) { Off(1f), Mild(1.05f), Strong(1.12f) }
 
+// Before Mild became the default, every save of the reply settings wrote "Off", chosen or not.
+// Such a value counts as not set until the settings are saved again.
+internal fun savedRepetition(name: String?, chosen: Boolean) =
+    Repetition.entries.find { it.name == name }?.takeUnless { it == Repetition.Off && !chosen } ?: Repetition.Mild
+
 internal data class InputBudget(val bytes: Int, val maxInput: Int?) {
     // Approximate byte-pair compression. Never drop input or block a send on this basis.
     private val estimate get() = (bytes + 2) / 3

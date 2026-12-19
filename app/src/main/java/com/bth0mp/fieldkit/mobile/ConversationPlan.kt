@@ -15,7 +15,8 @@ internal data class ReplyOptions(
     val length: Length = Length.Default,
     val instructions: String = "",
     val battery: BatteryMode = BatteryMode.Off,
-    val repetition: Repetition = Repetition.Off,
+    // GGUF chat only. With Off, about half of the replies of the small models repeated themselves.
+    val repetition: Repetition = Repetition.Mild,
     // Per-turn only. Temporary chat must not add even the fallback ChatML system role.
     val omitSystem: Boolean = false
 ) {

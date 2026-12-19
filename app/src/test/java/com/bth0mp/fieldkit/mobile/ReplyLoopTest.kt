@@ -1,0 +1,137 @@
+package com.bth0mp.fieldkit.mobile
+
+import org.junit.Assert.*
+import org.junit.Test
+
+// A GGUF reply that keeps repeating itself is stopped, and the repeats are cut from what is kept.
+class ReplyLoopTest {
+    private fun kept(text: String) = repeatStart(text)?.let { text.substring(0, it).trim() }
+
+    // A reply arrives piece by piece and is checked after each piece.
+    private fun everStops(text: String) = (1..text.length).any { repeatStart(text.substring(0, it)) != null }
+
+    @Test fun repetitionControlIsOnUnlessTheUserTurnedItOff() {
+        assertEquals(Repetition.Mild, ReplyOptions().repetition)
+        assertEquals(Repetition.Mild, savedRepetition(null, chosen = false))
+        // "Off" was written with every save before Mild became the default, whether or not it was chosen.
+        assertEquals(Repetition.Mild, savedRepetition("Off", chosen = false))
+        assertEquals(Repetition.Off, savedRepetition("Off", chosen = true))
+        assertEquals(Repetition.Strong, savedRepetition("Strong", chosen = false))
+        assertEquals(Repetition.Mild, savedRepetition("Mild", chosen = true))
+        assertEquals(Repetition.Mild, savedRepetition("unknown", chosen = true))
+    }
+
+    @Test fun theSameLineOrSentenceThreeTimesInARowIsALoop() {
+        assertEquals("Pack these:\n1. Water\n2. Map\n3. Bear spray canister",
+            kept("Pack these:\n1. Water\n2. Map\n3. Bear spray canister\n4. Bear spray canister\n5. Bear spray canister\n"))
+        assertEquals("Stay put. If you are in a group, signal for help.",
+            kept("Stay put. " + "If you are in a group, signal for help. ".repeat(3)))
+        assertEquals("* Bear spray", kept("* Bear spray\n".repeat(3)))
+        // Numbering on one line: the next number shows that the third item is finished.
+        assertEquals("List: 41. Bear spray canister", kept("List: 41. Bear spray canister 42. Bear spray canister 43. Bear spray canister 44. B"))
+        assertNull(repeatStart("List: 41. Bear spray canister 42. Bear spray canister 43. Bear spray canister"))
+    }
+
+    @Test fun twoInARowOrAnUnfinishedThirdIsNotALoop() {
+        assertNull(repeatStart("Boil the water. Boil the water. "))
+        assertNull(repeatStart("Boil the water. Boil the water. Boil the wat"))
+        assertNull(repeatStart("Boil the water. Boil the water. Boil the water"))
+    }
+
+    @Test fun aSingleWordNeedsSixInARow() {
+        assertNull(repeatStart("- Water\n".repeat(5)))
+        assertEquals("- Water", kept("- Water\n".repeat(6)))
+        assertNull(repeatStart("No. No. No. "))
+    }
+
+    @Test fun aGroupOfLinesThreeTimesInARowIsALoop() {
+        assertEquals("Bring:\nA map and compass\nA first aid kit", kept("Bring:\n" + "A map and compass\nA first aid kit\n".repeat(3)))
+        assertNull(repeatStart("Bring:\n" + "A map and compass\nA first aid kit\n".repeat(2)))
+        val six = (1..6).joinToString("") { "Step $it is here.\n" }
+        assertEquals(six.trim(), kept(six.repeat(3)))
+    }
+
+    @Test fun aSentenceSaidForTheFourthTimeIsALoopWhenTwoInFiveSentencesAreRepeats() {
+        val text = "Boil the water first. Then filter it. Boil the water first. Let it cool. Boil the water first. Store it. Boil the water first. "
+        assertEquals(text.trim().removeSuffix("Boil the water first.").trim(), kept(text))
+        assertNull(repeatStart(text.replace("Store it. Boil the water first. ", "Store it. ")))
+        assertNull(repeatStart("Stir well. Add salt. Stir well. Add flour. Stir well. Add water. Stir well. "))
+    }
+
+    @Test fun aRepeatedInstructionBetweenDifferentStepsIsNotALoop() {
+        val workout = listOf("Push-ups", "Squats", "Lunges", "Plank").joinToString("") { "$it: do ten slow repetitions. Rest for one minute. " }
+        assertFalse(everStops(workout))
+        val song = (1..4).joinToString("") { verse ->
+            (1..4).joinToString("") { "Verse $verse line $it goes here\n" } + "Sing it by the fire\nUnder the open sky\n"
+        }
+        assertFalse(everStops(song))
+    }
+
+    @Test fun sentencesThatEndInDifferentNumbersAreDifferentSentences() {
+        assertFalse(everStops("Boil for 5. Boil for 10. Boil for 15. Boil for 20. "))
+        assertFalse(everStops("Heat it to 100. Heat it to 200. Heat it to 300. Heat it to 400. "))
+        // Numbers that count up are the numbering of a list written on one line.
+        assertFalse(everStops("1. Water 2. Map 3. Compass 4. Knife 5. Whistle 6. Torch 7. Rope "))
+        assertEquals("1. Water 2. Map 3. Bear spray canister",
+            kept("1. Water 2. Map 3. Bear spray canister 4. Bear spray canister 5. Bear spray canister 6. B"))
+    }
+
+    @Test fun rowsOfNumbersAreNotSentences() {
+        assertFalse(everStops("[[0, 0, 0],\n [0, 0, 0],\n [0, 0, 0],\n [0, 0, 0]]\n"))
+        assertFalse(everStops("| 0 | 0 |\n".repeat(8)))
+        assertFalse(everStops("-----\n".repeat(8) + "=====\n".repeat(8)))
+    }
+
+    @Test fun insideACodeBlockOnlySixIdenticalLinesInARowAreALoop() {
+        val row = "<li><a href=\"#\">Link</a></li>\n"
+        assertFalse(everStops("```html\n<ul>\n" + row.repeat(5) + "</ul>\n```\nThat is the list.\n"))
+        assertEquals("```html\n<ul>\n" + row.trim(), kept("```html\n<ul>\n" + row.repeat(6)))
+        // The same condition four times in one function.
+        val checks = listOf("a", "b", "c", "d").joinToString("") { "if (x == null) {\n  $it()\n}\n" }
+        assertFalse(everStops("```kotlin\n$checks```\nThat is all.\n"))
+        // An empty table with three rows.
+        assertFalse(everStops("```html\n<table>\n" + "<tr>\n<td></td>\n<td></td>\n</tr>\n".repeat(3) + "</table>\n```\n"))
+        // After the block closes, the rules for sentences apply again.
+        assertTrue(everStops("```\nx = 1\n```\n" + "Run the code again now.\n".repeat(3)))
+        // A long run that keeps coming back is a loop in code too.
+        val lines = "val reading = sensor.readTemperature()\nprintln(\"Temperature is \" + reading)\n"
+        assertTrue(everStops("```kotlin\n" + lines.repeat(4)))
+    }
+
+    @Test fun theSameLongRunOfTextForTheThirdTimeIsALoop() {
+        val block = "the water will be clean and safe to drink after you have boiled it for one minute and "
+        assertEquals("Start with " + block.trim(), kept("Start with " + block.repeat(3)))
+        assertNull(repeatStart("Start with " + block.repeat(2)))
+    }
+
+    // From a real reply: item 2 came back as items 5 and 6. Items 3 and 4 were new and are kept.
+    @Test fun aRunThatComesBackLaterIsCutAtTheSentenceBeforeItsSecondCopy() {
+        val items = listOf("Include a list of common first aid supplies such as bandages and antiseptic wipes.",
+            "Include a list of emergency supplies like a portable stove, fuel, batteries, and a spare tire.",
+            "Include a list of medications you may need, including prescription drugs.",
+            "Include a list of personal items such as a flashlight and a whistle.")
+        fun line(number: Int, text: String) = "$number. **First Aid Kit:** $text\n\n"
+        val start = items.mapIndexed { i, text -> line(i + 1, text) }.joinToString("")
+        val reply = start + line(5, items[1]) + "6. **First Aid Kit:** Include a list of emergency supplies like a portable"
+        assertEquals(start.trim(), kept(reply))
+        assertNull(repeatStart(start + line(5, items[1])))
+    }
+
+    @Test fun listsThatShareAPatternAreNotLoops() {
+        assertFalse(everStops((1..24).joinToString("") { "Item $it\n" }))
+        val parts = listOf("oil", "tyres", "lights", "brakes", "water", "belts", "battery", "fuses", "wipers", "horn", "mirrors", "jack")
+        assertFalse(everStops(parts.mapIndexed { i, part -> "${i + 1}. Check the $part.\n" }.joinToString("")))
+        assertFalse(everStops("| Metal | Melts |\n| --- | --- |\n| Iron | 1538 |\n| Tin | 232 |\n| Lead | 327 |\n"))
+        assertFalse(everStops("fun a() {\n  return 1\n}\nfun b() {\n  return 2\n}\nfun c() {\n  return 3\n}\n"))
+        assertFalse(everStops("1.\n2.\n3.\n4.\n5.\n6.\n7.\n"))
+        assertFalse(everStops("Paris is the capital of France. It is on the Seine. "))
+        assertFalse(everStops("Day 1: walk to the lake.\nDay 2: walk to the hut.\nDay 3: walk to the pass.\nDay 4: walk to the road.\n"))
+        assertNull(repeatStart(""))
+    }
+
+    @Test fun whatIsKeptIsNeverEmpty() {
+        for (text in listOf("Go north. ".repeat(3), "A\nB\n".repeat(9), "x y z. ".repeat(4), "- Water\n".repeat(6))) {
+            assertTrue(text, kept(text)!!.isNotEmpty())
+        }
+    }
+}

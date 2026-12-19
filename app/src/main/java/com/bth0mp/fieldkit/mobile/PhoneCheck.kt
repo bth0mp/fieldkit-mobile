@@ -72,7 +72,8 @@ private fun LocalModel.sample(root: File, task: kotlin.coroutines.CoroutineConte
     fun now() = System.nanoTime() / 1_000_000L
     val clock = ResponseClock(now())
     var peak = 0L
-    val reply = runVerified(root, ReplyOptions(), emptyList(), CHECK_QUESTION, 48, task, trial) {
+    // The speed test stays plain greedy decoding, so its timings compare across builds.
+    val reply = runVerified(root, ReplyOptions(repetition = Repetition.Off), emptyList(), CHECK_QUESTION, 48, task, trial) {
         clock.observe(it, now())
         peak = maxOf(peak, NativeCpu.residentBytes())
     }

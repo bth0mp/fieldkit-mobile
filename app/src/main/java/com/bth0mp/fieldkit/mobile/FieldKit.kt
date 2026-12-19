@@ -14,12 +14,17 @@ internal fun kitOptions(limited: Boolean) = ReplyOptions(
         "Answer in two or three sentences."
 )
 
-// A reply that stopped at the output limit is kept and marked partial, so the user can see how far it got.
-// It passes the same answer check. It never counts as a rehearsal pass or as the previous turn.
+// A reply that stopped at the output limit or for repetition is kept and marked partial, so the user can
+// see how far it got. Its details say why it stopped. It passes the same answer check. It never counts as
+// a rehearsal pass or as the previous turn.
 internal fun kitTurn(question: String, generated: Generated, model: String, evidence: Passage): Turn {
-    val cut = generated.stop != ReplyStop.Complete || '\uFFFD' in generated.text
+    val cut = when {
+        generated.stop == ReplyStop.Loop -> "stopped for repetition"
+        generated.stop == ReplyStop.Length || '\uFFFD' in generated.text -> "stopped at the output limit"
+        else -> null
+    }
     val answer = generated.usable(0, requireComplete = false)
-    return reviewedReply(question, answer, model, evidence, "", partial = cut)
+    return reviewedReply(question, answer, model, evidence, "", partial = cut != null)?.copy(details = cut.orEmpty())
         ?: throw KitEvidenceStop("Reply withheld. ${withheldReason(question, answer, evidence, "")}. " +
             "Check the original passage before retrying.")
 }

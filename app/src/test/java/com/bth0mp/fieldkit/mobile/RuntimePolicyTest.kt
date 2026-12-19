@@ -34,7 +34,7 @@ class RuntimePolicyTest {
         assertEquals(3712, budget.maxInput)
         assertTrue(budget.label.contains("estimate", ignoreCase = true))
         assertNull(plan.budget(false).maxInput)
-        assertEquals(Repetition.Off, settings.repetition)
+        assertEquals(Repetition.Mild, settings.repetition)
     }
 
     @Test fun loopGuardIgnoresListsAndOrdinaryRepeats() {

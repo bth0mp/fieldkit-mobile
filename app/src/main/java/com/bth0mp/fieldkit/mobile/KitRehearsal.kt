@@ -86,7 +86,7 @@ internal fun ColumnScope.KitRehearsal(kit: FieldKit, chat: ChatModel, files: Lis
             reply.partial -> {
                 // Keep the question so it can be narrowed. The cut text is shown below, marked.
                 session.cut = reply
-                work.message = "Incomplete reply: it reached the output limit. Shown below, not counted. Try a narrower question."
+                work.message = "Incomplete reply: ${reply.details}. Shown below, not counted. Try a narrower question."
             }
             else -> { turns = (turns + reply).takeLast(2); change("") }
         }
@@ -152,7 +152,7 @@ internal fun ColumnScope.KitRehearsal(kit: FieldKit, chat: ChatModel, files: Lis
             // Tied to the passage it was generated from, so a stale one can never be shown under another.
             session.cut?.takeIf { it.links == current.links && it.excerpt == current.body }?.let {
                 Text(it.question, color = Violet)
-                Text("Incomplete reply · stopped at the output limit · not counted", color = Quiet)
+                Text("Incomplete reply · ${it.details} · not counted", color = Quiet)
                 Text(it.answer)
             }
             Text("Uses only this passage and the last exchange. Up to ${kitOptions(chat.lightMode).ggufLimit} output tokens. Only complete replies count. Verify against the original.")
