@@ -29,21 +29,11 @@ internal class GuidePack(val rows: List<GuideRow>, val omitted: Int, val finishe
             val data = row.content ?: return@map row
             val name = row.name
             try {
-                check(root.isDirectory || root.mkdirs())
-                val target = File(root, name)
-                require(target.canonicalFile.parentFile == root.canonicalFile)
-                when {
-                    root.list()?.any { it.equals(name, true) } != false -> GuideRow(name, "Already in Library")
-                    root.usableSpace < RESERVE + data.size -> GuideRow(name, "Not enough free space")
-                    else -> {
-                        val tmp = File.createTempFile("guide-", ".part", root)
-                        try {
-                            tmp.writeBytes(data)
-                            // Publish the complete copy atomically. Unlike renameTo, link cannot replace a racing writer.
-                            Files.createLink(target.toPath(), tmp.toPath())
-                        } finally { tmp.delete() }
-                        GuideRow(name, "Imported", saved = data.size)
-                    }
+                check(root.mkdirs() || root.isDirectory)
+                if (root.usableSpace < RESERVE + data.size) GuideRow(name, "Not enough free space")
+                else {
+                    publishGuide(root, name) { tmp -> tmp.writeBytes(data) }
+                    GuideRow(name, "Imported", saved = data.size)
                 }
             } catch (_: FileAlreadyExistsException) {
                 GuideRow(name, "Already in Library")
@@ -57,6 +47,33 @@ internal class GuidePack(val rows: List<GuideRow>, val omitted: Int, val finishe
 private fun safeGuideName(name: String) = name.length in 1..180 && name == name.trim() &&
     !name.startsWith('.') && name.substringBeforeLast('.').isNotBlank() && name.toByteArray().size <= 255 &&
     name.none { it in "/\\:" || it.isISOControl() || it.category == CharCategory.FORMAT || it in "\u2028\u2029" }
+
+// All writers of this app-private shelf share the same final name check. Never hold the
+// lock while reading a provider. Android can reject hard links even in private storage.
+private val publication = Any()
+
+internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
+    require(safeGuideName(name) && name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "zim"))
+    check(root.mkdirs() || root.isDirectory)
+    val target = File(root, name)
+    require(target.canonicalFile.parentFile == root.canonicalFile)
+    fun checkAvailable() {
+        if (checkNotNull(root.list()).any { it.equals(name, true) }) throw FileAlreadyExistsException(name)
+    }
+    checkAvailable()
+    val tmp = File.createTempFile("guide-", ".part", root)
+    try {
+        prepare(tmp)
+        tmp.outputStreamForSync()
+        synchronized(publication) {
+            checkAvailable()
+            // Same directory, no REPLACE_EXISTING. Incomplete .part files aren't reader inputs.
+            Files.move(tmp.toPath(), target.toPath())
+        }
+    } finally { tmp.delete() }
+}
+
+private fun File.outputStreamForSync() = java.io.FileOutputStream(this, true).use { it.fd.sync() }
 
 // Keep only validated snapshots, not URI grants. Preview never writes to the library.
 internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -> String, open: (T) -> InputStream): GuidePack {

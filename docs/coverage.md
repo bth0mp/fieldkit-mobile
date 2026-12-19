@@ -2,6 +2,10 @@
 
 This is an engineering backlog, not a release announcement. The Android review build has no subscription, entitlement key, advertising or paid feature gate. Keep each capability usable without a paid tier. Separate downloads and user-selected providers can have their own terms and costs. Never enable a paid service automatically.
 
+## Follow-up work
+
+**10 · Protect work and fix imports.** Guard unsent chat work when switching, starting or deleting chats. Show and preserve project scope for Edit and Retry. Single-file and pack imports use the same private, no-replacement publication step instead of hard links. Check on Android with a text-only draft, attachment, both, Cancel, rotation, and a mixed pack including a duplicate, valid TXT and MD, and invalid input. Restart and verify both valid bodies are searchable. JVM file tests do not replace this picker test.
+
 ## Nine-phase review map
 
 A merged feature is not a finished phase. The acceptance test remains a cold start on an older ARM64 phone with airplane mode on and Wi-Fi off, followed by a local reply, cross-file search and a checkable answer. Test this with the actual guides and models before travel.
