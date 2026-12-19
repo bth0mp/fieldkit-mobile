@@ -13,7 +13,7 @@ internal class FollowUpPreview(private val log: ThreadLog, private val index: In
                                private val turn: Turn, private val reviewed: ChatWork) {
     private var cancelled = false
     fun cancel() { cancelled = true }
-    fun current(thread: ThreadLog, work: ChatWork) = !cancelled && thread === log && work == reviewed &&
+    fun current(thread: ThreadLog, work: ChatWork) = !cancelled && !thread.temporary && thread === log && work == reviewed &&
         work.id == log.id && work.source == null && log.turns.getOrNull(index) === turn &&
         turn.evidenceScope == fingerprint(thread.project)
 }

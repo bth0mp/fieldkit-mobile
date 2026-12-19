@@ -15,7 +15,9 @@ internal data class ReplyOptions(
     val length: Length = Length.Default,
     val instructions: String = "",
     val battery: BatteryMode = BatteryMode.Off,
-    val repetition: Repetition = Repetition.Off
+    val repetition: Repetition = Repetition.Off,
+    // Per-turn only. Temporary chat must not add even the fallback ChatML system role.
+    val omitSystem: Boolean = false
 ) {
     fun forPower(saver: Boolean) = if (!battery.active(saver)) this else copy(
         memory = if (memory == Recall.Off) Recall.Off else Recall.Brief,

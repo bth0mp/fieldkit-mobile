@@ -101,7 +101,8 @@ internal fun FollowUp(vm: ChatModel, index: Int, turn: Turn, books: LibraryModel
                     val packet = turn.checkedSources(context, log.project, sources)
                     ensureActive()
                     if (packet == null) message = "Original changed, unavailable or outside this project. Open each original to check. Nothing attached."
-                    else if (!guard.current(vm.thread, vm.work) || vm.busy || vm.organizing) message = "Draft changed. Nothing attached."
+                    else if (vm.temporary || vm.reviewing || !guard.current(vm.thread, vm.work) || vm.busy || vm.organizing)
+                        message = "Draft changed. Nothing attached."
                     else {
                         vm.source = packet
                         done()

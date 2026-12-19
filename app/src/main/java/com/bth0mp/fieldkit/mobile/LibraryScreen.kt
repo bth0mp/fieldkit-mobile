@@ -143,6 +143,7 @@ private fun ArticleLinks(vm: LibraryModel, page: ArticlePage, rememberPlace: () 
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun attachToChat(excerpt: Passage): String? {
+        if (chat.reviewing || chat.temporary) return "Finish the chat preview or end temporary chat first."
         if (chat.thread.project.isNotBlank()) return "Use Project files in Chats to search this project, or start a new chat first."
         if (chat.source != null || chat.organizing || chat.busy) return "Finish the current action or detach the existing passage in Chats first."
         chat.source = excerpt

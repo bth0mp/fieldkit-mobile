@@ -53,7 +53,7 @@ internal fun projectExport(
     var turns = 0
     for (log in history) {
         checkActive()
-        if (log.project != project) continue
+        if (log.temporary || log.project != project) continue
         require(log.turns.isNotEmpty())
         field("\nChat ${++chats}" + if (log.pinned) " · Pinned" else "", log.title.ifBlank { "Untitled" })
         log.turns.forEachIndexed { index, turn ->

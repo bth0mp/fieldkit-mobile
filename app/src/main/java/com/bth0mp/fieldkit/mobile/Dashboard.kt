@@ -34,19 +34,27 @@ internal fun Page.backTo(origin: Page): Page = when (this) {
 @Composable
 internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
     var mapSource by rememberSaveable { mutableStateOf<String?>(null) }
-    mapSource?.let { source ->
+    if (!chat.temporary && !chat.reviewing) mapSource?.let { source ->
         MapsPanel(maps, notes, source) { mapSource = null }
         return
     }
-    LaunchedEffect(chat.models) {
-        chat.models?.let { chat.showTab(it); books.page = Page.Models; chat.models = null }
-    }
-    val page = books.page
+    val page = if (chat.temporary || chat.reviewing) Page.Chats else books.page
+    var leaving by remember(chat.temporary) { mutableStateOf<Page?>(null) }
     fun go(target: Page) {
+        if (chat.reviewing && target != Page.Chats) return
+        if (chat.temporary && target != Page.Chats) {
+            if (chat.busy) chat.error = "Stop the reply before leaving temporary chat."
+            else leaving = target
+            return
+        }
         if (target != Page.Library) books.attaching = false
         if (target != page) books.shortcutFrom = page
         books.page = target
     }
+    LaunchedEffect(chat.models) {
+        chat.models?.let { chat.showTab(it); go(Page.Models); chat.models = null }
+    }
+    leaving?.let { target -> EndTemporary(chat, { leaving = null }) { go(target) } }
     fun up() = go(page.backTo(books.shortcutFrom))
     BackHandler(page != Page.Home) { up() }
     if (page != Page.Models && !chat.importing) chat.downloading?.let { file ->
@@ -74,7 +82,12 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
             val layout = if (maxHeight < minimum) Modifier.fillMaxWidth()
                 .verticalScroll(pan, reverseScrolling = true).height(minimum) else Modifier.fillMaxSize()
             Column(layout) {
-                Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
+                if (chat.temporary) {
+                    // No saved-state checkpoint for temporary text, including the IME field.
+                    CompositionLocalProvider(androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null) {
+                        Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
+                    }
+                } else Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
             }
         }
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })

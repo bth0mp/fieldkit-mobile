@@ -81,6 +81,11 @@ internal data class ScanPdf(val name: String, val number: Int, val digest: Strin
     fun current(root: File) = name.isNotEmpty() && runCatching { scanDigest(File(root, name)) == digest }.getOrDefault(false)
 }
 
+// A local label distinguishes new photos without copying a provider's filename into chat.
+// It is editable and never used as the identity for relinking or citation checks.
+internal fun photoPage(width: Int, height: Int) =
+    ScanPage("Scan ${UUID.randomUUID().toString().takeLast(12)}", width, height, "Photo", emptyList())
+
 internal data class ScanPage(val title: String, val width: Int, val height: Int, val kind: String,
                              val lines: List<ScanLine>, val pdf: ScanPdf? = null) {
     init {

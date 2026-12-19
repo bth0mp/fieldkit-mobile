@@ -95,6 +95,19 @@ class ScanPageTest {
         assertFalse(edition.current(temp.root))
     }
 
+    @Test fun twoPhotosCanBeToldApartWithoutSavingTheirOriginalNames() {
+        val a = photoPage(100, 120)
+        val b = photoPage(100, 120)
+        assertNotEquals(a.title, b.title)
+        assertTrue(Regex("Scan [0-9a-f]{12}").matches(a.title))
+        val store = ScanStore(temp.root)
+        val reviewed = a.copy(lines = lines.map { it.copy(checked = true) }, kind = "OCR")
+        store.keep(reviewed, image)
+        assertEquals(a.title, ScanStore(temp.root).restore()!!.page.title)
+        val edited = reviewed.copy(title = "Radio")
+        assertEquals("Radio", store.save(edited, image).page.title)
+    }
+
     @Test fun draftIsSeparateAndEditingInvalidatesPreviousCheck() {
         val store = ScanStore(temp.root)
         val reviewed = lines.last().copy(checked = true)

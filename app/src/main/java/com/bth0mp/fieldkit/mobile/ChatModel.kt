@@ -24,7 +24,7 @@ data class Turn(val question: String, val answer: String, val model: String, val
     val partial: Boolean = false, val evidenceScope: String = "", val partialSearch: Boolean = false,
     val passagesOnly: Boolean = false)
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
-    val title: String = "", val pinned: Boolean = false, val project: String = "")
+    val title: String = "", val pinned: Boolean = false, val project: String = "", val temporary: Boolean = false)
 data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(),
     val partialSearch: Boolean = false, val suggestionOnly: Boolean = false)
 
@@ -332,7 +332,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
-    internal val activePreset get() = active?.preset(presets)
+    internal val activePreset get() = if (temporary) null else active?.preset(presets)
 
     internal fun setBatteryMode(mode: BatteryMode) {
         if (busy || options.battery == mode) return
@@ -425,8 +425,40 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal val work get() = ChatWork(thread.id, draft, source)
 
+    internal var memoryPanel by mutableStateOf<MemoryPanel?>(null)
+        private set
+    internal fun showMemory(panel: MemoryPanel?) {
+        if (panel != null) {
+            if (temporary || busy || organizing || memoryPanel != null) return
+            cancelReview()
+        }
+        memoryPanel = panel
+    }
+
+    internal val temporary get() = thread.temporary
+    internal var reviewChoice by mutableStateOf<TurnChoice?>(null)
+    internal val reviewing get() = reviewChoice != null
+
+    internal fun cancelReview() { reviewChoice = null }
+
+    private var priorChat: ThreadLog? = null
+    private var priorJump: Int? = null
+
+    internal fun switchPrivacy(reviewed: ChatWork): Boolean {
+        if (reviewed != work || organizing || reviewing || dictating || memoryPanel != null) return false
+        if (!temporary && (active == null || downloading != null)) return false
+        val next = thread.switchPrivacy(reviewed, busy, priorChat) ?: return false
+        val jump = priorJump
+        priorChat = thread.takeUnless { it.temporary }
+        priorJump = historyJump.takeUnless { temporary }
+        thread = next
+        draft = ""; source = null; recent = false; historyJump = jump
+        job = null
+        return true
+    }
+
     internal fun open(log: ThreadLog = ThreadLog(), at: Int? = null, discard: ChatWork? = null): Boolean {
-        if (busy || organizing || !work.permits(discard)) return false
+        if (temporary || log.temporary || reviewing || busy || organizing || !work.permits(discard)) return false
         historyJump = at?.takeIf { it in log.turns.indices }
         thread = log; draft = ""; source = null; recent = false
         return true
@@ -434,7 +466,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun revisit(index: Int, retry: Boolean, sources: List<ShelfSource>) {
         val original = thread
-        if (busy || organizing || work.occupied || index !in original.turns.indices) return
+        if (temporary || reviewing || busy || organizing || work.occupied || index !in original.turns.indices) return
         val turn = original.turns[index]
         if (turn.passagesOnly) return
         val edit = original.revisit(index)
@@ -461,10 +493,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
 
     internal fun organize(log: ThreadLog, name: String, pin: Boolean, project: String, done: () -> Unit) {
-        if (busy || organizing || log !in history || log.turns.isEmpty()) return
+        if (temporary || reviewing || busy || organizing || log.temporary || log !in history || log.turns.isEmpty()) return
         val updated = log.organized(name, pin, project)
-        if (thread.id == log.id && updated.project != log.project && source != null) {
-            error = "Detach or send the current passage before changing projects."
+        if (thread.id == log.id && updated.project != log.project && work.occupied) {
+            error = "Finish or clear your draft and detach any passage before changing projects."
             return
         }
         organizing = true
@@ -481,7 +513,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun forget(log: ThreadLog, reviewed: ChatWork) {
-        if (busy || organizing || log !in history || reviewed != work) return
+        if (temporary || reviewing || busy || organizing || log !in history || reviewed != work) return
         AtomicFile(File(logs, "${log.id}.json")).delete()
         if (File(logs, "${log.id}.json").exists()) { error = "Could not remove this chat."; return }
         history = history - log
@@ -702,7 +734,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         runCatching { running?.cancelProcess() }
     }
 
+    private var pendingReview: TurnReview? = null
+
     private fun clearReply() {
+        pendingReview = null
         generation = null
         stopped = null
         pending = ""
@@ -710,10 +745,14 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         savingReply = false
     }
 
-    private fun publish(updated: ThreadLog) {
+    private suspend fun publish(updated: ThreadLog) {
+        val review = checkNotNull(pendingReview)
+        check(thread.id == updated.id && review.temporary == updated.temporary)
+        review.record(updated, { history }, { history = it }) { log ->
+            withContext(NonCancellable + Dispatchers.IO) { save(log) }
+        }
         thread = updated
         source = null
-        history = listOf(updated) + history.filterNot { it.id == updated.id }
     }
 
     internal fun resolveStop(request: PartialReplyChoice, keep: Boolean) {
@@ -728,7 +767,6 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         savingReply = true
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { save(updated) }
                 publish(updated)
                 clearReply()
             } catch (e: CancellationException) { throw e }
@@ -741,7 +779,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     // Home creates an independent history entry. Never displace an unsent chat.
     internal fun keepPassages(question: String, packet: Passage): Boolean {
-        if (packet.suggestionOnly || question.isBlank() || question.length > 1500) return false
+        if (temporary || reviewing || packet.suggestionOnly || question.isBlank() || question.length > 1500) return false
         val turn = packet.snapshot(question, "")
         if (busy || organizing || work.occupied || turn.reusePacket("", null) == null) {
             error = "Finish the current chat action or clear its draft before saving a new chat."
@@ -755,7 +793,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun rememberLocation(index: Int, expected: Turn, part: Int, choice: ShelfSource) {
         val log = thread
-        if (busy || organizing || log.turns.getOrNull(index) !== expected || log !in history) return
+        if (temporary || reviewing || busy || organizing || log.turns.getOrNull(index) !== expected || log !in history) return
         writeEvidence(log) {
             require(expected.evidenceScope == fingerprint(log.project))
             val updated = requireNotNull(expected.relinked(part, choice) { ensureActive() })
@@ -772,7 +810,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         organizing = true
         viewModelScope.launch {
             try {
-                val updated = withContext(Dispatchers.IO) { prepare().also { ensureActive(); save(it, verify = true) } }
+                val updated = withContext(Dispatchers.IO) { prepare().also { ensureActive(); save(it) } }
                 history = listOf(updated) + history.filterNot { it.id == updated.id }
                 if (thread === original) thread = updated
             } catch (e: CancellationException) { throw e }
@@ -781,7 +819,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun save(log: ThreadLog, verify: Boolean = log.turns.last().partial) {
+    private fun save(log: ThreadLog) {
+        check(!log.temporary)
         logs.mkdirs()
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
@@ -795,9 +834,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             stream.write(bytes)
             output.finishWrite(stream)
         } catch (e: Exception) { output.failWrite(stream); throw e }
-        // AtomicFile can log a failed rename without throwing. Verify Keep and relink
-        // decisions against the committed bytes using a fixed-size read buffer.
-        if (!verify) return
+        // AtomicFile can log a failed rename without throwing. Verify before
+        // publishing any turn, relinking evidence or dismissing a Keep decision.
         output.openRead().use { input ->
             val buffer = ByteArray(8192)
             var offset = 0
@@ -811,10 +849,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send() {
-        if (!engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
+        if (reviewing || memoryPanel != null || !engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
         val model = active ?: run { models = ModelTab.Text; return }
         if (!canRun(model)) return
-        startReply(model)
+        reviewChoice = TurnChoice(thread.project)
     }
 
     internal fun stopVoiceReply(expected: Job) {
@@ -822,12 +860,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Only the visible chat, with no attachments or navigation to model setup.
-    internal fun voiceReply(threadId: String, expected: String): Job? {
-        if (thread.id != threadId || draft != expected || source != null || active == null ||
-            !engineIdle || organizing || importing || expected.isBlank() || expected.length > 1500) return null
-        val previous = job
-        send()
-        return job?.takeUnless { it === previous }
+    internal fun voiceReply(threadId: String, expected: String, session: VoiceTurns, ticket: Long): Job? {
+        val model = active ?: return null
+        if (temporary || reviewing || thread.id != threadId || draft != expected || source != null ||
+            !engineIdle || organizing || importing || !canRun(model)) return null
+        val reviewed = work
+        val turn = model.voiceTurn(options, activePreset, rules, thread, power.isPowerSaveMode,
+            reviewed, session, ticket) ?: return null
+        startReply(model, reviewed, turn)
+        return job
     }
 
     internal fun sendWaiting(home: HomeComposer, model: LocalModel): Boolean = home.deliver(model, active) { text, guide ->
@@ -836,32 +877,40 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!open()) return@deliver false
         draft = text
         source = guide
-        startReply(model)
+        reviewChoice = TurnChoice(thread.project)
         true
     }
 
-    private fun startReply(model: LocalModel) {
-        val original = draft
-        val question = original.trim()
-        val ref = source
-        if (ref?.suggestionOnly == true) {
-            error = "Suggestions are for reading only. Choose a matching passage."
-            return
-        }
-        ref?.snapshot(question, thread.project)?.review()?.stop?.let {
-            error = "$it No model request made. Tap the attachment to review the passages."
-            return
-        }
+    internal fun confirmReply(model: LocalModel, reviewed: ChatWork, choice: TurnChoice,
+                              facts: List<ProjectFact>, preview: TurnReview) {
+        if (reviewChoice !== choice || !engineIdle || organizing || memoryPanel != null ||
+            model != active || reviewed != work || !canRun(model)) return
         val systemSaver = power.isPowerSaveMode
-        val limited = options.battery.active(systemSaver)
-        val plan = model.plan(options, activePreset, rules, thread, systemSaver, question, ref)
+        val current = model.reviewTurn(options, activePreset, rules, thread, systemSaver, draft, source,
+            temporary, choice, facts, System.currentTimeMillis())
+        if (!current.valid || current != preview) {
+            error = "Context changed. Review your choices again."
+            return
+        }
+        cancelReview()
+        startReply(model, reviewed, preview)
+    }
+
+    private fun startReply(model: LocalModel, reviewed: ChatWork, current: TurnReview) {
+        check(current.valid && current.temporary == temporary && reviewed == work)
+        pendingReview = current
+        val originalDraft = reviewed.draft
+        val question = originalDraft.trim()
+        val ref = current.source
+        val limited = current.limited
+        val plan = current.reply
         val (settings, prompt, recalled) = plan
         val start = android.os.SystemClock.elapsedRealtime()
         historyJump = null
         val project = thread.project
-        val request = PartialReplyChoice(original, model.name, ref, project)
+        val request = PartialReplyChoice(originalDraft, model.name, ref, project)
         generation = request
-        pending = question; draft = ""; streaming = ""
+        pending = question; draft = ""; source = ref; streaming = ""
         job = viewModelScope.launch {
             var published = false
             try {
@@ -914,17 +963,20 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     error = "Explanation withheld: unverified quote, number, time or excessive length. Tap the attachment to read the passages."
                     return@launch
                 }
-                savingReply = true
-                success(model)
+                savingReply = !current.temporary
+                if (!current.temporary) success(model)
                 val seconds = (android.os.SystemClock.elapsedRealtime() - start) / 100
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
                     "  ·  ${settings.style}  ·  ${plan.outputLabel}  ·  $reason" +
                     if (limited) "  ·  Battery mode" else ""
                 val updated = thread.copy(turns = thread.turns + reply.copy(details = summary))
-                withContext(NonCancellable + Dispatchers.IO) {
-                    try { save(updated) } catch (_: Exception) { error = "This chat could not be saved on your phone." }
+                try {
+                    publish(updated)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    error = "This chat could not be saved on your phone. Draft restored."
+                    return@launch
                 }
-                publish(updated)
                 published = true
             } catch (e: CancellationException) {
                 throw e
@@ -935,7 +987,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 // Native cancellation can also surface as an ordinary engine exception.
                 ensureActive()
-                android.util.Log.w("FieldkitChat", "Local inference: ${e.javaClass.simpleName}")
+                if (!current.temporary) android.util.Log.w("FieldkitChat", "Local inference: ${e.javaClass.simpleName}")
                 error = if (model.isGgufChat() && e is IllegalArgumentException)
                     "Too much context. Shorten the question or reduce chat memory."
                 else "The model couldn’t reply. Try a shorter message or a different model."
@@ -946,7 +998,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     streaming = partial.answer
                     stopped = request
                 } else {
-                    if (!published) draft = request.draft
+                    if (!published) {
+                        // Recover the exact draft but never reattach an excluded passage.
+                        draft = request.draft
+                        source = current.source
+                    }
                     clearReply()
                 }
             }

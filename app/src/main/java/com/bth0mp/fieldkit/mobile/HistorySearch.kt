@@ -18,7 +18,7 @@ internal data class HistoryHit(val log: ThreadLog, val index: Int, val field: St
 internal fun searchTurns(logs: List<ThreadLog>, query: String, checkActive: () -> Unit = {}): Sequence<HistoryHit> = sequence {
     val term = query.trim()
     if (term.isEmpty()) return@sequence
-    for (log in logs) for (i in log.turns.indices.reversed()) {
+    for (log in logs.asSequence().filterNot { it.temporary }) for (i in log.turns.indices.reversed()) {
         checkActive()
         val turn = log.turns[i]
         fun match(label: String, text: String): HistoryHit? {

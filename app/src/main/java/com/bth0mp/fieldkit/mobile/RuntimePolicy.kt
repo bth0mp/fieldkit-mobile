@@ -13,7 +13,7 @@ internal data class InputBudget(val bytes: Int, val maxInput: Int?) {
 }
 
 internal fun ReplyPlan.budget(gguf: Boolean) = if (gguf)
-    InputBudget(chatMl(settings.instructions, recalled, prompt).size, 4096 - settings.ggufLimit)
+    InputBudget(settings.chatInput(recalled, prompt).size, 4096 - settings.ggufLimit)
 else InputBudget(settings.inputCost(prompt) + recalled.sumOf { it.question.encodeToByteArray().size + it.answer.encodeToByteArray().size }, null)
 
 internal data class WritingPolicy(val mode: BatteryMode, val saver: Boolean) {

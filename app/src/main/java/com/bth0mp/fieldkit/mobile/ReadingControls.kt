@@ -57,7 +57,8 @@ internal fun StopChoice(vm: ChatModel, request: PartialReplyChoice) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Reply stopped", style = MaterialTheme.typography.titleLarge)
-                Text("Keep this partial answer with its question, or discard the answer to edit the question again. If kept, later replies won’t use this exchange or earlier turns.")
+                Text(if (vm.temporary) "Keep only in this temporary chat, or discard to edit the question. Ending this chat clears both."
+                    else "Keep this partial answer with its question, or discard the answer to edit the question again. If kept, later replies won’t use this exchange or earlier turns.")
                 val body = chatBodyStyle(large)
                 Text(request.draft, color = Violet, style = body)
                 Text(request.partial?.answer.orEmpty(), style = body)
