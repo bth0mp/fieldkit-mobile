@@ -74,6 +74,7 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
 
 @Composable
 fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
+    SecureWhileTemporary(vm.temporary)
     val list = key(vm.thread.id) { rememberLazyListState() }
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
