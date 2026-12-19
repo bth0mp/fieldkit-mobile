@@ -70,7 +70,7 @@ internal fun ColumnScope.PdfReader(comparison: PassageComparison, attach: (Passa
     }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text("Up to $PDF_BOOKS private copies · 32 MiB each. Not included in Library search or Ask. Password-protected or damaged files may not open.", color = Quiet)
+            Text("Up to $PDF_BOOKS private copies · 32 MiB each. Use Library → Scan or import to review and index a page. Password-protected or damaged files may not open.", color = Quiet)
             if (message.isNotEmpty()) Text(message)
             if (work != null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())

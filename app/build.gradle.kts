@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application") version "8.13.2"
     id("org.jetbrains.kotlin.android") version "2.3.20"
@@ -27,8 +29,28 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// Only the single-threaded OCR engine is shipped. Language files are optional.
+val ocrBinary by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val verifyOcrEngine by tasks.registering {
+    val archive = ocrBinary.elements.map { it.single().asFile }
+    inputs.file(archive)
+    doLast {
+        val actual = MessageDigest.getInstance("SHA-256").digest(archive.get().readBytes())
+        check(actual.joinToString("") { "%02x".format(it) } ==
+            "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a") {
+            "Unexpected OCR engine archive. Verify the dependency before updating its pinned digest."
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifyOcrEngine) }
+
 dependencies {
     implementation(project(":engines"))
+    ocrBinary("cz.adaptech.tesseract4android:tesseract4android:4.9.0@aar")
+    implementation(files(ocrBinary))
     implementation(platform("androidx.compose:compose-bom:2025.08.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.1")

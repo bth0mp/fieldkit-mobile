@@ -72,16 +72,43 @@ class PdfPageService : Service() {
                 out.writeInt(h)
                 out.write(pixels.array())
             } finally { bitmap.recycle() }
+            val parts = if (Build.VERSION.SDK_INT >= 35) try {
+                page.textContents
+            } catch (_: Exception) { emptyList() } else emptyList()
             val text = if (Build.VERSION.SDK_INT >= 35) try {
-                pdfText(page.textContents.asSequence().map { it.text })
+                pdfText(parts.asSequence().map { it.text })
             } catch (_: Exception) { "" } else ""
             out.writeUTF(text)
+            // Coordinates travel with the corresponding PDF block, never through Binder.
+            val blocks = if (Build.VERSION.SDK_INT >= 35) runCatching {
+                require(parts.size <= SCAN_LINES)
+                var total = 0
+                parts.mapNotNull { part ->
+                    val text = part.text.trim()
+                    if (text.isEmpty()) return@mapNotNull null
+                    total += text.length + 1
+                    require(total <= PDF_TEXT)
+                    val rect = android.graphics.RectF()
+                    part.bounds.forEach { rect.union(it) }
+                    fun x(v: Float) = (v * w / page.width).toInt().coerceIn(0, w)
+                    fun y(v: Float) = (v * h / page.height).toInt().coerceIn(0, h)
+                    val box = ScanBox(x(rect.left), y(rect.top), x(rect.right), y(rect.bottom))
+                    box.checkSize(w, h)
+                    ScanLine(box, text, 100)
+                }
+            }.getOrNull().orEmpty() else emptyList()
+            out.writeInt(blocks.size)
+            for (block in blocks) {
+                with(block.box) { out.writeInt(left); out.writeInt(top); out.writeInt(right); out.writeInt(bottom) }
+                out.writeUTF(block.raw)
+            }
         }
     }
 }
 
 internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "",
-                              val hits: List<PdfHit> = emptyList(), val renderHash: String = "")
+                              val hits: List<PdfHit> = emptyList(), val renderHash: String = "",
+                              val blocks: List<ScanLine> = emptyList())
 
 // Poll before each read so a stalled renderer cannot keep a canceled reader waiting.
 private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelFileDescriptor.AutoCloseInputStream(fd) {
@@ -135,7 +162,8 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                                 val digest = java.security.MessageDigest.getInstance("SHA-256").digest(pixels)
                                 "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
                             }
-                            PdfResult(count, image, text, renderHash = hash)
+                            val blocks = input.scanBlocks(w, h)
+                            PdfResult(count, image, text, renderHash = hash, blocks = blocks)
                         }
                     }
                 }

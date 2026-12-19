@@ -32,6 +32,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val links = app.getSharedPreferences("linked-zims", 0)
     var linked by mutableStateOf(listLinks())
         private set
+    internal val scans = ScanSession(app, viewModelScope)
     internal val home = HomeComposer()
     internal val comparison = PassageComparison()
     internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, "home-drafts-v1")), viewModelScope)
