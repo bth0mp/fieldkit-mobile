@@ -24,7 +24,8 @@ class PdfPageService : Service() {
         super.onCreate()
         worker.start()
         endpoint = Messenger(Handler(worker.looper) { message ->
-            try {
+            // The caller treats a short pipe as a failed request. Never log document data.
+            pdfReply {
                 val data = message.data
                 @Suppress("DEPRECATION")
                 val pipe = checkNotNull(data.getParcelable<ParcelFileDescriptor>("pipe"))
@@ -34,8 +35,6 @@ class PdfPageService : Service() {
                         PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), data.getInt("edge", PDF_EDGE), out) }
                     }
                 }
-            } catch (_: Exception) {
-                // The caller treats a short pipe as a failed request. Never log document data.
             }
             true
         })
@@ -106,6 +105,12 @@ class PdfPageService : Service() {
             }
         }
     }
+}
+
+// A failed answer ends early, so the pipe closes short and the caller shows the page as unavailable.
+// An out-of-memory error is answered the same way, so the :pdf process stays alive.
+internal fun pdfReply(answer: () -> Unit) {
+    try { answer() } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
 }
 
 internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "",
