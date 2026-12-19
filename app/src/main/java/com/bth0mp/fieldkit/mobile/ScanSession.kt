@@ -184,7 +184,12 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
     fun transform(box: ScanBox, rotate: Boolean, degrees: Float = 0f) {
         val current = draft ?: return
-        runTask("Cannot transform this page.", work = { current.transform(box, rotate, degrees) }) { replace(it) }
+        runTask("Cannot transform this page.", work = { current.transform(box, rotate, degrees) }) { next ->
+            if (scanCropFellBack(current.source != null, next.source != null, rotate, degrees)) {
+                message = "Could not read the original photo. This crop uses the reduced page."
+            }
+            replace(next)
+        }
     }
     fun setup() = runTask("Setup failed or file did not verify. Check connection and space, then retry. Manual entry works offline.", work = {
         engine.download()

@@ -61,6 +61,29 @@ internal fun scanRegion(box: ScanBox, width: Int, height: Int, rawWidth: Int, ra
     return ScanBox(left, top, right, bottom)
 }
 
+// The whole photo after its EXIF orientation, in pixels of the oriented photo.
+internal fun scanOriented(rawWidth: Int, rawHeight: Int, exif: Int): ScanBox {
+    val (angle, _) = scanOrientation(exif)
+    val swap = angle == 90 || angle == -90
+    return if (swap) ScanBox(0, 0, rawHeight, rawWidth) else ScanBox(0, 0, rawWidth, rawHeight)
+}
+
+// Maps a box on a draft that shows `shown` of the oriented photo to the same area of the oriented photo.
+internal fun scanWindow(shown: ScanBox, width: Int, height: Int, box: ScanBox): ScanBox {
+    box.checkSize(width, height)
+    val sx = (shown.right - shown.left).toDouble() / width
+    val sy = (shown.bottom - shown.top).toDouble() / height
+    val left = kotlin.math.floor(shown.left + box.left * sx).toInt().coerceIn(shown.left, shown.right - 1)
+    val top = kotlin.math.floor(shown.top + box.top * sy).toInt().coerceIn(shown.top, shown.bottom - 1)
+    val right = kotlin.math.ceil(shown.left + box.right * sx).toInt().coerceIn(left + 1, shown.right)
+    val bottom = kotlin.math.ceil(shown.top + box.bottom * sy).toInt().coerceIn(top + 1, shown.bottom)
+    return ScanBox(left, top, right, bottom)
+}
+
+// A crop lost the photo copy it had. A rotate or straighten drops the copy on purpose, so it is not a fallback.
+internal fun scanCropFellBack(hadSource: Boolean, keptSource: Boolean, rotate: Boolean, degrees: Float) =
+    hadSource && !keptSource && !rotate && degrees == 0f
+
 internal fun straightenScale(width: Int, height: Int, degrees: Float): Float {
     require(width in 1..SCAN_EDGE && height in 1..SCAN_EDGE && degrees in -15f..15f)
     val angle = Math.toRadians(kotlin.math.abs(degrees.toDouble()))

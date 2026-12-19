@@ -10,11 +10,13 @@ import java.io.*
 import java.util.UUID
 import kotlinx.coroutines.*
 
-internal class ScanDraft(val page: ScanPage, val bitmap: Bitmap, val png: ByteArray, val source: ScanSource? = null) {
-    fun edit(next: ScanPage) = ScanDraft(next, bitmap, png, source)
+// `shown` is the part of the oriented photo that this draft displays. It is set only with a photo copy.
+internal class ScanDraft(val page: ScanPage, val bitmap: Bitmap, val png: ByteArray, val source: ScanSource? = null,
+                         val shown: ScanBox? = null) {
+    fun edit(next: ScanPage) = ScanDraft(next, bitmap, png, source, shown)
 }
 
-// The photo copy, kept until the draft is replaced, saved or discarded, so a crop can read the original again.
+// The photo copy, kept while the draft uses it. A crop keeps it so the next crop reads the original again.
 internal class ScanSource(val file: File, val rawWidth: Int, val rawHeight: Int, val exif: Int)
 
 internal fun Context.scanSourceFolder() = File(cacheDir, "scan-source")
@@ -26,11 +28,11 @@ internal fun cleanScanSources(folder: File, keep: File?) {
     scanSourceGarbage(folder.listFiles()?.toList().orEmpty(), keep).forEach { it.delete() }
 }
 
-internal fun Bitmap.scanDraft(page: ScanPage, source: ScanSource? = null): ScanDraft {
+internal fun Bitmap.scanDraft(page: ScanPage, source: ScanSource? = null, shown: ScanBox? = null): ScanDraft {
     require(width == page.width && height == page.height)
     val output = ByteArrayOutputStream()
     check(compress(Bitmap.CompressFormat.PNG, 100, output))
-    return ScanDraft(page, this, output.toByteArray(), source)
+    return ScanDraft(page, this, output.toByteArray(), source, shown)
 }
 
 internal fun ScanEntry.loadImage(): ScanDraft {
@@ -65,14 +67,17 @@ internal fun ScanDraft.transform(box: ScanBox, rotate: Boolean, degrees: Float):
 // Decodes only the cropped part of the kept photo, at up to the scan edge. Null when the copy cannot be read,
 // and the caller then crops the draft bitmap.
 private fun ScanDraft.cropOriginal(box: ScanBox, original: ScanSource): ScanDraft? {
-    val region = scanRegion(box, page.width, page.height, original.rawWidth, original.rawHeight, original.exif)
+    val at = shown ?: return null
+    val whole = scanOriented(original.rawWidth, original.rawHeight, original.exif)
+    val area = scanWindow(at, page.width, page.height, box)
+    val region = scanRegion(area, whole.right, whole.bottom, original.rawWidth, original.rawHeight, original.exif)
     val part = try { decodeRegion(original, region) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     if (part == null) return null
     val (width, height) = scanFit(part.width, part.height)
     val fitted = part.fit(width, height)
     val oriented = fitted.orient(original.exif)
     fitted.recycle()
-    return oriented.scanDraft(page.copy(width = oriented.width, height = oriented.height, kind = "Photo", lines = emptyList()))
+    return oriented.scanDraft(page.copy(width = oriented.width, height = oriented.height, kind = "Photo", lines = emptyList()), original, area)
 }
 
 private fun decodeRegion(original: ScanSource, region: ScanBox): Bitmap? {
@@ -145,7 +150,8 @@ internal suspend fun Context.scanPhoto(uri: Uri): ScanDraft {
         val image = fitted.orient(exif)
         fitted.recycle()
         currentCoroutineContext().ensureActive()
-        return image.scanDraft(photoPage(image.width, image.height), ScanSource(copy, rawWidth, rawHeight, exif))
+        return image.scanDraft(photoPage(image.width, image.height), ScanSource(copy, rawWidth, rawHeight, exif),
+            scanOriented(rawWidth, rawHeight, exif))
     } catch (e: Throwable) {
         copy.delete()
         throw e

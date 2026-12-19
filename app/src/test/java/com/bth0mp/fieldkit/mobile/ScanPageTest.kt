@@ -200,6 +200,33 @@ class ScanPageTest {
         assertEquals(listOf(pack), temp.root.listFiles()!!.toList())
     }
 
+    @Test fun cropOfACropKeepsItsPlaceInTheWholePhoto() {
+        assertEquals(ScanBox(0, 0, 4000, 3000), scanOriented(4000, 3000, 1))
+        assertEquals(ScanBox(0, 0, 3000, 4000), scanOriented(4000, 3000, 6))
+        val first = scanWindow(scanOriented(4000, 3000, 1), 2000, 1500, ScanBox(100, 200, 700, 1000))
+        assertEquals(ScanBox(200, 400, 1400, 2000), first)
+        assertEquals(ScanBox(200, 400, 800, 1200), scanWindow(first, 600, 800, ScanBox(0, 0, 300, 400)))
+    }
+
+    @Test fun cropOfACropReadsTheSameOriginalAreaWithEachOrientation() {
+        fun chain(exif: Int): ScanBox {
+            val whole = scanOriented(4000, 3000, exif)
+            val first = scanWindow(whole, whole.right / 2, whole.bottom / 2, ScanBox(100, 200, 700, 1000))
+            return scanWindow(first, 600, 800, ScanBox(0, 0, 300, 400))
+        }
+        assertEquals(ScanBox(200, 400, 800, 1200), scanRegion(chain(1), 4000, 3000, 4000, 3000, 1))
+        assertEquals(ScanBox(400, 2200, 1200, 2800), scanRegion(chain(6), 3000, 4000, 4000, 3000, 6))
+        assertEquals(ScanBox(3200, 400, 3800, 1200), scanRegion(chain(2), 4000, 3000, 4000, 3000, 2))
+    }
+
+    @Test fun reducedDraftIsReportedOnlyWhenACropLostTheOriginal() {
+        assertTrue(scanCropFellBack(hadSource = true, keptSource = false, rotate = false, degrees = 0f))
+        assertFalse(scanCropFellBack(hadSource = true, keptSource = true, rotate = false, degrees = 0f))
+        assertFalse(scanCropFellBack(hadSource = true, keptSource = false, rotate = true, degrees = 0f))
+        assertFalse(scanCropFellBack(hadSource = true, keptSource = false, rotate = false, degrees = 3f))
+        assertFalse(scanCropFellBack(hadSource = false, keptSource = false, rotate = false, degrees = 0f))
+    }
+
     @Test fun truncatedOversizedAndWrongLanguagePackAreRejected() {
         val pack = File(temp.root, "eng.traineddata")
         for (size in listOf(0, 4113087, 4113088, 4113089)) {
