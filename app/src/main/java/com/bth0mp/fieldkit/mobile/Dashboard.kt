@@ -166,7 +166,7 @@ private fun Radio() {
         item { OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("Word or phrase") }) }
         if (input.isNotBlank()) item {
-            Text(spell(input) ?: "Use A–Z and spaces only, up to 60 characters.", color = Violet,
+            Text(spell(input) ?: "Use A–Z, digits and spaces only, up to 60 characters.", color = Violet,
                 style = MaterialTheme.typography.titleLarge)
         }
         itemsIndexed(alphabet) { index, word ->

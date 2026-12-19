@@ -7,6 +7,9 @@ import java.math.RoundingMode
 internal const val VALUE_LIMIT = 18
 internal const val UNIT_QUERY_LIMIT = 48
 private val decimal = Regex("[+-]?[0-9]*[.]?[0-9]*")
+
+// A lone sign or point is still being typed, so it is not shown as an error.
+internal fun isIncomplete(input: String) = input in setOf("-", "+", ".", "-.", "+.")
 private val precision = MathContext(18, RoundingMode.HALF_UP)
 
 internal enum class UnitGroup { Length, Mass, Volume, Pressure, Temperature }

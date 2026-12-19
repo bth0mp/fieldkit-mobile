@@ -29,6 +29,9 @@ class ToolsTest {
         assertEquals("Alpha / Zulu", spell("A z"))
         assertNull(spell("A!"))
     }
+    @Test fun spellsDigitsWithTheRadioWords() {
+        assertEquals("Kilo Niner", spell("k9"))
+    }
     @Test fun distanceIsReversible() {
         assertEquals("1.609344", Mile.convert("1", Kilometre))
         assertEquals("1", Kilometre.convert("1.609344", Mile))
