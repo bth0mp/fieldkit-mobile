@@ -94,7 +94,14 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     }
     var lookup by remember { mutableStateOf<String?>(null) }
     lookup?.let { question ->
-        EvidenceSheet(question, books, notes.notes.orEmpty(), chat.active != null, { lookup = null }) { passage ->
+        EvidenceSheet(question, books, notes.notes.orEmpty(), chat.active != null, { lookup = null },
+            savePassages = { passage ->
+                if (home.mode == HomeMode.Chat && home.input == question && home.attachment == null &&
+                    home.waitingFor == null && chat.keepPassages(question, passage)) {
+                    lookup = null
+                    go(Page.Chats)
+                }
+            }) { passage ->
             lookup = null
             if (mode == HomeMode.Chat && home.input == question && home.attachment == null && hint == null) {
                 home.attach(passage)

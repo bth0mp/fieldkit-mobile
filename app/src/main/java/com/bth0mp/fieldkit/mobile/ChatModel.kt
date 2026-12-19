@@ -19,10 +19,14 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(), val partial: Boolean = false)
+data class Turn(val question: String, val answer: String, val model: String, val reference: String = "",
+    val excerpt: String = "", val details: String = "", val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(),
+    val partial: Boolean = false, val evidenceScope: String = "", val partialSearch: Boolean = false,
+    val passagesOnly: Boolean = false)
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
     val title: String = "", val pinned: Boolean = false, val project: String = "")
-data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList())
+data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(),
+    val partialSearch: Boolean = false, val suggestionOnly: Boolean = false)
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
@@ -389,8 +393,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
                         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
                             val row = rows.getJSONObject(i)
-                            Turn(row.getString("q"), row.getString("a"), row.getString("m"), row.optString("r"), row.optString("excerpt"), row.optString("details"), row.optInt("sourceCount", 1).coerceIn(1, 3),
-                                decodeLinks(row.optString("linksV1")), partial = row.optBoolean("partial", false))
+                            Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
+                                reference = row.optString("r"), excerpt = row.optString("excerpt"), details = row.optString("details"),
+                                sourceCount = row.optInt("sourceCount", 1).coerceIn(1, 3), links = decodeLinks(row.optString("linksV1")),
+                                partial = row.optBoolean("partial", false), evidenceScope = row.optString("evidenceScope"),
+                                partialSearch = row.optBoolean("partialSearch", false), passagesOnly = row.optBoolean("passagesOnly", false))
                         }, rows.optJSONObject(0)?.optString("title").orEmpty(),
                             rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
                             rows.optJSONObject(0)?.optString("project").orEmpty())
@@ -413,21 +420,24 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    internal fun revisit(index: Int, retry: Boolean) {
+    internal fun revisit(index: Int, retry: Boolean, sources: List<ShelfSource>) {
         val original = thread
         if (busy || organizing || work.occupied || index !in original.turns.indices) return
+        val turn = original.turns[index]
+        if (turn.passagesOnly) return
         val edit = original.revisit(index)
+        val model = active
         viewModelScope.launch {
-            // A saved turn can predate a change of project or file selection.
-            val permitted = original.project.isEmpty() || edit.source == null || withContext(Dispatchers.IO) {
-                try { ProjectSources(root, original.project).load().allows(edit.source) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { false }
-            }
-            if (thread !== original || !open(edit.branch)) return@launch
+            // Retry must not bypass the scope and original checks used by Follow-up.
+            val permitted = edit.source == null || try {
+                turn.checkedSources(getApplication<Application>(), original.project, sources) == edit.source
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+            catch (_: OutOfMemoryError) { false }
+            if (thread !== original || (retry && model != active) || !open(edit.branch)) return@launch
             draft = edit.question
             if (!permitted) {
-                error = "The saved passage isn’t in this project’s selection. Review project files before sending."
+                error = "Original unavailable, changed or outside this project. Review the saved sources before sending."
                 return@launch
             }
             source = edit.source
@@ -706,12 +716,55 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun save(log: ThreadLog) {
+    // Home creates an independent history entry. Never displace an unsent chat.
+    internal fun keepPassages(question: String, packet: Passage): Boolean {
+        if (packet.suggestionOnly || question.isBlank() || question.length > 1500) return false
+        val turn = packet.snapshot(question, "")
+        if (busy || organizing || work.occupied || turn.reusePacket("", null) == null) {
+            error = "Finish the current chat action or clear its draft before saving a new chat."
+            return false
+        }
+        val log = ThreadLog(turns = listOf(turn))
+        if (!open(log)) return false
+        writeEvidence(log) { log }
+        return true
+    }
+
+    internal fun rememberLocation(index: Int, expected: Turn, part: Int, choice: ShelfSource) {
+        val log = thread
+        if (busy || organizing || log.turns.getOrNull(index) !== expected || log !in history) return
+        writeEvidence(log) {
+            require(expected.evidenceScope == fingerprint(log.project))
+            val updated = requireNotNull(expected.relinked(part, choice) { ensureActive() })
+            if (log.project.isNotEmpty()) {
+                // Several files may have moved. Verify this replacement now and the full set at reuse.
+                val link = updated.links[part]
+                require(ProjectSources(root, log.project).load().versions[link.key] == link.edition.ifEmpty { link.digest })
+            }
+            log.copy(turns = log.turns.toMutableList().apply { set(index, updated) })
+        }
+    }
+
+    private fun writeEvidence(original: ThreadLog, prepare: CoroutineScope.() -> ThreadLog) {
+        organizing = true
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) { prepare().also { ensureActive(); save(it, verify = true) } }
+                history = listOf(updated) + history.filterNot { it.id == updated.id }
+                if (thread === original) thread = updated
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Evidence not saved. Check edition, project selection and free space. Your excerpt is unchanged." }
+            finally { organizing = false }
+        }
+    }
+
+    private fun save(log: ThreadLog, verify: Boolean = log.turns.last().partial) {
         logs.mkdirs()
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
         log.turns.forEach { rows.put(JSONObject().put("q", it.question).put("a", it.answer).put("m", it.model).put("r", it.reference).put("excerpt", it.excerpt).put("details", it.details).put("sourceCount", it.sourceCount)
-            .put("linksV1", it.links.encodeLinks()).put("partial", it.partial)) }
+            .put("linksV1", it.links.encodeLinks()).put("partial", it.partial).put("evidenceScope", it.evidenceScope)
+            .put("partialSearch", it.partialSearch).put("passagesOnly", it.passagesOnly)) }
         rows.getJSONObject(0).put("title", log.title).put("pinned", log.pinned).put("project", log.project)
         val bytes = rows.toString().toByteArray()
         val stream = output.startWrite()
@@ -719,9 +772,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             stream.write(bytes)
             output.finishWrite(stream)
         } catch (e: Exception) { output.failWrite(stream); throw e }
-        // AtomicFile can log a failed rename without throwing. Don't dismiss a Keep
-        // decision until the committed file matches, using a fixed-size read buffer.
-        if (!log.turns.last().partial) return
+        // AtomicFile can log a failed rename without throwing. Verify Keep and relink
+        // decisions against the committed bytes using a fixed-size read buffer.
+        if (!verify) return
         output.openRead().use { input ->
             val buffer = ByteArray(8192)
             var offset = 0
@@ -768,22 +821,39 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val original = draft
         val question = original.trim()
         val ref = source
+        if (ref?.suggestionOnly == true) {
+            error = "Suggestions are for reading only. Choose a matching passage."
+            return
+        }
+        ref?.snapshot(question, thread.project)?.review()?.stop?.let {
+            error = "$it No model request made. Tap the attachment to review the passages."
+            return
+        }
         val systemSaver = power.isPowerSaveMode
         val limited = options.battery.active(systemSaver)
         val plan = model.plan(options, activePreset, rules, thread, systemSaver, question, ref)
         val (settings, prompt, recalled) = plan
         val start = android.os.SystemClock.elapsedRealtime()
         historyJump = null
-        val request = PartialReplyChoice(draft, model.name, ref)
+        val project = thread.project
+        val request = PartialReplyChoice(original, model.name, ref, project)
         generation = request
         pending = question; draft = ""; streaming = ""
         job = viewModelScope.launch {
             var published = false
             try {
+                if (ref != null && project.isNotEmpty() && !withContext(Dispatchers.IO) {
+                        ProjectSources(root, project).load().allows(ref)
+                    }) {
+                    error = "The passage is no longer selected. Review project files before sending."
+                    return@launch
+                }
                 var reason = "LiteRT · end reason unavailable"
                 val answer = withContext(Dispatchers.Default) {
                     if (model.isGgufChat()) {
-                        val generated = model.generateGguf(root, settings, recalled, prompt) { streaming = it }
+                        val generated = model.generateGguf(root, settings, recalled, prompt) { output ->
+                            request.preview(output)?.let { streaming = it }
+                        }
                         reason = generated.stop.label
                         return@withContext generated.usable(settings.ggufLimit, false)
                     }
@@ -807,7 +877,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                                 chat.sendMessageAsync(prompt).collect { chunk ->
                                     ensureActive()
                                     text.append(chunk.toString())
-                                    streaming = text.toString()
+                                    request.preview(text)?.let { streaming = it }
                                 }
                             } finally { running = null }
                             text.toString().trim().also { check(it.isNotEmpty()) }
@@ -816,14 +886,18 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 }
                 ensureActive()
                 generation = null
+                val reply = reviewedReply(question, answer, model.name, ref, project)
+                if (reply == null) {
+                    error = "Explanation withheld: unverified quote, number, time or excessive length. Tap the attachment to read the passages."
+                    return@launch
+                }
                 savingReply = true
                 success(model)
                 val seconds = (android.os.SystemClock.elapsedRealtime() - start) / 100
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
                     "  ·  ${settings.style}  ·  ${plan.outputLabel}  ·  $reason" +
                     if (limited) "  ·  Battery mode" else ""
-                val updated = thread.copy(turns = thread.turns + Turn(question, answer, model.name,
-                    ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1, ref?.links.orEmpty()))
+                val updated = thread.copy(turns = thread.turns + reply.copy(details = summary))
                 withContext(NonCancellable + Dispatchers.IO) {
                     try { save(updated) } catch (_: Exception) { error = "This chat could not be saved on your phone." }
                 }

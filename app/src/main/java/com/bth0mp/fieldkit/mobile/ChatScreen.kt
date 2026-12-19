@@ -149,20 +149,24 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
-                Exchange(turn, books, notes, vm.appearance) { TurnButtons(vm, index, turn, readAnswer) }
+                Exchange(turn, books, notes, vm, index) { TurnButtons(vm, index, turn, readAnswer, books, notes) }
             }
             if (vm.busy) item {
                 Exchange(Turn(vm.pending, vm.streaming.ifEmpty { "Thinking…" }, vm.active?.name.orEmpty(),
-                    vm.source?.title.orEmpty()), books, notes, vm.appearance, generating = true)
+                    vm.source?.title.orEmpty()), books, notes, vm, generating = true)
             }
             item { Spacer(Modifier.height(1.dp)) }
         }
         ReadingControls(list, vm.thread.id, jump, vm.recent)
     }
-    if (vm.source != null && !vm.busy) {
+    if (!vm.busy) vm.source?.let { packet ->
+        var preview by remember(packet) { mutableStateOf(false) }
+        if (preview) SourceDialog(packet.snapshot(vm.draft, vm.thread.project), books, notes) { preview = false }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Mark.Book, Violet, 18)
-            Text(vm.source!!.let { if (it.sourceCount > 1) "${it.sourceCount} sources" else it.title }, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton({ preview = true }, Modifier.weight(1f)) {
+                Text("Review · ${packet.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Action(Mark.Close, "Detach passage", !vm.busy) { vm.source = null }
         }
     }
@@ -210,8 +214,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
 }
 
 @Composable
-private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, appearance: Appearance,
+private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: ChatModel, index: Int = -1,
                      generating: Boolean = false, actions: @Composable () -> Unit = {}) {
+    val appearance = vm.appearance
     val body = chatBodyStyle(appearance.large)
     Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
         var reading by rememberSaveable(turn.question, turn.reference) { mutableStateOf(false) }
@@ -221,11 +226,20 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, appeara
             }) {
                 Glyph(Mark.Book, Violet, 17)
                 Spacer(Modifier.width(8.dp))
-                Text(if (turn.sourceCount > 1) "${turn.sourceCount} sources" else turn.reference, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Sources · ${turn.reference}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading) SourceDialog(turn, books, notes) { reading = false }
+        if (reading) SourceDialog(turn, books, notes, vm, index) { reading = false }
         SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
+        if (turn.passagesOnly) {
+            Text(passageLabel(true), color = Violet, modifier = Modifier.semantics { heading() })
+            PassageCards(turn)
+            OutlinedButton({ reading = true }) { Text("Sources · open originals or reuse") }
+            Spacer(Modifier.height(14.dp))
+            return@Column
+        }
+        if (turn.partialSearch) Text("Partial search · question or results limited", color = Violet)
+        if (turn.excerpt.isNotEmpty()) Text("Unverified model commentary · citations aren’t proof", color = Quiet)
         Text(if (turn.partial) "Partial answer · ${turn.model}" else turn.model,
             Modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() },
             color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -262,7 +276,8 @@ private fun SpeechControls(): (String) -> Unit {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit) {
+private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit,
+                        books: LibraryModel, notes: List<Note>) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
@@ -293,7 +308,13 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             text = { Text("Destination: ${vm.thread.project.ifEmpty { "No project" }}. " +
                 "Keep the original chat and copy earlier turns. Only eligible saved passages are attached." +
                 if (retry) " Send this question to ${vm.active?.name} now." else " Review the question before sending it.") },
-            confirmButton = { TextButton({ prompt = null; vm.revisit(index, retry) }, enabled = ready) {
+            confirmButton = { TextButton({
+                prompt = null
+                if (vm.thread.turns.getOrNull(index) === turn) {
+                    val sources = if (turn.excerpt.isEmpty()) emptyList() else books.sources() + localSources(notes, vm.thread.project.isEmpty())
+                    vm.revisit(index, retry, sources)
+                }
+            }, enabled = ready) {
                 Text(if (retry) "Retry" else "Edit question")
             } }, dismissButton = { TextButton({ prompt = null }) { Text("Cancel") } })
     }

@@ -6,7 +6,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 
 // Main-thread, one per generation. Native cleanup may still deliver a final chunk.
-internal class PartialReplyChoice(val draft: String, private val model: String, private val source: Passage?) {
+internal class PartialReplyChoice(val draft: String, private val model: String, private val source: Passage?,
+                                  private val project: String = "") {
+    // A later token can change a number or finish a quote. Only unsourced text may stream.
+    fun preview(output: CharSequence): String? = if (source == null) output.toString() else null
+
     var requested = false
         private set
     var partial: Turn? = null
@@ -15,9 +19,7 @@ internal class PartialReplyChoice(val draft: String, private val model: String, 
     fun request(output: String): Boolean {
         if (requested) return false
         requested = true
-        if (output.isNotBlank()) partial = Turn(draft.trim(), output, model, source?.title.orEmpty(),
-            source?.body.orEmpty().take(950), sourceCount = source?.sourceCount ?: 1,
-            links = source?.links.orEmpty(), partial = true)
+        if (output.isNotBlank()) partial = reviewedReply(draft.trim(), output, model, source, project, partial = true)
         return true
     }
 
@@ -26,7 +28,7 @@ internal class PartialReplyChoice(val draft: String, private val model: String, 
 
     fun beginKeep(thread: ThreadLog): ThreadLog? {
         val turn = partial ?: return null
-        if (choice != Choice.Open) return null
+        if (choice != Choice.Open || thread.project != project) return null
         choice = Choice.Keeping
         return thread.copy(turns = thread.turns + turn)
     }

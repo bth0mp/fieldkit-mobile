@@ -36,7 +36,7 @@ internal fun String.readerRanges(focus: IntRange? = null): List<IntRange> = buil
 
 internal fun Passage.slice(label: String, start: Int, end: Int): Passage {
     val link = links.singleOrNull()?.let { it.copy(start = it.start + start, length = end - start) }
-    return Passage(label, body.substring(start, end), links = listOfNotNull(link))
+    return copy(title = label, body = body.substring(start, end), links = listOfNotNull(link))
 }
 
 internal fun List<SourceLink>.encodeLinks() = joinToString(";") {
@@ -77,7 +77,7 @@ internal class Citation(val link: SourceLink, val saved: String) {
     fun open(sources: List<ShelfSource>, checkActive: () -> Unit = {}): Original {
         checkActive()
         if (link.pdfPage != null) return Original.Unavailable
-        val source = sources.firstOrNull { fingerprint(it.identity) == link.key } ?: return Original.Unavailable
+        val source = sources.singleOrNull { fingerprint(it.identity) == link.key } ?: return Original.Unavailable
         return verify(source, checkActive)
     }
 
