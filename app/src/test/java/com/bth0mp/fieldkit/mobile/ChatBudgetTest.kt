@@ -71,6 +71,24 @@ class ChatBudgetTest {
         assertEquals(listOf("chat-150.json", "chat-151.json", "chat-152.json", "chat-153.json"), asked)
     }
 
+    // Pinned and project chats are read at start-up even when they are old. Chats read later can be newer
+    // than those, so the list is put in order of file time again: newest first, as after a restart.
+    @Test fun chatsReadLaterAreMergedByFileTime() {
+        val times = mapOf("new" to 900L, "pinned-old" to 100L, "older" to 500L, "oldest" to 50L)
+        assertEquals(listOf("new", "older", "pinned-old", "oldest"),
+            mergeChats(listOf("new", "pinned-old"), listOf("older", "oldest"), times) { it })
+        // A chat made or changed in this session has no file time here and keeps its place at the top.
+        assertEquals(listOf("just-now", "edited", "new", "older", "pinned-old"),
+            mergeChats(listOf("just-now", "edited", "new", "pinned-old"), listOf("older"), times) { it })
+        // A chat that is already listed is not added twice.
+        assertEquals(listOf("new", "pinned-old"), mergeChats(listOf("new", "pinned-old"), listOf("new"), times) { it })
+    }
+
+    @Test fun homeCountsTheChatsThatAreNotLoadedYet() {
+        assertEquals(150, chatCount(loaded = 150, older = 0))
+        assertEquals(460, chatCount(loaded = 152, older = 308))
+    }
+
     @Test fun olderChatsLoadInTheSameBatches() {
         val older = listed(300)
         assertEquals(150, shelfBatchEnd(older))

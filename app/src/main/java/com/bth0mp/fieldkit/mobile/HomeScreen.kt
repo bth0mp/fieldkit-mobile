@@ -84,7 +84,8 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
         item {
             Text("On this phone", Modifier.padding(top = 18.dp, bottom = 13.dp), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
             Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Panel)) {
-                Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress" else count(chat.history.size, "chat")) {
+                Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress"
+                    else count(chatCount(chat.history.size, chat.olderChats.size), "chat")) {
                     go(Page.Chats); if (!chat.busy) chat.recent = true
                 }
                 Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file")) { library() }

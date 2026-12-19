@@ -54,6 +54,17 @@ internal fun shelfBatchEnd(files: List<ShelfFile>, from: Int = 0): Int {
     return end
 }
 
+// Newest first by file time, as after a restart. Pinned and project chats are read at start-up even when
+// they are old, so chats read later can be newer than those. A chat made or changed since it was read has
+// no time in `times` and keeps its place at the top. A chat that is already listed is not added again.
+internal fun <T> mergeChats(listed: List<T>, added: List<T>, times: Map<String, Long>, id: (T) -> String): List<T> {
+    val known = listed.map(id).toSet()
+    return (listed + added.filter { id(it) !in known }).sortedByDescending { times[id(it)] ?: Long.MAX_VALUE }
+}
+
+// Every saved chat, also the ones on disk that are not read yet.
+internal fun chatCount(loaded: Int, older: Int) = loaded + older
+
 // Start-up: the newest batch, then every older file whose first object is pinned or in a project.
 // The rest wait in `older`. The head is read only for files beyond the batch.
 internal fun shelfStart(files: List<ShelfFile>, head: (ShelfFile) -> ChatHead): ShelfStart {

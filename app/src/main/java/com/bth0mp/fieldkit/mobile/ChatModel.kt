@@ -475,10 +475,17 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // File time of each chat as it was read. A chat that is saved again is taken out, and then lists on top.
+    private val chatTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     // Reads one batch on Dispatchers.IO. A file that cannot be read is kept for Try again, never moved.
     private suspend fun readChatBatch(files: List<File>) {
-        val read = withContext(Dispatchers.IO) { shelfRead(files) { readChat(it) } }
-        history = (history + read.chats).distinctBy { it.id }
+        val (read, times) = withContext(Dispatchers.IO) {
+            shelfRead(files) { readChat(it) } to files.associate { it.nameWithoutExtension to it.lastModified() }
+        }
+        val listed = history.map { it.id }.toSet()
+        for (chat in read.chats) if (chat.id !in listed) times[chat.id]?.let { chatTimes[chat.id] = it }
+        history = mergeChats(history, read.chats, chatTimes) { it.id }
         damagedChats = (damagedChats + read.damaged).distinct()
         unreadableChats = unreadableChats + read.unreadable
     }
@@ -1045,6 +1052,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun save(log: ThreadLog) {
         check(!log.temporary)
+        chatTimes.remove(log.id)
         logs.mkdirs()
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()

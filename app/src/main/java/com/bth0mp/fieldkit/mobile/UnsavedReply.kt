@@ -4,6 +4,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -11,10 +14,11 @@ import androidx.compose.ui.unit.dp
 // Only Save again and Discard leave this state. Until then the chat stays busy, so nothing new is sent.
 internal class UnsavedReply(val draft: String, val source: Passage?, val reply: Turn, private val log: ThreadLog) {
     private enum class Step { Open, Saving, Saved, Discarded }
-    private var step = Step.Open
+    // Both are Compose state: the dialog is drawn from them and has to be drawn again when they change.
+    private var step by mutableStateOf(Step.Open)
 
     // Set when a save fails again. Null before that.
-    var reason: String? = null
+    var reason by mutableStateOf<String?>(null)
         private set
     val saving get() = step == Step.Saving
 
@@ -60,7 +64,7 @@ internal fun UnsavedReplyChoice(vm: ChatModel, choice: UnsavedReply) {
                 Text(choice.reply.answer, style = body)
             }
         }, confirmButton = {
-            TextButton({ vm.saveUnsaved(choice) }, enabled = !choice.saving) { Text("Save again") }
+            TextButton({ vm.saveUnsaved(choice) }, enabled = !choice.saving) { Text(if (choice.saving) "Saving…" else "Save again") }
         }, dismissButton = {
             TextButton({ vm.discardUnsaved(choice) }, enabled = !choice.saving) { Text("Discard") }
         })

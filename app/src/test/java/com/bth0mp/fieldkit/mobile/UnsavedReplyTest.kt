@@ -48,6 +48,27 @@ class UnsavedReplyTest {
         assertFalse(dropped.discard())
     }
 
+    // The dialog draws from these two values. Kept in plain fields they change without the dialog being drawn
+    // again, so a failed Save again showed no reason and looked as if nothing had happened.
+    @Test fun theDialogIsDrawnAgainWhenASaveStartsOrFails() {
+        val open = choice()
+        fun changesSeen(read: () -> Any?, change: () -> Unit): Boolean {
+            val seen = HashSet<Any>()
+            androidx.compose.runtime.snapshots.Snapshot.observe(readObserver = { seen += it }) { read() }
+            var changed = false
+            val handle = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { objects, _ ->
+                if (objects.any { it in seen }) changed = true
+            }
+            try {
+                change()
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            } finally { handle.dispose() }
+            return changed
+        }
+        assertTrue(changesSeen({ open.saving }) { open.beginSave() })
+        assertTrue(changesSeen({ open.reason }) { open.failedAgain() })
+    }
+
     @Test fun onlyASaveCanFail() {
         val open = choice()
         assertFalse(open.failedAgain())
