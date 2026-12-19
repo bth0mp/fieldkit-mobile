@@ -27,6 +27,11 @@ internal class SelectionHold : ViewModel() {
     var opened = false
     var review: SelectionReview? = null
     var preview by mutableStateOf<WritingEdit?>(null)
+
+    // The selected text and the suggestion are dropped with the holder, not left to the garbage collector.
+    internal fun release() { review = null; preview = null }
+
+    override fun onCleared() = release()
 }
 
 // A restored screen is kept only when its holder survived, which is the case after a rotation.

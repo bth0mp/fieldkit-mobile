@@ -13,6 +13,15 @@ class SelectionReviewTest {
         assertEquals(text, SelectionReview.open(StringBuilder(text), false, "editor")!!.request.original)
     }
 
+    @Test fun aHeldReviewAndSuggestionAreDroppedWhenTheHolderIsCleared() {
+        val hold = SelectionHold()
+        hold.review = requireNotNull(SelectionReview.open("draft", true, "editor"))
+        hold.preview = WritingEdit(WritingRequest(null, "draft"), "Draft.", "Draft.")
+        hold.release()
+        assertNull(hold.review)
+        assertNull(hold.preview)
+    }
+
     @Test fun readOnlyOrUnknownCallerCanPreviewButNeverReturn() = runBlocking {
         for ((flag, caller) in listOf(true to "editor", null to "editor", false to null)) {
             val review = SelectionReview.open("draft", flag, caller)!!
