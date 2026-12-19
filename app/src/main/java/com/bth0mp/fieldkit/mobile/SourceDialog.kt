@@ -18,17 +18,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 // Closing the reader cancels delivery, but a provider or decompressor could still be busy.
-private val originalRead = Mutex()
+internal val originalRead = Mutex()
 
 @Composable
-internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, close: () -> Unit) {
+internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, vm: ChatModel? = null,
+                          index: Int = -1, initial: Int = -1, close: () -> Unit) {
     val citations = remember(turn) { turn.citations() }
-    var selected by remember(turn) { mutableIntStateOf(-1) }
+    var selected by remember(turn) { mutableIntStateOf(initial) }
+    var reuse by remember(turn) { mutableStateOf(false) }
+    if (reuse && vm != null) {
+        key(books.files, books.linked, notes, vm.thread.id, vm.thread.project) {
+            FollowUp(vm, index, turn, books, notes, { reuse = false }, close)
+        }
+        return
+    }
     val citation = citations.getOrNull(selected)
     val check = remember(turn) { turn.claimCheck() }
     var comparing by remember(turn) { mutableStateOf(false) }
     fun back() {
         when {
+            initial >= 0 -> close()
             citation != null -> selected = -1
             comparing -> comparing = false
             else -> close()
@@ -41,7 +50,7 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
             else -> "Saved evidence"
         }) },
         text = {
-            if (comparing && check != null) AnswerComparison(check)
+            if (comparing && check != null) AnswerComparison(check, turn)
             else if (citation == null) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (check != null) {
@@ -54,28 +63,42 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>, cl
                         if (uncited + invalid + missing + partial > 0) Text("Answer parts: $uncited without a valid citation · " +
                             "$invalid with unclear brackets · $missing with numbers not found in cited text · " +
                             "$partial with numbers found in only some cited passages")
-                    } else Text("Compare manually. This answer is empty, exceeds comparison limits or lacks usable passage boundaries.", color = Quiet)
-                    Text(turn.reference, color = Violet)
-                    citations.indices.forEach { i ->
-                        OutlinedButton({ selected = i }, Modifier.fillMaxWidth()) { Text("Open original [${i + 1}]") }
+                    } else if (!turn.passagesOnly) Text("Compare manually. Answer or passage boundaries exceed comparison limits.", color = Quiet)
+                    if (vm != null && citations.isNotEmpty()) {
+                        if (turn.evidenceScope == fingerprint(vm.thread.project)) {
+                            Button({ reuse = true }, Modifier.fillMaxWidth()) { Text("Use these sources again") }
+                        } else Text("Original project unknown or changed. Search again to attach.")
                     }
-                    if (citations.isEmpty()) Text("Saved text only. No original link was recorded.", color = Quiet)
-                    SelectionContainer { Text(turn.excerpt) }
+                    Text(turn.question)
+                    if (!turn.passagesOnly) {
+                        Text("${turn.answerLabel} · unverified model commentary · citation numbers aren’t proof", color = Violet)
+                        SelectionContainer { Text(turn.answer) }
+                    }
+                    PassageCards(turn, if (vm != null && vm.thread.project.isEmpty() && turn.evidenceScope == fingerprint("")) books.comparison else null) { selected = it }
                 }
             } else if (citation.link.pdfPage != null) key(citation) {
                 PdfOriginal(citation, citation.link.pdfPage)
             } else key(citation, books.files, books.linked, notes) {
                 val sources = remember { books.sources() + localSources(notes, true) }
-                ScanOriginal(citation) { LibraryOriginal(citation, sources) }
+                ScanOriginal(citation) {
+                    val canSave = vm != null && !vm.busy && !vm.organizing && vm.thread in vm.history &&
+                        turn.evidenceScope == fingerprint(vm.thread.project)
+                    LibraryOriginal(citation, sources, if (!canSave) null else { choice ->
+                        vm?.rememberLocation(index, turn, selected, choice)
+                        close()
+                    })
+                }
             }
-        }, confirmButton = { TextButton(onClick = ::back) { Text(if (citation == null && !comparing) "Close" else "Back to saved text") } })
+        }, confirmButton = { TextButton(onClick = if (initial >= 0) close else ::back) {
+            Text(if (initial >= 0 || citation == null && !comparing) "Close" else "Back to saved text")
+        } })
 }
 
 private class ArchiveAttempt(val source: ShelfSource, val label: String)
 
 @Composable
-private fun LibraryOriginal(citation: Citation, sources: List<ShelfSource>) {
-    val archives = remember(sources) { sources.filter { it.archive != null } }
+private fun LibraryOriginal(citation: Citation, sources: List<ShelfSource>, save: ((ShelfSource) -> Unit)?) {
+    val archives = remember(sources) { sources.filter { citation.at(it) != null } }
     var attempt by remember { mutableStateOf<ArchiveAttempt?>(null) }
     val chosen = attempt
     // Each tap gets fresh state, including a second try of the same provider.
@@ -84,14 +107,18 @@ private fun LibraryOriginal(citation: Citation, sources: List<ShelfSource>) {
             value = originalRead.withLock {
                 withContext(Dispatchers.IO) {
                     if (chosen == null) citation.open(sources) { ensureActive() }
-                    else citation.tryArchive(chosen.source) { ensureActive() }
+                    else citation.at(chosen.source)?.open(sources) { ensureActive() } ?: Original.Unavailable
                 }
             }
         }
         when (val current = result) {
             null -> LinearProgressIndicator(Modifier.fillMaxWidth())
             is Original.Found -> Column {
-                if (chosen != null) Text("Matched for this view only · ${chosen.label}", maxLines = 2)
+                if (chosen != null) {
+                    Text("Matched · ${chosen.label}", maxLines = 2)
+                    if (save != null) OutlinedButton({ save(chosen.source) }) { Text("Remember this location for this excerpt") }
+                    TextButton({ attempt = null }) { Text("Back without changing link") }
+                } else sources.singleOrNull { it.projectKey == citation.link.key }?.let { Text(it.name, maxLines = 2) }
                 OriginalReader(current)
             }
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,20 +126,15 @@ private fun LibraryOriginal(citation: Citation, sources: List<ShelfSource>) {
                     if (chosen != null) Text("Checked · ${chosen.label}", maxLines = 2)
                     Text(when {
                         current == Original.Unavailable -> "Source unavailable. Check Library, file access or memory."
-                        chosen != null -> "This archive doesn’t match the saved source."
+                        chosen != null -> "This file doesn’t match the saved source."
                         else -> "Source changed. The original no longer matches."
                     })
                 }
-                if (citation.link.edition.isNotEmpty()) {
-                    item {
-                        Text("Moved ZIM?", color = Violet)
-                        Text("Link or copy the same edition in Library, then reopen this citation. You can check a listed archive for this view only. Your saved link won’t change.")
-                    }
-                }
+                item { Text("Moved file? Add the same edition in Library. For a project, select the new location in Project files first. Checking alone does not change the saved link.") }
                 item { Text("Saved excerpt", color = Violet) }
                 item { SelectionContainer { Text(citation.saved) } }
-                if (citation.link.edition.isNotEmpty() && archives.isNotEmpty()) {
-                    item { Text("Check a Library archive", color = Violet) }
+                if (archives.isNotEmpty()) {
+                    item { Text("Check a Library file", color = Violet) }
                     itemsIndexed(archives) { index, archive ->
                         val kind = if (archive.identity.startsWith("link:")) "Linked" else "Private copy"
                         val label = "${index + 1} · $kind · ${archive.name.take(120)}"
@@ -170,16 +192,18 @@ private fun PdfOriginal(citation: Citation, number: Int) {
 }
 
 @Composable
-private fun AnswerComparison(check: ClaimCheck) {
+private fun AnswerComparison(check: ClaimCheck, turn: Turn) {
     var index by remember(check) { mutableIntStateOf(0) }
     val part = check.parts[index]
     key(index) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Answer part ${index + 1} of ${check.parts.size}", color = Violet)
+            if (turn.partialSearch) Text("Partial search · question or results limited", color = Violet)
+            Text("${turn.answerLabel} part ${index + 1} of ${check.parts.size}", color = Violet)
             if (check.parts.size > 1) Row(Modifier.fillMaxWidth()) {
                 TextButton({ index = (index - 1).coerceAtLeast(0) }, Modifier.weight(1f), enabled = index > 0) { Text("Previous") }
                 TextButton({ index = (index + 1).coerceAtMost(check.parts.lastIndex) }, Modifier.weight(1f), enabled = index < check.parts.lastIndex) { Text("Next") }
             }
+            Text("Unverified model commentary · citation numbers aren’t proof", color = Violet)
             SelectionContainer { Text(part.text) }
             if (part.badMarker) Text("Unclear brackets or unavailable source number. Check the reference.")
             if (part.cited.isEmpty()) Text("No valid citation in this part. Don’t assume it came from the library.")

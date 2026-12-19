@@ -60,8 +60,12 @@ internal fun projectExport(
             checkActive()
             turns++
             field("Question ${index + 1}", turn.question)
-            field("Model", turn.model)
-            field(turn.answerLabel, turn.answer)
+            if (turn.passagesOnly) line(passageLabel(excerpts))
+            else {
+                field("Model", turn.model)
+                field(turn.answerLabel, turn.answer)
+            }
+            if (turn.partialSearch) line("Partial search · question or results limited")
             if (selection != null && (turn.reference.isNotEmpty() || turn.excerpt.isNotEmpty())) {
                 field("Saved references", turn.reference)
                 turn.links.forEachIndexed { i, link ->
