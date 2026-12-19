@@ -23,6 +23,9 @@ internal fun ThreadLog.switchPrivacy(work: ChatWork, busy: Boolean, prior: Threa
 // Temporary chats ask Android to block screenshots and recording while they are on screen.
 internal fun captureBlocked(temporary: Boolean): Boolean = temporary
 
+// Android 13 and later preview copied text. A sensitive clip is hidden in that preview.
+internal fun sensitiveClip(sdk: Int): Boolean = sdk >= 33
+
 // Sets the window flag while a temporary chat is on screen. Leaving the chat clears it.
 @Composable
 internal fun SecureWhileTemporary(temporary: Boolean) {

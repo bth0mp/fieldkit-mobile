@@ -325,8 +325,10 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             }
             Action(Mark.Copy, "Copy answer") {
                 try {
-                    context.getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText(turn.answerLabel, turn.labeledAnswer))
+                    val clip = android.content.ClipData.newPlainText(turn.answerLabel, turn.labeledAnswer)
+                    if (sensitiveClip(android.os.Build.VERSION.SDK_INT)) clip.description.extras =
+                        android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
                 } catch (_: RuntimeException) { vm.error = "Could not copy this answer." }
             }
             Action(Mark.Compose, "Edit in new chat", ready) { prompt = false }
