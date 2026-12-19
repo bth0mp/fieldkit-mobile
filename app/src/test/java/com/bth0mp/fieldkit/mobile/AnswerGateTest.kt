@@ -132,6 +132,18 @@ class AnswerGateTest {
         assertFalse(guide("Mix bleach 1:10 with water.").withhold("Mix bleach 1:10 with water [1]."))
     }
 
+    // "noon" is 12:00 pm and "midnight" is 12:00 am, so each agrees with the clock form of the same time.
+    @Test fun noonAndMidnightAgreeWithTheSameClockTime() {
+        assertFalse(guide("Close at 12 pm.").withhold("Close at noon [1]."))
+        assertFalse(guide("Close at noon.").withhold("Close at 12 pm [1]."))
+        assertFalse(guide("Open at 12 am.").withhold("Open at midnight [1]."))
+        assertFalse(guide("Open at midnight.").withhold("Open at 12 am [1]."))
+        assertTrue(guide("Open at 12:00 am.").withhold("Open at noon [1]."))
+        assertTrue(guide("Open at 12:00 pm.").withhold("Open at midnight [1]."))
+        assertFalse(guide("Close at 12:00 pm.").withhold("Close at 12:00 [1]."))
+        assertFalse(guide("Close at 12:00 am.").withhold("Close at 12:00 [1]."))
+    }
+
     @Test fun onlyTheWholeQuestionMayBeQuotedWithoutBeingInThePassage() {
         val question = "Is the spring water safe to drink?"
         val spring = guide("Never drink water from this spring.")

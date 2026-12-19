@@ -83,7 +83,8 @@ private class Time(val at: String, val half: String)
 private fun time(match: MatchResult): Time {
     val part = match.groupValues
     return when {
-        part[6].isNotEmpty() -> Time(part[6].lowercase(), "")
+        // "noon" is 12:00 pm and "midnight" is 12:00 am, so each agrees with the clock form of the same time.
+        part[6].isNotEmpty() -> if (part[6].lowercase() == "noon") Time("12:00", "p") else Time("12:00", "a")
         part[3].isNotEmpty() -> Time("${part[1].toInt()}:${part[2].ifEmpty { "00" }}", part[3].lowercase())
         else -> Time("${part[4].toInt()}:${part[5]}", "")
     }
