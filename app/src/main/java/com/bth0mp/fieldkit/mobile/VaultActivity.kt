@@ -68,6 +68,9 @@ internal enum class VaultAction(val label: String) {
 
 internal class VaultRequest(val action: VaultAction, val uri: Uri? = null)
 
+// A saved picker or credential step comes back only if its name is still known.
+internal fun savedVaultAction(name: String?): VaultAction? = VaultAction.entries.firstOrNull { it.name == name }
+
 private enum class VaultRoute { Settings, Privacy, Locked }
 
 class VaultActivity : ComponentActivity() {
@@ -150,8 +153,19 @@ class VaultActivity : ComponentActivity() {
         if (!hasFocus && lease != null) closeVault()
     }
 
+    // Only the two pending flags. Never the unlocked state or any key material.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("vault.authenticating", authenticating)
+        outState.putString("vault.picking", picking?.name)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let {
+            authenticating = it.getBoolean("vault.authenticating")
+            picking = savedVaultAction(it.getString("vault.picking"))
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.filterTouchesWhenObscured = true
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

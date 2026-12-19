@@ -2,7 +2,7 @@
 
 Disposable material only. Independent security review, physical key-loss handling and an offline restore on a clean second device have not passed acceptance yet.
 
-Home → Settings → Privacy → Vault and recovery. Android 11+ with a device PIN, password or pattern is required. Confirm the system credential for each session. Lock now, leaving the activity, losing focus or a two-minute absolute deadline closes it. Unsaved selections and passphrases are discarded. The non-exported, screenshot-protected activity has no incoming links or sharing routes.
+Home → Settings → Privacy → Vault and recovery. Android 11+ with a device PIN, password or pattern is required. Confirm the system credential for each session. Lock now, leaving the activity, losing focus or a two-minute absolute deadline closes it. Rotation also locks it: an unlocked vault is closed, but a pending document picker or credential step survives the rotation. Unsaved selections and passphrases are discarded. The non-exported, screenshot-protected activity has no incoming links or sharing routes.
 
 Unlock to browse or copy a saved note. For files, select a local document before unlocking. Review and confirm. Only the copy is protected: originals, ordinary search results, drafts, prior shares and provider history are unchanged. Files are stored as bytes with a text/hex viewer, not opened in other apps. No plaintext export. Limit: 48 records, nonempty files up to 1 MiB, 2 MiB total payload. No deletion or replacement in this preview.
 
