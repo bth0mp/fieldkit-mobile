@@ -2,9 +2,9 @@ package com.bth0mp.fieldkit.mobile
 
 import android.content.Context
 import android.graphics.*
-import android.media.ExifInterface
 import android.net.Uri
 import androidx.core.graphics.createBitmap
+import androidx.exifinterface.media.ExifInterface
 import java.io.*
 import kotlinx.coroutines.*
 
