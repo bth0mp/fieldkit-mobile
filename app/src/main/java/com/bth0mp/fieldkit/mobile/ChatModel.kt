@@ -960,7 +960,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 generation = null
                 val reply = reviewedReply(question, answer, model.name, ref, project)
                 if (reply == null) {
-                    error = "Explanation withheld: unverified quote, number, time or excessive length. Tap the attachment to read the passages."
+                    val reason = withheldReason(question, answer, checkNotNull(ref), project)
+                    error = "Explanation withheld. $reason. Tap the attachment to read the passages."
                     return@launch
                 }
                 savingReply = !current.temporary

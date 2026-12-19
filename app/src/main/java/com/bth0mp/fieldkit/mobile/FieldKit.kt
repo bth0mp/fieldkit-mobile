@@ -136,7 +136,8 @@ internal data class FieldKit(val name: String, val modelSha: String, val phrase:
         check(settings.history(history, prompt).size == history.size)
         val answer = local.replyGguf(root, settings, history, prompt, requireComplete = true) {}
         return reviewedReply(question, answer, local.name, evidence, "")
-            ?: throw KitEvidenceStop("Reply withheld. Check the original passage before retrying.")
+            ?: throw KitEvidenceStop("Reply withheld. ${withheldReason(question, answer, evidence, "")}. " +
+                "Check the original passage before retrying.")
     }
 
     // Recreate the saved range from the edition and body digest; never persist the excerpt.

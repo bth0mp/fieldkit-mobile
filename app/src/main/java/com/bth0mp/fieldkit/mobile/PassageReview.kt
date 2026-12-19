@@ -36,7 +36,7 @@ internal fun reviewedReply(question: String, answer: String, model: String, sour
                            partial: Boolean = false): Turn? {
     if (source == null) return Turn(question, answer, model, partial = partial)
     val evidence = source.snapshot(question, project)
-    if (evidence.review().stop != null || source.withhold(answer)) return null
+    if (evidence.review().stop != null || source.withhold(answer, question)) return null
     return evidence.copy(answer = answer, model = model, partial = partial, passagesOnly = false)
 }
 
@@ -73,29 +73,99 @@ private val clock = Regex("""\b(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]\.?m|noon|midnight
 private val quantity = Regex("""[+−-]?\d+(?:[.:,]\d+)*+%?""")
 private val marker = Regex("""\[\d+]""")
 
+// The comparison is literal, so write both sides one way first: one dash, no thousands commas, "%" for percent.
+private val dashLike = Regex("[\u2010-\u2015\u2212]")
+private val grouping = Regex("""(?<=\d),(?=\d{3}(?!\d))""")
+private val percentWord = Regex("""(?<=\d)\s*(?:percent|per cent)\b""", RegexOption.IGNORE_CASE)
+private fun canonical(text: String) = percentWord.replace(grouping.replace(dashLike.replace(text, "-"), ""), "%")
+
+private class Literal(val value: String, val end: Int)
+
+// A sign counts only at the start of a value. After a digit or a letter it is a range ("5-10") or a name ("B-12").
+private fun literals(text: String) = quantity.findAll(text).map { match ->
+    val signed = match.value[0] == '-' || match.value[0] == '+'
+    val before = text.getOrNull(match.range.first - 1)
+    val keep = before == null || before.isWhitespace() || before in "(=:,;["
+    Literal(if (signed && !keep) match.value.drop(1) else match.value, match.range.last + 1)
+}.toList()
+
+// "1. 2. 3." is layout, not a claim. Only when at least two lines count up from one:
+// a lone "7." or "1." can be the answer itself.
+private val listItem = Regex("""(?m)^[ \t]*(?:[-*•][ \t]+)?\*{0,2}(?:step[ \t]+)?\(?(\d{1,2})[.):]\*{0,2}[ \t]+(?=\S)""",
+    RegexOption.IGNORE_CASE)
+private fun withoutListNumbers(answer: String): String {
+    val items = listItem.findAll(answer).map { it.groupValues[1].toInt() }.toList()
+    val counted = items.size >= 2 && items.first() == 1 &&
+        items.zipWithNext().all { (previous, next) -> next == 1 || next == previous + 1 }
+    return if (counted) listItem.replace(answer, "") else answer
+}
+
+// "one minute" in the passage supports "1 minute" in the answer. The following word has to agree,
+// so "no one should" does not support "1 cup".
+private val spelled = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+private val letters = Regex("""\p{L}+""")
+private fun unit(word: String) = indexWords(word).firstOrNull() ?: word.lowercase()
+private fun spelledValues(text: String): Set<Pair<String, String>> {
+    val tokens = letters.findAll(text.lowercase()).map { it.value }.toList()
+    return buildSet {
+        tokens.forEachIndexed { i, token ->
+            val value = spelled.indexOf(token)
+            if (value >= 0) for (next in tokens.subList(i + 1, minOf(tokens.size, i + 4))) add("$value" to unit(next))
+        }
+    }
+}
+
+private fun clockKey(value: String) = value.lowercase().filter { it.isLetterOrDigit() || it == ':' }
+private fun loose(text: String) = text.lowercase().replace(Regex("""\s+"""), " ").trim().trimEnd('?', '.', '!', ' ')
+
 // Screen the complete reply before displaying any sourced output, including streams.
-internal fun Passage.withhold(answer: String): Boolean {
-    if (suggestionOnly || body.length !in 1..950 || answer.length !in 1..8000) return true
+internal fun Passage.withhold(answer: String, question: String = "") = withholdReason(answer, question) != null
+
+// Null when the reply may be shown. Otherwise what could not be matched, for the user to read.
+internal fun Passage.withholdReason(answer: String, question: String = ""): String? {
+    if (suggestionOnly || body.length !in 1..950) return "The passage cannot be checked"
+    if (answer.isEmpty()) return "The reply is empty"
+    if (answer.length > 8000) return "The reply is too long to check"
     val excerpts = snapshot("", "").citations().map { it.saved }.ifEmpty {
         if (sourceCount == 1) listOf(body) else emptyList()
     }
-    if (excerpts.isEmpty()) return true
+    if (excerpts.isEmpty()) return "The passage boundaries are unavailable"
+    val where = if (sourceCount == 1) "the passage" else "the passages"
     val quotes = Regex("[\"“«]([^\"“”«»]+)[\"”»]").findAll(answer)
+    val asked = loose(question)
     var consumed = 0
     for (quote in quotes) {
-        if (excerpts.none { it.contains(quote.groupValues[1]) }) return true
+        val span = quote.groupValues[1]
+        // Restating the user's question is not a claim about the source. A fragment of it could be:
+        // "the passage says "the water is safe"" must still be found in the passage.
+        val restated = loose(span).let { it.length >= 3 && asked.contains(it) && it.length * 5 >= asked.length * 4 }
+        if (!restated && excerpts.none { it.contains(span) }) return "Quote not in $where: “${span.take(60)}”"
         consumed += 2
     }
     // A cutoff in the middle of a quote cannot establish an exact quotation.
-    if (answer.count { it in "\"“”«»" } != consumed) return true
+    if (answer.count { it in "\"“”«»" } != consumed) return "Unfinished quotation"
     val validMarkers = (1..sourceCount).map { "[$it]" }
-    if (marker.findAll(answer).any { it.value !in validMarkers }) return true
-    val text = marker.replace(excerpts.joinToString("\n"), " ")
-    val plain = marker.replace(answer, " ")
-    val numbers = quantity.findAll(text).map { it.value }.toSet()
-    return quantity.findAll(plain).any { it.value !in numbers } ||
-        clock.findAll(plain).any { !text.contains(it.value, ignoreCase = true) }
+    marker.findAll(answer).firstOrNull { it.value !in validMarkers }?.let { return "Source number not selected: ${it.value}" }
+    val text = canonical(marker.replace(excerpts.joinToString("\n"), " "))
+    val plain = canonical(marker.replace(withoutListNumbers(answer), " "))
+    val numbers = literals(text).map { it.value }.toSet()
+    val words = spelledValues(text)
+    for (literal in literals(plain)) {
+        if (literal.value in numbers) continue
+        val next = letters.find(plain, literal.end)?.takeIf { word ->
+            word.range.first - literal.end <= 2 && plain.substring(literal.end, word.range.first).all { it == ' ' || it == '-' }
+        }
+        if (next == null || (literal.value to unit(next.value)) !in words) return "Number not in $where: ${literal.value}"
+    }
+    val times = clock.findAll(text).map { clockKey(it.value) }.toSet()
+    clock.findAll(plain).firstOrNull { clockKey(it.value) !in times }?.let { return "Time not in $where: ${it.value}" }
+    return null
 }
+
+// For the message shown when a reply is withheld.
+internal fun withheldReason(question: String, answer: String, source: Passage, project: String): String =
+    source.snapshot(question, project).review().stop?.trimEnd('.') ?: source.withholdReason(answer, question)
+        ?: "The reply could not be checked"
 
 // Flag differing literal values after the same label, never adjudicate which is correct.
 private val labelled = Regex("""\b([\p{L}]{2,40})\s*(?:(?:is|number|no\.)\s+)?[:#=]?\s*([+−-]?\d+(?:[.:,]\d+)*+%?)""", RegexOption.IGNORE_CASE)
