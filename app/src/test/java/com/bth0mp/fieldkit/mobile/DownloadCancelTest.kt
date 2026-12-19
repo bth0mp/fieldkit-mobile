@@ -47,4 +47,12 @@ class DownloadCancelTest {
         assertEquals("40%", transferStatus(40, pausing = false))
         assertEquals("Verifying", transferStatus(100, pausing = false))
     }
+
+    // The app asks for a pause every time it leaves the screen. With nothing running, that must not
+    // leave the next download's row saying Pausing… with its Pause button off.
+    @Test fun onlyARunningDownloadIsShownAsPausing() {
+        assertTrue(pausesTransfer(active = true, importing = false))
+        assertFalse(pausesTransfer(active = false, importing = false))
+        assertFalse(pausesTransfer(active = true, importing = true))
+    }
 }

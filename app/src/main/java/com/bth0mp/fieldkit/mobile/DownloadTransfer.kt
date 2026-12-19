@@ -21,6 +21,10 @@ internal fun meteredSizeLabel(bytes: Long) = "${(bytes + 999_999L) / 1_000_000L}
 
 internal data class MeteredAsk(val files: List<LocalModel>, val activate: Boolean, val bytes: Long)
 
+// A pause request only pauses a download that is running. An import is cancelled, not paused, and a
+// transfer that has ended has nothing left to pause.
+internal fun pausesTransfer(active: Boolean, importing: Boolean) = active && !importing
+
 internal fun transferStatus(percent: Int, pausing: Boolean) = when {
     pausing -> "Pausing…"
     percent == 100 -> "Verifying"

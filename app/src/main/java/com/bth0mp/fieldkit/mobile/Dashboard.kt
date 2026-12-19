@@ -59,8 +59,8 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
     BackHandler(page != Page.Home) { up() }
     if (page != Page.Models && !chat.importing) chat.downloading?.let { file ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${chat.progressLabel}${file.name} · ${chat.percent}%", Modifier.weight(1f), maxLines = 2)
-            TextButton(chat::cancelDownload) { Text("Pause") }
+            Text("${chat.progressLabel}${file.name} · ${transferStatus(chat.percent, chat.pausing)}", Modifier.weight(1f), maxLines = 2)
+            TextButton(chat::cancelDownload, enabled = !chat.pausing) { Text("Pause") }
         }
     }
     if (page != Page.Library) books.indexing?.let { count ->

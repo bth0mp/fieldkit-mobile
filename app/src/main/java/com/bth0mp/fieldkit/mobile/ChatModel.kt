@@ -783,7 +783,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelDownload() {
         val job = transfer ?: return
-        if (!importing) pausing = true
+        if (pausesTransfer(job.isActive, importing)) pausing = true
         job.cancel()
     }
     private var generation by mutableStateOf<PartialReplyChoice?>(null)
