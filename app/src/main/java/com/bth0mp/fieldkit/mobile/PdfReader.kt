@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -34,6 +35,9 @@ internal fun pdfGroup(cursor: Int, count: Int): IntRange? = if (cursor in 1..cou
 internal const val PDF_ZOOM_EDGE = SCAN_EDGE
 
 internal fun pdfEdge(enlarged: Boolean) = if (enlarged) PDF_ZOOM_EDGE else PDF_EDGE
+
+// A reopened document is kept only while its copy is still on the shelf.
+internal fun pdfStillOnShelf(open: PdfBook?, shelf: List<PdfBook>) = open == null || shelf.any { it.file == open.file }
 
 internal class PdfFound(val pages: IntRange, val hits: List<PdfHit>)
 
@@ -113,7 +117,14 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
         else pending = uri
     }
     LaunchedEffect(refresh) {
-        try { books = withContext(Dispatchers.IO) { shelf.books() } }
+        try {
+            val list = withContext(Dispatchers.IO) { shelf.books() }
+            books = list
+            if (!pdfStillOnShelf(state.book, list)) {
+                state.open(null)
+                message = "That private copy is no longer on this phone."
+            }
+        }
         catch (_: Exception) { ensureActive(); message = "Could not read private copies." }
     }
     fun back() {
@@ -199,9 +210,9 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
 @Composable
 private fun ColumnScope.PdfPages(state: PdfReaderState, book: PdfBook, comparison: PassageComparison, attach: (Passage) -> String?) {
     val context = LocalContext.current.applicationContext
-    var number by remember { mutableIntStateOf(1) }
+    var number by rememberSaveable { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
-    var enlarged by remember { mutableStateOf(false) }
+    var enlarged by rememberSaveable { mutableStateOf(false) }
     key(number, retry, enlarged) {
         var page by remember { mutableStateOf<PdfResult?>(null) }
         var failed by remember { mutableStateOf(false) }

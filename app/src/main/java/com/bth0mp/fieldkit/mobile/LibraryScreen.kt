@@ -199,7 +199,9 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         TextButton(onClick = { vm.error = null }) { Text("OK") }
     }) }
     val article = vm.reading
-    val articleList = article?.let { remember(it) { LazyListState(it.row, it.offset) } }
+    val articleList = article?.let {
+        androidx.compose.runtime.saveable.rememberSaveable(it, saver = LazyListState.Saver) { LazyListState(it.row, it.offset) }
+    }
     var term by androidx.compose.runtime.saveable.rememberSaveable(article, current) { mutableStateOf(article?.filter.orEmpty()) }
     if (current != null || archive != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
