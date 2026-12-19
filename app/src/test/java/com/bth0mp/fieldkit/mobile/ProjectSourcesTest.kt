@@ -14,6 +14,22 @@ class ProjectSourcesTest {
     private val other = ShelfSource("camp.txt", archive = { error("outside scope") }, identity = "link:private")
     private val shelf = listOf(other, guide)
 
+    @Test fun retryResolvesTheSameProjectRulesAndOnlyItsVersionedSelection() {
+        val rules = ProjectRules().edit("A", "Use metric").edit("B", "Use inches")
+        val b = ShelfSource("camp.txt", text = { "Bluebird is in project B" }, identity = "link:b")
+        ProjectSources(folder.root, "A").save(listOf(guide))
+        ProjectSources(folder.root, "B").save(listOf(b))
+        val original = ThreadLog("first", listOf(Turn("Bluebird", "north", "m")), project = "A")
+        val branch = original.revisit(0).branch
+        assertEquals("Use metric", rules.resolve(ReplyOptions(), branch.project).instructions)
+        val selection = ProjectSources(folder.root, branch.project).load()
+        val found = selection.search("Bluebird", listOf(b, guide)).matches.single()
+        assertTrue(found.body.contains("north"))
+        assertTrue(selection.search("Bluebird", listOf(b)).matches.isEmpty())
+        assertFalse(ProjectSources(folder.root, "B").load().allows(found))
+        assertEquals("A", original.project)
+    }
+
     @Test fun missingChangedAmbiguousOrRevokedStopsEvenPartialResults() {
         val store = ProjectSources(folder.root, "Hill")
         val second = ShelfSource("second", text = { "Bluebird" })

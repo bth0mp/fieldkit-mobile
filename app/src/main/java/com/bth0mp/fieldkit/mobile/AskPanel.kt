@@ -35,7 +35,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
         mode == HomeMode.Note && full -> "Notebook full"
         else -> null
     }
-    var conflict by remember { mutableStateOf(false) }
+    val work = chat.work
+    var conflict by remember(mode, work) { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf<LocalModel?>(null) }
     val transfer = chat.downloading
@@ -55,11 +56,11 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                     return
                 }
                 if (!chat.engineIdle || chat.active == null || chat.organizing) return
-                if (!replace && (chat.draft.isNotEmpty() || chat.source != null)) {
+                if (!replace && work.occupied) {
                     conflict = true
                     return
                 }
-                chat.open()
+                if (!chat.open(discard = work.takeIf { replace })) return
                 chat.draft = home.input
                 chat.source = home.attachment
                 home.consume()

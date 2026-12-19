@@ -262,14 +262,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
         val name = displayName(uri)
-        root.mkdirs()
-        val file = File(root, name)
-        require(file.canonicalFile.parentFile == root.canonicalFile && !file.exists())
-        require(file.extension.lowercase() in setOf("zim", "txt", "md"))
-        val zim = file.extension.equals("zim", true)
-        val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
-        val tmp = File(root, "import.part")
-        try {
+        publishGuide(root, name) { tmp ->
+            val zim = name.endsWith(".zim", true)
+            val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
             requireNotNull(resolver.openInputStream(uri)).use { input ->
                 tmp.outputStream().use { output ->
                     val buf = ByteArray(131072)
@@ -283,8 +278,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
-            check(tmp.renameTo(file))
-        } finally { tmp.delete() }
+        }
         listFiles()
     }) { files = it; query = "" }
 

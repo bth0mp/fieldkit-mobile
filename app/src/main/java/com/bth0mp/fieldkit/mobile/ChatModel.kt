@@ -364,19 +364,35 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal var historyJump by mutableStateOf<Int?>(null)
         private set
 
-    fun open(log: ThreadLog = ThreadLog(), at: Int? = null) {
-        if (busy) return
+    internal val work get() = ChatWork(thread.id, draft, source)
+
+    internal fun open(log: ThreadLog = ThreadLog(), at: Int? = null, discard: ChatWork? = null): Boolean {
+        if (busy || organizing || !work.permits(discard)) return false
         historyJump = at?.takeIf { it in log.turns.indices }
         thread = log; draft = ""; source = null; recent = false
+        return true
     }
 
     internal fun revisit(index: Int, retry: Boolean) {
-        if (busy || draft.isNotEmpty() || source != null || index !in thread.turns.indices) return
-        val edit = thread.revisit(index)
-        open(edit.branch)
-        draft = edit.question
-        source = edit.source
-        if (retry) send()
+        val original = thread
+        if (busy || organizing || work.occupied || index !in original.turns.indices) return
+        val edit = original.revisit(index)
+        viewModelScope.launch {
+            // A saved turn can predate a change of project or file selection.
+            val permitted = original.project.isEmpty() || edit.source == null || withContext(Dispatchers.IO) {
+                try { ProjectSources(root, original.project).load().allows(edit.source) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { false }
+            }
+            if (thread !== original || !open(edit.branch)) return@launch
+            draft = edit.question
+            if (!permitted) {
+                error = "The saved passage isn’t in this project’s selection. Review project files before sending."
+                return@launch
+            }
+            source = edit.source
+            if (retry) send()
+        }
     }
 
     internal var organizing by mutableStateOf(false)
@@ -402,12 +418,12 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun forget(log: ThreadLog) {
-        if (busy || organizing) return
+    internal fun forget(log: ThreadLog, reviewed: ChatWork) {
+        if (busy || organizing || log !in history || reviewed != work) return
         AtomicFile(File(logs, "${log.id}.json")).delete()
         if (File(logs, "${log.id}.json").exists()) { error = "Could not remove this chat."; return }
         history = history - log
-        if (log.id == thread.id) open()
+        if (log.id == thread.id) open(discard = reviewed)
     }
 
     fun select(model: LocalModel) {
@@ -627,7 +643,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal fun sendWaiting(home: HomeComposer, model: LocalModel): Boolean = home.deliver(model, active) { text, guide ->
         if (!engineIdle || organizing || importing || model !in installed || draft.isNotEmpty() || source != null ||
             !canRun(model)) return@deliver false
-        open()
+        if (!open()) return@deliver false
         draft = text
         source = guide
         startReply(model)

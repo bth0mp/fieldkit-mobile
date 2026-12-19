@@ -69,7 +69,9 @@ Use the edit or retry icons below an answer to start a separate conversation fro
 
 **Choose destination** opens Android’s save picker. Choose local storage to avoid cloud sync. Cancel to leave the project untouched. If interrupted, check for an empty or partial file and review again. Fieldkit does not save export approval across screen recreation.
 
-Project search is a filter, not access control. Library browsing and Home searches remain global. Start an ungrouped chat for direct reader attachments. A reviewed attachment is a snapshot; detach or send before switching project or changing files. Moving chats retains their history, including existing answers and saved excerpts. Edit and retry start separate ungrouped chats with the saved text. Ordinary Send does not run a search.
+Project search is a filter, not access control. Library browsing and Home searches remain global. Start an ungrouped chat for direct reader attachments. A reviewed attachment is a snapshot; detach or send before switching project or changing files. Moving chats retains their history, including existing answers and saved excerpts. Edit and Retry show the destination and start a separate conversation in the original project, with its current instructions and file selection. If the saved passage is outside the selection, the question opens for review without sending. Ordinary Send does not run a search.
+
+**Chats → New chat** and opening another thread ask before discarding unsent text or an attachment. Deleting the active conversation also names that loss. Cancel or go Back to keep working. Deleting a different conversation leaves the composer alone. This protection is in memory; it does not turn on persistent drafts.
 
 In the pencil dialog, **Export saved chat** creates a plain UTF-8 text file up to 1 MB. Source names and excerpts are off by default, but answers themselves may contain private text. Choose a local destination. Open it with the [desktop reader](../companions/README.md) after transferring it manually. The optional Chrome extension can save selected page text as a guide; it does not sync.
 

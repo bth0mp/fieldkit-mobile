@@ -83,6 +83,11 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (photo) PhotoDialog(vm) { photo = false }
     if (showMic) DictationDialog(vm) { showMic = false }
     if (controls) ReplyControls(vm) { controls = false }
+    val work = vm.work
+    var starting by remember(work) { mutableStateOf(false) }
+    if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
+        vm.open(discard = work)
+    }
     Heading("Chats") {
         Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
         Box {
@@ -95,7 +100,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             }
         }
         Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
-        Action(Mark.Compose, "New chat", !vm.busy && (turns.isNotEmpty() || vm.source != null)) { vm.open() }
+        Action(Mark.Compose, "New chat", !vm.busy && !vm.organizing && (turns.isNotEmpty() || work.occupied)) {
+            if (work.occupied) starting = true else vm.open()
+        }
     }
     Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
         shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
@@ -279,7 +286,8 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
     prompt?.let { retry ->
         AlertDialog(onDismissRequest = { prompt = null },
             title = { Text(if (retry) "Retry in new chat?" else "Edit in new chat?") },
-            text = { Text("Keep the original chat and copy the earlier turns and any saved passage." +
+            text = { Text("Destination: ${vm.thread.project.ifEmpty { "No project" }}. " +
+                "Keep the original chat and copy earlier turns. Only eligible saved passages are attached." +
                 if (retry) " Send this question to ${vm.active?.name} now." else " Review the question before sending it.") },
             confirmButton = { TextButton({ prompt = null; vm.revisit(index, retry) }, enabled = ready) {
                 Text(if (retry) "Retry" else "Edit question")
@@ -301,6 +309,14 @@ fun ChatSheets(vm: ChatModel, books: LibraryModel) {
 }
 
 @Composable
+private fun DiscardChatWork(title: String, action: String, cancel: () -> Unit, discard: () -> Unit) {
+    AlertDialog(onDismissRequest = cancel, title = { Text(title) },
+        text = { Text("Your unsent message and any attachment will be discarded.") },
+        confirmButton = { TextButton({ cancel(); discard() }) { Text(action) } },
+        dismissButton = { TextButton(cancel) { Text("Cancel") } })
+}
+
+@Composable
 private fun History(vm: ChatModel, books: LibraryModel) {
     var editing by remember { mutableStateOf<ThreadLog?>(null) }
     var project by remember { mutableStateOf<String?>(null) }
@@ -313,18 +329,18 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             editing = null
         }
     }
-    var remove by remember { mutableStateOf<ThreadLog?>(null) }
+    val work = vm.work
+    var remove by remember(work) { mutableStateOf<ThreadLog?>(null) }
     var query by remember { mutableStateOf("") }
-    var replacement by remember { mutableStateOf<Pair<ThreadLog, Int?>?>(null) }
+    var replacement by remember(work) { mutableStateOf<Pair<ThreadLog, Int?>?>(null) }
     fun choose(log: ThreadLog, index: Int?) {
-        if (vm.draft.isNotEmpty() || vm.source != null) replacement = log to index
+        if (work.occupied) replacement = log to index
         else vm.open(log, index)
     }
     replacement?.let { (log, index) ->
-        AlertDialog(onDismissRequest = { replacement = null }, title = { Text("Leave your draft?") },
-            text = { Text("Opening this chat discards your unsent message or attachment.") },
-            confirmButton = { TextButton({ replacement = null; vm.open(log, index) }) { Text("Discard and open") } },
-            dismissButton = { TextButton({ replacement = null }) { Text("Cancel") } })
+        DiscardChatWork("Open this chat?", "Discard and open", { replacement = null }) {
+            if (log in vm.history) vm.open(log, index, discard = work)
+        }
     }
     Text("Chat history", style = MaterialTheme.typography.headlineSmall)
     if (vm.history.isEmpty()) {
@@ -354,9 +370,15 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             HistoryMatches(logs, query) { choose(it.log, it.index) }
         }
     }
-    remove?.let { AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete chat?") },
-        confirmButton = { TextButton(onClick = { vm.forget(it); remove = null }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
+    remove?.let { log ->
+        if (work.losesOnDelete(log.id)) {
+            DiscardChatWork("Delete the current chat?", "Discard and delete", { remove = null }) {
+                vm.forget(log, work)
+            }
+        } else AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete chat?") },
+            confirmButton = { TextButton(onClick = { vm.forget(log, work); remove = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } })
+    }
 }
 
 @Composable
