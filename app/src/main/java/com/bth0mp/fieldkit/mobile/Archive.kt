@@ -21,6 +21,27 @@ private const val XZ_REASON = "This archive uses XZ compression, which Fieldkit 
 private const val ARTICLE_LIMIT = "This article is over 1 MB, the most Fieldkit can show."
 private const val BLOCK_LIMIT = "A section of this archive is over 8 MB, the most Fieldkit can read."
 private const val MAX_SECTION = 8 * 1024 * 1024
+private const val BLOCK_BYTES = 16L * 1024 * 1024
+
+// Decoded clusters for one indexing pass. A cluster is loaded only after room is made for the largest section,
+// so the bytes held never pass the limit, not even briefly.
+private class BlockCache(private val limit: Long, private val load: (Int) -> ByteBuffer) {
+    private val blocks = LinkedHashMap<Int, ByteBuffer>(8, 0.75f, true)
+    private var held = 0L
+
+    operator fun get(cluster: Int): ByteBuffer {
+        blocks[cluster]?.let { return it }
+        val oldest = blocks.entries.iterator()
+        while (held + MAX_SECTION > limit && oldest.hasNext()) {
+            held -= oldest.next().value.array().size
+            oldest.remove()
+        }
+        return load(cluster).also {
+            blocks[cluster] = it
+            held += it.array().size
+        }
+    }
+}
 
 // Read only ordinary text entries. Never execute a page or open an external resource.
 class Archive(private val open: () -> FileInputStream) {
@@ -181,6 +202,10 @@ class Archive(private val open: () -> FileInputStream) {
 
     internal val entryCount get() = entries
 
+    // Test seam: how many clusters this reader has unpacked.
+    internal var clusterReads = 0
+        private set
+
     // Read direct text entries again by their place in the directory, as scanTitles reports them to a visitor.
     internal fun articlesAt(indices: List<Int>): List<Article> = if (indices.isEmpty()) emptyList() else open().use { f ->
         require(f.block(0, 80) == header)
@@ -282,24 +307,19 @@ class Archive(private val open: () -> FileInputStream) {
         decode(item, cluster(f, item.cluster), earlier = true)
     }
 
-    // Keep one cluster, not one stream or decompression buffer per article.
+    // Directory order jumps between clusters, so a few decoded clusters are kept, within a byte limit.
     internal fun visitBodies(checkActive: () -> Unit, resume: Coverage = Coverage(0, 0),
                              checkpoint: (Coverage) -> Unit = {},
                              store: (Article, String) -> Unit): Coverage = open().use { f ->
         require(f.block(0, 80) == header)
         validate(resume)
-        var current = -1
-        var block: ByteBuffer? = null
+        val blocks = BlockCache(BLOCK_BYTES) { cluster(f, it) }
         var count = resume.count
         var skipped = resume.skipped
         scanTitles("", Int.MAX_VALUE, checkActive, first = resume.nextEntry) { item, next ->
             checkActive()
             val body = try {
-                if (item.cluster != current) {
-                    block = cluster(f, item.cluster)
-                    current = item.cluster
-                }
-                decode(item, requireNotNull(block))
+                decode(item, blocks[item.cluster])
             } catch (e: java.util.concurrent.CancellationException) { throw e }
             catch (e: java.io.IOException) { throw e }
             catch (e: ArchiveRefusal) { if (e.partial) null else throw e }
@@ -322,6 +342,7 @@ class Archive(private val open: () -> FileInputStream) {
 
     private fun cluster(f: FileInputStream, cluster: Int): ByteBuffer {
         require(cluster in 0 until clusters)
+        clusterReads++
         val ptr = f.block(offsets + 8L * cluster, 8).long
         require(ptr in 80 until f.channel.size())
         val kind = f.block(ptr, 1)[0].toInt()
