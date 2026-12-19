@@ -12,25 +12,34 @@ class ProjectMemoryTest {
         val root = Files.createTempDirectory("facts").toFile()
         try {
             val a = ProjectMemory(root, "A")
-            val original = a.load()
+            val original = a.load(0)
             val rejected = original + blue
-            assertTrue(a.load().isEmpty())
+            assertTrue(a.load(0).isEmpty())
             a.replace(original, listOf(red))
             assertTrue(runCatching { a.replace(original, rejected) }.isFailure)
             assertEquals(listOf("A"), ProjectMemory.projects(root))
-            assertEquals(listOf(red), ProjectMemory(root, "A").load())
-            assertTrue(ProjectMemory(root, "a").load().isEmpty())
+            assertEquals(listOf(red), ProjectMemory(root, "A").load(0))
+            assertTrue(ProjectMemory(root, "a").load(0).isEmpty())
             assertTrue(runCatching { ProjectMemory(root, "") }.isFailure)
             val both = listOf(red, blue)
             a.replace(listOf(red), both)
             assertTrue(red.conflicts(both))
-            assertEquals(both, a.load().matching("gate", 199))
-            assertTrue(a.load().matching("survey", 200).isEmpty())
+            assertEquals(both, a.load(199).matching("gate", 199))
+            assertTrue(a.load(0).matching("survey", 200).isEmpty())
             val edit = blue.copy(text = "Gate is green", changed = true)
             a.replace(both, listOf(edit))
-            assertTrue(ProjectMemory(root, "A").load().single().changed)
+            assertTrue(ProjectMemory(root, "A").load(0).single().changed)
             a.replace(listOf(edit), emptyList())
-            assertTrue(ProjectMemory(root, "A").load().matching("green", 100).isEmpty())
+            assertTrue(ProjectMemory(root, "A").load(0).matching("green", 100).isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun expiredFactsAreDroppedWhenMemoryIsLoaded() {
+        val root = Files.createTempDirectory("facts").toFile()
+        try {
+            ProjectMemory(root, "A").replace(emptyList(), listOf(red, blue))
+            assertEquals(listOf(blue), ProjectMemory(root, "A").load(300))
+            assertEquals(listOf(blue), ProjectMemory(root, "A").load(100))
         } finally { root.deleteRecursively() }
     }
 
@@ -48,7 +57,7 @@ class ProjectMemoryTest {
             a.replace(emptyList(), listOf(red))
             assertTrue(runCatching { a.replace(listOf(red), listOf(blue)) { error("cancelled") } }.isFailure)
             assertTrue(runCatching { a.replace(listOf(red), listOf(ProjectFact("x".repeat(501)))) }.isFailure)
-            assertEquals(listOf(red), a.load())
+            assertEquals(listOf(red), a.load(0))
         } finally { root.deleteRecursively() }
     }
 }

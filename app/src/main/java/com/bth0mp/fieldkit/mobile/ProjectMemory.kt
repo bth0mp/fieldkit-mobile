@@ -44,7 +44,16 @@ internal class ProjectMemory(root: File, private val project: String) {
     private val dir = File(root, "project-memory-v1")
     private val file = File(dir, fingerprint(project))
 
-    fun load(): List<ProjectFact> {
+    // Expired facts are dropped on load, and the file is rewritten without them.
+    fun load(now: Long): List<ProjectFact> = synchronized(lock) {
+        val all = readAll()
+        val active = all.filter { it.active(now) }
+        // Best effort: expired facts are hidden whether or not the cleanup is written.
+        if (active.size != all.size) runCatching { replace(all, active) }
+        active
+    }
+
+    private fun readAll(): List<ProjectFact> {
         if (!file.exists()) return emptyList()
         require(file.length() in 1..70000L)
         return DataInputStream(file.inputStream().buffered()).use { input ->
@@ -59,7 +68,7 @@ internal class ProjectMemory(root: File, private val project: String) {
 
     fun replace(expected: List<ProjectFact>, next: List<ProjectFact>, checkActive: () -> Unit = {}) = synchronized(lock) {
         require(next.size <= FACT_LIMIT && next.distinct().size == next.size)
-        check(expected == load())
+        check(expected == readAll())
         checkActive()
         if (next.isEmpty()) {
             if (expected.isNotEmpty()) Files.delete(file.toPath())

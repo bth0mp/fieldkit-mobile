@@ -39,7 +39,7 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(this) {
             if (loaded == null) try {
-                loaded = withContext(Dispatchers.IO) { ProjectMemory(root, project).load() }
+                loaded = withContext(Dispatchers.IO) { ProjectMemory(root, project).load(System.currentTimeMillis()) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { notice = "Couldn’t open memory. Close and try again." }
         }
@@ -119,7 +119,7 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
                         if (others.size >= FACT_LIMIT) Text("Memory full. Forget a fact first.")
                     }
                     loaded != null -> {
-                        Text("${active.size}/$FACT_LIMIT active · exact project name, even if reused. Expired entries stay here until forgotten or the next save.")
+                        Text("${active.size}/$FACT_LIMIT active · exact project name, even if reused. Expired entries are removed when memory is opened.")
                         Text(RETENTION, color = Quiet)
                         OutlinedTextField(query, { query = it.take(160) }, singleLine = true, label = { Text("Search active facts") })
                         val matches = if (query.isBlank()) saved else saved.matching(query, now)
