@@ -71,8 +71,20 @@ class SelectionActivity : ComponentActivity() {
         var failure by remember { mutableStateOf<String?>(null) }
         val model = selected
         val edit = preview
+        fun policy(): WritingPolicy {
+            val saved = getSharedPreferences("chat", MODE_PRIVATE).getString("battery", null)
+            val mode = BatteryMode.entries.find { it.name == saved } ?: BatteryMode.Off
+            return WritingPolicy(mode, getSystemService(PowerManager::class.java).isPowerSaveMode)
+        }
+        var shown by remember { mutableStateOf(policy()) }
         fun start(action: WritingAction) {
             if (model == null || !active() || task != null || preview != null || !selectionGate.available) return
+            val current = policy()
+            if (current != shown) {
+                shown = current
+                failure = writingFailure(PowerChanged())
+                return
+            }
             busy = true
             failure = null
             task = lifecycleScope.launch(start = CoroutineStart.LAZY) {
@@ -81,9 +93,7 @@ class SelectionActivity : ComponentActivity() {
                         withContext(Dispatchers.Default) {
                             val fit = application.capacity().fit(model, installed = true)
                             check(model.canMeasure(model.location(root).length() == model.size, fit)) { "Unavailable" }
-                            val limited = getSystemService(PowerManager::class.java).isPowerSaveMode ||
-                                getSharedPreferences("chat", MODE_PRIVATE).getString("battery", null) == BatteryMode.On.name
-                            model.writeNote(root, review.request, action, limited)
+                            model.writeNote(root, review.request, action, current.limited)
                         }
                     }
                     ensureActive()
@@ -92,7 +102,7 @@ class SelectionActivity : ComponentActivity() {
                 } catch (e: CancellationException) { throw e }
                 catch (_: LinkageError) { failure = "Local engine unavailable." }
                 catch (_: OutOfMemoryError) { failure = "Not enough memory. Try a smaller model." }
-                catch (_: Exception) { failure = "No usable suggestion. Check memory and model files, or try less text." }
+                catch (e: Exception) { failure = writingFailure(e) }
                 finally { busy = false; task = null }
             }
             task?.start()
@@ -134,6 +144,7 @@ class SelectionActivity : ComponentActivity() {
                         Text("Next model")
                     }
                     if (!selectionGate.available) Text("Wait for other model work to finish.")
+                    Text(shown.label, color = Quiet)
                     WritingAction.entries.forEach { action ->
                         OutlinedButton({ start(action) }, button, enabled = selectionGate.available) { Text(action.label) }
                     }

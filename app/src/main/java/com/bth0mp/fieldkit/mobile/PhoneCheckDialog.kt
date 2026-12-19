@@ -20,44 +20,67 @@ internal fun PhoneCheckDialog(vm: ChatModel, model: LocalModel, dismiss: () -> U
     var failure by remember { mutableStateOf<String?>(null) }
     val result = vm.measurements[model.key]
     fun close() { task?.cancel(); dismiss() }
-    DisposableEffect(lifecycle) {
+    val app = vm.getApplication<android.app.Application>()
+    val pressureMessage = "Memory is tight. Try one cold run or a smaller model."
+    DisposableEffect(lifecycle, model, vm.active) {
+        val pressure = object : android.content.ComponentCallbacks2 {
+            override fun onConfigurationChanged(config: android.content.res.Configuration) = Unit
+            override fun onLowMemory() {
+                task?.let { failure = pressureMessage; it.cancel() }
+            }
+            override fun onTrimMemory(level: Int) = onLowMemory()
+        }
+        app.registerComponentCallbacks(pressure)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) close()
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); task?.cancel() }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            app.unregisterComponentCallbacks(pressure)
+            task?.cancel()
+        }
     }
-    fun start() {
+    fun start(compare: Boolean) {
         if (task != null || !vm.engineIdle || lifecycle.currentState != Lifecycle.State.RESUMED) return
         failure = null
-        task = scope.launch {
-            try { vm.measure(model) }
+        task = scope.launch(start = CoroutineStart.LAZY) {
+            try { vm.measure(model, compare) }
             catch (e: CancellationException) { throw e }
+            catch (_: MemoryPressure) { failure = pressureMessage }
+            catch (_: OutOfMemoryError) { failure = pressureMessage }
             catch (_: LinkageError) { failure = "The local engine isn’t available on this phone." }
             catch (_: Exception) {
                 failure = "Couldn’t finish the check. Close other apps and retry. If it keeps failing, download the model again."
             } finally { task = null }
         }
+        task?.start()
     }
     AlertDialog(onDismissRequest = ::close, title = { Text(model.name) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(CHECK_QUESTION, color = Violet)
-            Text("A local test with up to 48 reply tokens. It won’t use your conversations, change your model or save a chat.")
+            Text("Offline · greedy · 48 tokens max per run. No chat history, instructions from settings or saved chat.")
             if (task != null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Checking the file and running a short prompt…")
+                Text("Verifying the file and running the test…")
             } else {
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("Compare one cold and two warm runs. Uses more battery. Only model weights stay loaded during this test.")
+                if (vm.capacity.canCompare(model)) {
+                    OutlinedButton({ start(true) }, enabled = vm.engineIdle) { Text("Compare 3 runs") }
+                } else Text(pressureMessage, color = Quiet)
                 if (result != null) {
                     Text("Last completed test", style = MaterialTheme.typography.labelLarge)
-                    Text(result.label, color = Violet)
-                    Text(result.answer)
+                    result.forEachIndexed { index, row ->
+                        Text("${index + 1}. ${row.label}", color = Violet)
+                        Text(row.answer)
+                    }
                 }
             }
-            Text("Times include file verification and loading. A warm cache can speed up repeat runs. Check the answer separately.",
+            Text("Every run verifies the file. Cold includes loading; Android may cache files. RAM samples cover the whole app during output, not just the model.",
                 color = Quiet, style = MaterialTheme.typography.bodySmall)
         }
     }, confirmButton = {
-        if (task == null) Button(::start, enabled = vm.engineIdle) { Text(if (result == null) "Run test" else "Test again") }
+        if (task == null) Button({ start(false) }, enabled = vm.engineIdle) { Text("Run once") }
     }, dismissButton = { TextButton(::close) { Text(if (task == null) "Close" else "Stop") } })
 }

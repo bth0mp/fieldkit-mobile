@@ -14,7 +14,8 @@ internal data class ReplyOptions(
     val style: Style = Style.Default,
     val length: Length = Length.Default,
     val instructions: String = "",
-    val battery: BatteryMode = BatteryMode.Off
+    val battery: BatteryMode = BatteryMode.Off,
+    val repetition: Repetition = Repetition.Off
 ) {
     fun forPower(saver: Boolean) = if (!battery.active(saver)) this else copy(
         memory = if (memory == Recall.Off) Recall.Off else Recall.Brief,
