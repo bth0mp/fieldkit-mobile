@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ internal fun ThreadLog.switchPrivacy(work: ChatWork, busy: Boolean, prior: Threa
 internal fun captureBlocked(temporary: Boolean): Boolean = temporary
 
 // Android 13 and later preview copied text. A sensitive clip is hidden in that preview.
+@ChecksSdkIntAtLeast(parameter = 0, api = 33)
 internal fun sensitiveClip(sdk: Int): Boolean = sdk >= 33
 
 // Sets the window flag while a temporary chat is on screen. Leaving the chat clears it.
