@@ -139,7 +139,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal var folders by mutableStateOf(emptyList<ZimFolder>())
         private set
 
-    init { removeLeftoverImports(root); if (trees.all.isNotEmpty()) refreshFolders() }
+    init {
+        viewModelScope.launch(Dispatchers.IO) { removeLeftoverImports(root) }
+        if (trees.all.isNotEmpty()) refreshFolders()
+    }
 
     private fun updateChildren(tree: Uri, visible: Set<String>, truncated: Boolean = false) {
         val key = tree.toString()

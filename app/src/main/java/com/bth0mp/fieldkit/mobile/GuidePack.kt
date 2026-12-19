@@ -64,7 +64,7 @@ internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
         if (checkNotNull(root.list()).any { it.equals(name, true) }) throw FileAlreadyExistsException(name)
     }
     checkAvailable()
-    val tmp = File.createTempFile("guide-", ".part", root)
+    val tmp = CopyFiles.create(root)
     try {
         prepare(tmp)
         tmp.outputStreamForSync()
@@ -73,7 +73,7 @@ internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
             // Same directory, no REPLACE_EXISTING. Incomplete .part files aren't reader inputs.
             Files.move(tmp.toPath(), target.toPath())
         }
-    } finally { tmp.delete() }
+    } finally { CopyFiles.release(tmp) }
 }
 
 private fun File.outputStreamForSync() = java.io.FileOutputStream(this, true).use { it.fd.sync() }
@@ -81,9 +81,28 @@ private fun File.outputStreamForSync() = java.io.FileOutputStream(this, true).us
 // Names left by an import that was stopped. Finished .zim, .txt and .md files never match.
 internal fun leftoverImports(names: List<String>) = names.filter { it.startsWith("guide-") && it.endsWith(".part") }
 
-// Start-up only. A folder that cannot be read or cleaned is left as it is.
-internal fun removeLeftoverImports(root: File) {
-    leftoverImports(root.list().orEmpty().toList()).forEach { name -> File(root, name).takeIf { it.isFile }?.delete() }
+// Start-up only. A folder that cannot be read or cleaned is left as it is. A copy that is still running
+// in this process keeps its file.
+internal fun removeLeftoverImports(root: File) = CopyFiles.removeLeftovers(root)
+
+// Temporary files owned by copies that run in this process. A copy records its file before the first byte,
+// and the same lock covers the directory listing, so the cleanup never sees a file that is not recorded yet.
+internal object CopyFiles {
+    private val owned = HashSet<String>()
+
+    fun create(root: File): File = synchronized(owned) {
+        File.createTempFile("guide-", ".part", root).also { owned += it.absolutePath }
+    }
+
+    fun release(file: File) = synchronized(owned) {
+        owned -= file.absolutePath
+        file.delete()
+    }
+
+    fun removeLeftovers(root: File) = synchronized(owned) {
+        leftoverImports(root.list().orEmpty().toList()).map { File(root, it) }
+            .filter { it.isFile && it.absolutePath !in owned }.forEach { it.delete() }
+    }
 }
 
 internal fun sizeText(bytes: Long) = when {
