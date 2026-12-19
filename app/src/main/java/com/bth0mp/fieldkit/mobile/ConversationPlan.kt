@@ -18,7 +18,10 @@ internal data class ReplyOptions(
     // GGUF chat only. With Off, about half of the replies of the small models repeated themselves.
     val repetition: Repetition = Repetition.Mild,
     // Per-turn only. Temporary chat must not add even the fallback ChatML system role.
-    val omitSystem: Boolean = false
+    val omitSystem: Boolean = false,
+    // GGUF chat only. The model and its context stay loaded after a reply (see keptReply). Off at first:
+    // docs/phase-15.md asks for a memory check on a phone before a model stays loaded.
+    val keepLoaded: Boolean = false
 ) {
     fun forPower(saver: Boolean) = if (!battery.active(saver)) this else copy(
         memory = if (memory == Recall.Off) Recall.Off else Recall.Brief,

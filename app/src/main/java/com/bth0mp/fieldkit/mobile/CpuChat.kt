@@ -24,7 +24,7 @@ internal fun chatMl(system: String?, history: List<Turn>, prompt: String) = buil
 internal suspend fun LocalModel.replyGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
                                          limit: Int = options.ggufLimit, requireComplete: Boolean = false,
                                          display: (String) -> Unit): String {
-    return generateGguf(root, options, history, prompt, limit, display).usable(limit, requireComplete)
+    return generateGguf(root, options, history, prompt, limit, display = display).usable(limit, requireComplete)
 }
 
 internal enum class ReplyStop(val label: String) {
@@ -123,14 +123,17 @@ internal data class Generated(val text: String, val stop: ReplyStop) {
     }
 }
 
+// With keep, the model and its context stay loaded for the next reply (see keptReply).
 internal suspend fun LocalModel.generateGguf(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
-                                            limit: Int = options.ggufLimit, display: (String) -> Unit = {}) =
-    runVerified(root, options, history, prompt, limit, currentCoroutineContext(), false, display)
+                                            limit: Int = options.ggufLimit, keep: Boolean = false,
+                                            display: (String) -> Unit = {}) =
+    runVerified(root, options, history, prompt, limit, currentCoroutineContext(), false, keep, display)
 
 // Synchronous: diagnostic calls must stay inside the native trial's stack frame.
 internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: List<Turn>, prompt: String,
                                     limit: Int, task: kotlin.coroutines.CoroutineContext, trial: Boolean,
-                                    display: (String) -> Unit): Generated {
+                                    keep: Boolean = false, display: (String) -> Unit): Generated {
+    check(!(trial && keep))
     task.ensureActive()
     // The speed test reads the file on every run, so its timings stay comparable. A reply reads it once.
     val verified = if (trial) checkModel(root, this) { task.ensureActive() } else checkModelOnce(root, this) { task.ensureActive() }
@@ -139,9 +142,8 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
     val buffer = ByteArrayOutputStream()
     // Text the user sent that already repeats (a list to tidy, a chant) may be repeated back.
     val guard = options.repetition != Repetition.Off && repeatStart("$prompt\n") == null
-    var keep: Int? = null
-    val code = NativeCpu.generate(location(root).absolutePath, options.chatInput(history, prompt),
-        limit, options.style.heat?.toFloat() ?: 0.0f, options.repetition.factor, trial) { piece ->
+    var cut: Int? = null
+    val sink = NativeCpu.Sink { piece ->
         if (task.isActive && piece.isNotEmpty()) {
             buffer.write(piece)
             // A token may end midway through a UTF-8 code point.
@@ -149,12 +151,26 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
             if (!reply.endsWith('\uFFFD')) {
                 display(reply)
                 if (guard) {
-                    keep = repeatStart(reply)
-                    if (keep != null || stuckOnWord(reply)) return@generate false
+                    cut = repeatStart(reply)
+                    if (cut != null || stuckOnWord(reply)) return@Sink false
                 }
             }
         }
         task.isActive
+    }
+    val file = location(root)
+    val input = options.chatInput(history, prompt)
+    val heat = options.style.heat?.toFloat() ?: 0.0f
+    val code = if (keep) {
+        keptReply.begin()
+        try {
+            NativeCpu.converse(file.absolutePath, file.length() * 31 + file.lastModified(), input, limit, heat,
+                options.repetition.factor, sink)
+        } finally { keptReply.end() }
+    } else {
+        // A reply that loads its own copy does not run beside a kept one.
+        keptReply.release()
+        NativeCpu.generate(file.absolutePath, input, limit, heat, options.repetition.factor, trial, sink)
     }
     task.ensureActive() // user Stop always wins over an automatic stop
     val stop = when (code) {
@@ -165,5 +181,5 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
     }
     val text = buffer.toString("UTF-8")
     // Keep one copy of what was being repeated.
-    return Generated((keep?.let { text.take(it) } ?: text).trim(), stop)
+    return Generated((cut?.let { text.take(it) } ?: text).trim(), stop)
 }

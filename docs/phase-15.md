@@ -16,6 +16,21 @@ Battery Off ignores Android Saver, Auto follows it, On always limits. Notes and 
 
 A chat, photo or dictation model is read in full and compared with its pinned SHA-256 the first time it is used after the app starts. After that the check is repeated only when the file’s size or time stamp changes. Reading the file before every reply took 68 ms (105 MB) to 689 ms (1,117 MB) on the Windows host.
 
+Chats → Reply settings → **Keep the model loaded** is off at first and saved on this phone. With it on, after a GGUF chat reply the model and its context stay loaded when the phone has room: Android does not report low memory, and free memory was at least the model’s estimate when the reply began (or the model was already loaded). The next reply in that chat decodes only what is new in its input, the end of the last answer and the new question. Everything is released after two minutes without a reply, when Android asks for memory (which includes the app leaving the screen), when a model is removed, and before a speed test, a photo question, an image, a LiteRT reply, writing help or a field kit rehearsal. A reply that is running finishes first. A temporary chat keeps nothing. Stop keeps what was already decoded. This is process memory only. LiteRT still builds a new engine for every reply.
+
+A prompt that may not fit in the 4,096-token window, by the three-bytes-per-token estimate shown under **Next reply**, is measured against the file’s word list first and refused before the weights are loaded (about 0.1 to 0.5 s on the host, by model). Other prompts skip that check, because reading the word list twice took about a third of the wait for a short reply from a Qwen file. A dense prompt that the estimate passes is still refused, after the load.
+
+First text of each reply in a five-question chat with 96-token replies, the same input fresh and kept. One Windows PC with other work running, **not phone speeds**. The token counts do not depend on the machine:
+
+| Pinned GGUF Q4_K_M, Standard memory | Reply 2 | Reply 3 | Reply 4 | Reply 5 |
+|---|---|---|---|---|
+| SmolLM2 360M, first text ms, fresh → kept | 917 → 117 | 1485 → 115 | 2362 → 103 | 2515 → 100 |
+| Qwen 2.5 0.5B | 1190 → 314 | 1925 → 305 | 2369 → 314 | 2559 → 196 |
+| Qwen 2.5 1.5B | 5165 → 200 | 8943 → 189 | 8600 → 204 | 7394 → 167 |
+| Prompt tokens decoded (360M) | 150 → 22 | 264 → 19 | 348 → 17 | 441 → 16 |
+
+Two limits. When chat memory is full, the oldest turn drops out with each new reply, the input no longer starts the same, and all of it is decoded again; only the model load is saved (Brief memory, replies 4 and 5: 228 → 214 and 194 → 180 tokens). And a follow-up is not always word for word what a fresh context would say for the same input: 21 of 24 follow-ups in this run differed in wording, 6 of 6 first replies were identical. The engine’s arithmetic rounds differently for blocks of different sizes, and earlier output stays in memory as it was computed, one token at a time. Decoding one unchanged prompt in smaller blocks changed the wording in 4 of 6 trials with no kept output involved. The speed test, writing help and field kit rehearsal load their own copy and are computed as before.
+
 Models → Test on this phone → Compare 3 runs uses the same fixed question, greedy decoding and 48-token cap. Each run verifies the pinned SHA-256 and creates fresh context and sampler. Only this test keeps weights across calls. Stop, pause, memory pressure or leaving the dialog cancels work; a tight fit offers a single cold run instead. Cold means loading weights, not flushing the OS cache. Timings include verification; comparison totals exclude final weight release. RAM is the largest whole-process resident sample during output, not a continuous peak. Battery labels show policy, not energy consumption.
 
 RuntimeFixturesTest uses FIELDKIT_GGUF_FIXTURES and the matching host JNI library. RuntimePolicyTest covers both Saver states in every mode. One Windows CPU run, **not phone speeds** (cold/warm/warm; repeats = duplicate four-word windows on the blue prompt):
@@ -37,4 +52,4 @@ ReplyLoopFixtureTest asks each pinned model eight everyday questions at the sett
 | Default style, repetition Off, no check on lines and sentences (before) | 18 of 40 | 0 | not counted |
 | Default style, Mild with the check (now) | 0 of 40 | 6 | 6 |
 
-On 135M, both writing budgets offered a preview for 27 characters and rejected incomplete output for 1,120. Host results do not justify keeping weights in normal use. Device checks still needed: controlled Saver states, short and long edits, lock and memory pressure.
+On 135M, both writing budgets offered a preview for 27 characters and rejected incomplete output for 1,120. Keeping the weights alone gained little on the host (cold against warm in the first table). Keeping the context is what shortens a follow-up, and it stays an option that is off until it has been checked on a phone. Device checks still needed: controlled Saver states, short and long edits, lock and memory pressure, and with Keep the model loaded on, the time to first text of a follow-up and the memory held between replies on a phone with little RAM.

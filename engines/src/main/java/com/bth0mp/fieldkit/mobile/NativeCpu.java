@@ -9,6 +9,16 @@ final class NativeCpu {
     // 0 = end token, 1 = length, 2 = sink cancelled.
     static native int generate(String file, byte[] prompt, int limit, float temperature,
                                float penalty, boolean trial, Sink sink);
+    // As generate, but the model and its context stay loaded afterwards. The next call with the same file and
+    // stamp decodes only the part of its prompt that the context has not seen. Give a new stamp when the file
+    // changes. While another reply uses what is kept, this call loads its own copy and keeps nothing.
+    static native int converse(String file, long stamp, byte[] prompt, int limit, float temperature,
+                               float penalty, Sink sink);
+    // Frees what converse keeps: at once, or when the reply that is using it ends.
+    static native void release();
+    static native boolean kept();
+    // Prompt tokens that the last generate or converse call had to decode.
+    static native int decoded();
     static native void trial(Runnable body);
     static native boolean retained();
     static native long residentBytes();

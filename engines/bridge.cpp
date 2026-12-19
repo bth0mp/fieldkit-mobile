@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -65,8 +66,10 @@ auto emitter(JNIEnv *env, jobject sink) {
         return !env->ExceptionCheck() && more;
     };
 }
-template<class Context, class Sampler, class Send>
-int generate(Context &ctx, Sampler &chain, const llama_vocab *vocab, int limit, Send send) {
+// `seen`, when given, receives every generated token that entered the context.
+template<class Ctx, class Chain, class Send>
+int generate(Ctx &ctx, Chain &chain, const llama_vocab *vocab, int limit, Send send,
+             std::vector<llama_token> *seen = nullptr) {
     char piece[4096];
     for (int i = 0; i < limit; ++i) {
         auto token = llama_sampler_sample(chain.get(), ctx.get(), -1);
@@ -76,18 +79,240 @@ int generate(Context &ctx, Sampler &chain, const llama_vocab *vocab, int limit, 
         if (!send(piece, length)) return 2;
         if (i + 1 == limit) break;
         ensure(llama_decode(ctx.get(), llama_batch_get_one(&token, 1)) == 0);
+        if (seen) seen->push_back(token);
     }
     return 1;
 }
+
+constexpr int window = 4096, chunk = 128;
+using Model = std::unique_ptr<llama_model, decltype(&llama_model_free)>;
+using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
+using Sampler = std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)>;
 
 // Borrow only weights, on this thread, inside one synchronous diagnostic callback.
 // No Java pointer, prompt, sampler or KV cache can survive the callback.
 struct Weights {
     std::string path;
-    std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
+    Model model{nullptr, llama_model_free};
     int uses = 0;
 };
 thread_local Weights *trial = nullptr;
+std::atomic<int> prefilled{0};
+
+// The model and context of the last chat reply, kept so that the next reply decodes only what is new.
+// `seen` lists, in order, the tokens whose effect is in the context. One reply at a time owns all of this
+// (`busy`); the lock covers only the two flags and letting go.
+struct Kept {
+    std::mutex state;
+    bool busy = false, drop = false;
+    std::atomic<bool> loaded{false};
+    std::string path;
+    jlong stamp = 0;
+    Model model{nullptr, llama_model_free};
+    Context ctx{nullptr, llama_free};
+    std::vector<llama_token> seen;
+    void clear() {
+        ctx.reset();
+        model.reset();
+        seen.clear();
+        path.clear();
+        loaded = false;
+    }
+};
+// Never destroyed, so there is no order of teardown to get wrong when the process ends.
+Kept &kept() {
+    static auto *only = new Kept;
+    return *only;
+}
+
+// One reply's turn with what is kept. Everything is let go unless the reply left it in a known state,
+// and when a release arrived meanwhile.
+struct Hold {
+    Kept &k;
+    bool mine;
+    bool sound = false;
+    // Not `mine` when the reply does not want it, or while another reply has it.
+    Hold(Kept &all, bool want) : k(all) {
+        std::lock_guard<std::mutex> lock(k.state);
+        mine = want && !k.busy;
+        if (mine) k.busy = true;
+    }
+    ~Hold() {
+        if (!mine) return;
+        std::lock_guard<std::mutex> lock(k.state);
+        k.busy = false;
+        if (!sound || k.drop) k.clear();
+        k.drop = false;
+    }
+};
+
+// The prompt as tokens. False, with IllegalArgumentException pending, when prompt and reply cannot both fit.
+bool fits(JNIEnv *env, const llama_vocab *vocab, const std::vector<char> &prompt, int limit,
+          std::vector<llama_token> &tokens) {
+    ensure(vocab);
+    tokens.resize(window);
+    const int count = llama_tokenize(vocab, prompt.data(), static_cast<int>(prompt.size()), tokens.data(), window, false, true);
+    if (count < 0 || count + limit > window) {
+        auto error = env->FindClass("java/lang/IllegalArgumentException");
+        if (error) env->ThrowNew(error, "Shorten the prompt or reduce chat memory");
+        return false;
+    }
+    ensure(count > 0);
+    tokens.resize(count);
+    return true;
+}
+
+// The same answer from the file's word list alone, before any weights are loaded.
+bool fitsFile(JNIEnv *env, const char *path, const std::vector<char> &prompt, int limit,
+              std::vector<llama_token> &tokens) {
+    auto mp = llama_model_default_params();
+    mp.vocab_only = true;
+    mp.n_gpu_layers = 0;
+    Model words(llama_model_load_from_file(path, mp), llama_model_free);
+    ensure(words != nullptr);
+    return fits(env, llama_model_get_vocab(words.get()), prompt, limit, tokens);
+}
+
+// False when the sink stopped the load.
+template<class Send>
+bool load(JNIEnv *env, const char *path, Send &send, Model &model) {
+    auto mp = llama_model_default_params();
+    mp.n_gpu_layers = 0;
+    // A rejected progress update is final. Never ask the sink again to
+    // distinguish a stopped load from a genuine file failure.
+    struct LoadProgress { Send &emit; bool stopped; } progress{send, false};
+    mp.progress_callback_user_data = &progress;
+    mp.progress_callback = [](float, void *data) {
+        auto &p = *static_cast<LoadProgress *>(data);
+        if (!p.stopped) p.stopped = !p.emit("", 0);
+        return !p.stopped;
+    };
+    model.reset(llama_model_load_from_file(path, mp));
+    if (progress.stopped || env->ExceptionCheck()) {
+        model.reset();
+        return false;
+    }
+    ensure(model != nullptr);
+    return true;
+}
+
+Context freshContext(llama_model *model) {
+    auto cp = llama_context_default_params();
+    cp.n_ctx = window;
+    cp.n_batch = cp.n_ubatch = chunk;
+    cp.n_threads = cp.n_threads_batch = 3;
+    Context ctx(llama_init_from_model(model, cp), llama_free);
+    ensure(ctx != nullptr);
+    return ctx;
+}
+
+Sampler samplerChain(const llama_vocab *vocab, float heat, float penalty) {
+    Sampler chain(llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
+    ensure(chain != nullptr);
+    // Only generated tokens enter this window, never prompt or history.
+    if (penalty > 1.f)
+        llama_sampler_chain_add(chain.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, penalty, 0.f, 0.f));
+    if (heat > 0) {
+        llama_sampler_chain_add(chain.get(), llama_sampler_init_top_k(20));
+        llama_sampler_chain_add(chain.get(), llama_sampler_init_top_p(0.9f, 1));
+        llama_sampler_chain_add(chain.get(), llama_sampler_init_temp(heat));
+        llama_sampler_chain_add(chain.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    } else llama_sampler_chain_add(chain.get(), llama_sampler_init_greedy());
+    return chain;
+}
+
+// One reply. With `keep` it uses what the last reply left loaded and leaves its own model and context
+// behind. Otherwise it owns its context, and its weights too unless the speed test lends them (`lend`).
+template<class Send>
+int reply(JNIEnv *env, const char *path, jlong stamp, const std::vector<char> &prompt, int limit, float heat,
+          float penalty, bool lend, bool keep, Send &send) {
+    Weights cold;
+    Context own{nullptr, llama_free};
+    // While another reply uses what is kept, this one loads its own copy and keeps nothing.
+    Hold hold(kept(), keep);
+    const bool held = hold.mine;
+    // What is kept is in a known state at every return below. An exception leaves `sound` false.
+    const auto stopped = [&hold] {
+        hold.sound = true;
+        return 2;
+    };
+    ensure(!lend || (trial && ++trial->uses <= 3));
+    auto &k = hold.k;
+    if (held && k.model && (k.path != path || k.stamp != stamp)) k.clear();
+    auto &model = held ? k.model : lend ? trial->model : cold.model;
+    auto &ctx = held ? k.ctx : own;
+    auto seen = held ? &k.seen : nullptr;
+    std::vector<llama_token> tokens;
+    if (model) {
+        if (lend) ensure(trial->path == path);
+        if (!fits(env, llama_model_get_vocab(model.get()), prompt, limit, tokens)) return stopped();
+    } else {
+        // A prompt that may not fit, by the three-bytes-per-token estimate the app shows, asks the file's
+        // word list first, so it is refused before the weights are read. Reading the word list twice cost
+        // about a third of the wait for a short reply, so other prompts skip that and are measured after
+        // the load. The speed test always times one plain load.
+        const bool doubtful = (prompt.size() + 2) / 3 + static_cast<size_t>(limit) > static_cast<size_t>(window);
+        if (!lend && doubtful && !fitsFile(env, path, prompt, limit, tokens)) return stopped();
+        if (!load(env, path, send, model)) return stopped();
+        if (lend) trial->path = path;
+        if (held) {
+            k.path = path;
+            k.stamp = stamp;
+            k.loaded = true;
+        }
+        if (tokens.empty() && !fits(env, llama_model_get_vocab(model.get()), prompt, limit, tokens)) return stopped();
+    }
+    auto vocab = llama_model_get_vocab(model.get());
+    ensure(vocab);
+    const int count = static_cast<int>(tokens.size());
+    if (!ctx) {
+        ctx = freshContext(model.get());
+        if (seen) seen->clear();
+    }
+    int common = 0;
+    if (seen) {
+        const int known = static_cast<int>(seen->size());
+        while (common < count && common < known && (*seen)[common] == tokens[common]) ++common;
+        // Sampling needs the output of the last prompt token, so that one is always decoded.
+        if (common == count) --common;
+        if (common < known) {
+            auto memory = llama_get_memory(ctx.get());
+            if (!llama_memory_seq_rm(memory, 0, common, -1)) {
+                llama_memory_clear(memory, true);
+                common = 0;
+            }
+            seen->resize(common);
+        }
+    }
+    prefilled = count - common;
+    auto chain = samplerChain(vocab, heat, penalty);
+    for (int i = common; i < count; i += chunk) {
+        if (!send("", 0)) return stopped(); // cancellation checkpoint during prefill
+        const int n = std::min(chunk, count - i);
+        ensure(llama_decode(ctx.get(), llama_batch_get_one(tokens.data() + i, n)) == 0);
+        if (seen) seen->insert(seen->end(), tokens.begin() + i, tokens.begin() + i + n);
+    }
+    const int result = generate(ctx, chain, vocab, limit, send, seen);
+    hold.sound = true;
+    return result;
+}
+
+int run(JNIEnv *env, jstring file, jlong stamp, jbyteArray input, jint limit, jfloat heat, jfloat penalty,
+        bool lend, bool keep, jobject sink) {
+    try {
+        ensure(file && input && sink && limit > 0 && limit <= 1024 && std::isfinite(heat));
+        const int n = env->GetArrayLength(input);
+        ensure(n > 0 && n <= 32768);
+        std::vector<char> prompt(n);
+        env->GetByteArrayRegion(input, 0, n, reinterpret_cast<jbyte *>(prompt.data()));
+        ensure(!env->ExceptionCheck());
+        auto send = emitter(env, sink);
+        setup();
+        Path path(env, file);
+        ensure(penalty >= 1.f && penalty <= 1.12f);
+        return reply(env, path.value, stamp, prompt, limit, heat, penalty, lend, keep, send);
+    } catch (...) { fail(env); return 2; }
+}
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -125,79 +350,33 @@ Java_com_bth0mp_fieldkit_mobile_NativeCpu_residentBytes(JNIEnv *, jclass) {
 #endif
 }
 
+// 0 = end token, 1 = length, 2 = sink cancelled.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_bth0mp_fieldkit_mobile_NativeCpu_generate(JNIEnv *env, jclass, jstring file, jbyteArray input,
-                                              jint limit, jfloat heat, jfloat penalty, jboolean reuse, jobject sink) {
-    try {
-        ensure(file && input && sink && limit > 0 && limit <= 1024 && std::isfinite(heat));
-        const int n = env->GetArrayLength(input);
-        ensure(n > 0 && n <= 32768);
-        std::vector<char> prompt(n);
-        env->GetByteArrayRegion(input, 0, n, reinterpret_cast<jbyte *>(prompt.data()));
-        ensure(!env->ExceptionCheck());
-        auto send = emitter(env, sink);
-        setup();
-        Path path(env, file);
-        ensure(penalty >= 1.f && penalty <= 1.12f);
-        ensure(!reuse || (trial && ++trial->uses <= 3));
-        Weights cold;
-        auto &weights = reuse ? *trial : cold;
-        auto &model = weights.model;
-        if (model) ensure(weights.path == path.value);
-        else {
-            weights.path = path.value;
-            auto mp = llama_model_default_params();
-            mp.n_gpu_layers = 0;
-            // A rejected progress update is final. Never ask the sink again to
-            // distinguish a stopped load from a genuine file failure.
-            struct LoadProgress { decltype(send) &emit; bool stopped; } progress{send, false};
-            mp.progress_callback_user_data = &progress;
-            mp.progress_callback = [](float, void *data) {
-                auto &p = *static_cast<LoadProgress *>(data);
-                if (!p.stopped) p.stopped = !p.emit("", 0);
-                return !p.stopped;
-            };
-            model.reset(llama_model_load_from_file(path.value, mp));
-            if (progress.stopped || env->ExceptionCheck()) { model.reset(); return 2; }
-            ensure(model != nullptr);
-        }
-        auto vocab = llama_model_get_vocab(model.get());
-        ensure(vocab);
-        constexpr int context = 4096, chunk = 128;
-        std::vector<llama_token> tokens(context);
-        int count = llama_tokenize(vocab, prompt.data(), n, tokens.data(), context, false, true);
-        if (count < 0 || count + limit > context) {
-            auto error = env->FindClass("java/lang/IllegalArgumentException");
-            if (error) env->ThrowNew(error, "Shorten the prompt or reduce chat memory");
-            return 2;
-        }
-        ensure(count > 0);
-        auto cp = llama_context_default_params();
-        cp.n_ctx = context;
-        cp.n_batch = cp.n_ubatch = chunk;
-        cp.n_threads = cp.n_threads_batch = 3;
-        std::unique_ptr<llama_context, decltype(&llama_free)> ctx(
-            llama_init_from_model(model.get(), cp), llama_free);
-        ensure(ctx != nullptr);
-        std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> chain(
-            llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
-        ensure(chain != nullptr);
-        // Only generated tokens enter this window, never prompt or history.
-        if (penalty > 1.f)
-            llama_sampler_chain_add(chain.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, penalty, 0.f, 0.f));
-        if (heat > 0) {
-            llama_sampler_chain_add(chain.get(), llama_sampler_init_top_k(20));
-            llama_sampler_chain_add(chain.get(), llama_sampler_init_top_p(0.9f, 1));
-            llama_sampler_chain_add(chain.get(), llama_sampler_init_temp(heat));
-            llama_sampler_chain_add(chain.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-        } else llama_sampler_chain_add(chain.get(), llama_sampler_init_greedy());
-        for (int i = 0; i < count; i += chunk) {
-            if (!send("", 0)) return 2; // cancellation checkpoint during prefill
-            ensure(llama_decode(ctx.get(), llama_batch_get_one(tokens.data() + i, std::min(chunk, count - i))) == 0);
-        }
-        return generate(ctx, chain, vocab, limit, send);
-    } catch (...) { fail(env); return 2; }
+                                              jint limit, jfloat heat, jfloat penalty, jboolean lend, jobject sink) {
+    return run(env, file, 0, input, limit, heat, penalty, lend, false, sink);
 }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_converse(JNIEnv *env, jclass, jstring file, jlong stamp, jbyteArray input,
+                                              jint limit, jfloat heat, jfloat penalty, jobject sink) {
+    return run(env, file, stamp, input, limit, heat, penalty, false, true, sink);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_release(JNIEnv *, jclass) {
+    auto &k = kept();
+    std::lock_guard<std::mutex> lock(k.state);
+    // The reply that is using it lets go when it ends.
+    if (k.busy) k.drop = true;
+    else k.clear();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_kept(JNIEnv *, jclass) { return kept().loaded.load(); }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_bth0mp_fieldkit_mobile_NativeCpu_decoded(JNIEnv *, jclass) { return prefilled.load(); }
 
 namespace {
 // Whisper may poll on a worker. Only the JavaVM, global reference and method ID

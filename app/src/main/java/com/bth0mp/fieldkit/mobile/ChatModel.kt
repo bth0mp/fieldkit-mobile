@@ -86,6 +86,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal suspend fun measure(model: LocalModel): PhoneResult = measure(model, false)
 
     internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
+        // The test starts from nothing: no model of ours is in memory while it runs.
+        keptReply.release()
         refresh()
         check(engineIdle && model.canMeasure(present(model), fit(model)))
         val mode = options.battery
@@ -117,6 +119,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal val photoFit get() = capacity.visionFit(savedHashes, visionFiles.all { it.sha in ran })
 
     internal suspend fun askPhoto(photo: android.graphics.Bitmap, question: String): String {
+        keptReply.release()
         refresh()
         check(engineIdle && visionReady(savedHashes) && photoFit.allowed)
         answeringPhoto = true
@@ -197,6 +200,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun createPicture(expected: String) {
         if (!engineIdle || imageWorking || !pictureReady) return
+        keptReply.release()
         refresh()
         val render = ImageRender.start(imageStyle, description, expected, fit(pictureModel)) ?: return
         imageRender = render
@@ -307,16 +311,26 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private val powerChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { saver = power.isPowerSaveMode }
     }
+    // A chat model kept for the next reply goes when Android asks for memory. That includes the app leaving
+    // the screen. A reply that is running finishes first.
+    private val memoryWatch = object : android.content.ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) = keptReply.release()
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+        @Deprecated("Deprecated in Java") override fun onLowMemory() = keptReply.release()
+    }
     init {
         ContextCompat.registerReceiver(app, powerChanges, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         saver = power.isPowerSaveMode
         selectionGate.register(localIdle)
+        app.registerComponentCallbacks(memoryWatch)
     }
     override fun onCleared() {
         runCatching { running?.cancelProcess() }
         selectionGate.unregister(localIdle)
         getApplication<Application>().unregisterReceiver(powerChanges)
+        getApplication<Application>().unregisterComponentCallbacks(memoryWatch)
+        keptReply.release()
         super.onCleared()
     }
 
@@ -337,7 +351,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         Length.entries.find { it.name == prefs.getString("length", null) } ?: Length.Default,
         prefs.getString("instructions", "").orEmpty(),
         BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off,
-        savedRepetition(prefs.getString("repetition", null), prefs.getBoolean("repetitionChosen", false))
+        savedRepetition(prefs.getString("repetition", null), prefs.getBoolean("repetitionChosen", false)),
+        keepLoaded = prefs.getBoolean("keepLoaded", false)
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
@@ -360,9 +375,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             putString("battery", options.battery.name)
             putString("repetition", options.repetition.name)
             putBoolean("repetitionChosen", true)
+            putBoolean("keepLoaded", options.keepLoaded)
             if (model != null) putString(model.presetKey, preset?.encode())
         }
         presets = prefs.all.filterKeys { it.startsWith("reply:") }
+        if (!options.keepLoaded) keptReply.release()
         return true
     }
 
@@ -675,6 +692,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun uninstall(model: LocalModel) {
         if (!engineIdle || !present(model)) return
+        keptReply.release()
         if (!model.location(root).delete()) { error = "Could not remove this model."; return }
         refresh()
         if (model in visionFiles) { visionParts = visionParts - model; return }
@@ -933,12 +951,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 var reason = "LiteRT · end reason unavailable"
                 val answer = withContext(Dispatchers.Default) {
                     if (model.isGgufChat()) {
-                        val generated = model.generateGguf(root, settings, recalled, prompt) { output ->
+                        val keep = getApplication<Application>().capacity()
+                            .keepsReply(settings.keepLoaded, current.temporary, model) { NativeCpu.kept() }
+                        val generated = model.generateGguf(root, settings, recalled, prompt, keep = keep) { output ->
                             request.preview(output)?.let { streaming = it }
                         }
                         reason = generated.stop.label
                         return@withContext generated.usable(settings.ggufLimit, false)
                     }
+                    keptReply.release()
                     val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
                     val cfg = EngineConfig(modelPath = model.location(root).absolutePath,
                         backend = Backend.CPU(), cacheDir = getApplication<Application>().cacheDir.path)

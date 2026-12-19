@@ -109,6 +109,11 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
             Text("Short: 128 tokens. Medium: 384. Default: 384 on GGUF, model-defined on LiteRT. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
             Choices("Reduce repetition · GGUF chat only", Repetition.entries, draft.repetition) { draft = draft.copy(repetition = it) }
             Text("Mild and Strong discourage repeats in the last 64 generated tokens, Strong more firmly. Both stop a reply that keeps repeating a word, line or sentence, and keep one copy. Choose Off for intended repetition, such as a song or a drill.", color = Quiet, fontSize = 14.sp)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(draft.keepLoaded, { draft = draft.copy(keepLoaded = it) })
+                Text("Keep the model loaded · GGUF chat only", fontWeight = FontWeight.SemiBold)
+            }
+            Text("A follow-up in the same chat starts sooner, because only its new part is read. The model stays in memory for up to two minutes after a reply, only when the phone has room, and is released when you leave the app. Never for a temporary chat. A follow-up can be worded differently than with this off.", color = Quiet, fontSize = 14.sp)
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
                 shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },
