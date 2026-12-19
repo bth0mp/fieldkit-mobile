@@ -48,19 +48,21 @@ private fun Bookmark(vm: LibraryModel, item: Passage) {
 
 @Composable
 private fun ColumnScope.GuideResults(vm: LibraryModel, guide: Passage, term: String, label: String, enabled: Boolean, ask: (Passage) -> Unit) {
-    if (term.length > FIND_LIMIT) {
-        Text("Use $FIND_LIMIT characters or fewer.")
+    val limit = if (vm.fullGuide) FIND_LIMIT else 950
+    if (term.length > limit) {
+        Text("Use $limit characters or fewer.")
         return
     }
     val hits = produceState<GuideHits?>(null) {
         delay(180)
-        value = withContext(Dispatchers.Default) { findGuide(guide, term) { ensureActive() } }
+        value = withContext(Dispatchers.Default) { findInText(guide, term, limit) { ensureActive() } }
     }.value
     if (hits == null || hits.count == 0) {
         Text(if (hits == null) "Finding…" else "No matches.", color = Quiet)
         return
     }
-    var index by remember { mutableIntStateOf(0) }
+    var index by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    if (hits.limited) Text("First ${hits.count} matches only. Refine the search for later text.", color = Quiet)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TextButton({ index = (index + hits.count - 1) % hits.count }) { Text("Previous") }
         Text("${index + 1} of ${hits.count}" + if (hits.limited) "+" else "")
@@ -176,7 +178,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     }) }
     val article = vm.reading
     val articleList = article?.let { remember(it) { LazyListState(it.row, it.offset) } }
-    var term by remember(article, current) { mutableStateOf(article?.filter.orEmpty()) }
+    var term by androidx.compose.runtime.saveable.rememberSaveable(article, current) { mutableStateOf(article?.filter.orEmpty()) }
     if (current != null || archive != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Action(Mark.Back, "Back", !vm.busy) { vm.close() }
@@ -193,7 +195,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     }
     if (current != null) {
         Find(term, if (vm.fullGuide) "Find in guide" else "Find in text") {
-            if (article == null || it.length <= 950) term = it
+            if (it.length <= 950) {
+                term = it
+                article?.filter = it
+            }
         }
         val ask: (Passage) -> Unit = { excerpt ->
             if (vm.attaching) {
@@ -204,15 +209,13 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
         val label = if (vm.attaching) "Attach passage" else "Ask about this passage"
         val enabled = vm.attaching || !chat.busy
-        if (vm.fullGuide && term.isNotEmpty()) {
+        if (term.isNotBlank()) {
             key(current, term) { GuideResults(vm, current, term, label, enabled, ask) }
             return
         }
         val chunks = remember(current) { current.body.readerRanges() }
-        val matches = remember(current, term, chunks) { chunks.indices.filter { term.isEmpty() || current.body.substring(chunks[it]).contains(term, true) } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = articleList ?: rememberLazyListState()) {
-            if (matches.isEmpty()) item { Text("No matching passages.", color = Quiet) }
-            items(matches) { i ->
+            items(chunks.size) { i ->
                 val range = chunks[i]
                 val item = current.slice("${current.title} · ${i+1}", range.first, range.last + 1)
                 SelectionContainer { Text(item.body, style = MaterialTheme.typography.bodyLarge) }
@@ -233,7 +236,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             vm.attaching -> "Search guides and files"
             else -> "Search guides, files and notes"
         }
-        Find(vm.query, prompt, vm.focusSearch) { vm.query = it }
+        Find(vm.query, prompt, vm.focusSearch) {
+            if (it.trim() != vm.query.trim()) vm.shelfPages.reset()
+            vm.query = it
+        }
         LaunchedEffect(Unit) { vm.focusSearch = false }
         var choosing by remember { mutableStateOf(false) }
         if (choosing) ShelfPicker(scope, picks, { choosing = false }) {
@@ -243,13 +249,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val q = vm.query.trim()
         val sources = scope.sources
         val searching = q.isNotEmpty() && sources.isNotEmpty()
-        var attempt by remember { mutableIntStateOf(0) }
-        val result = if (searching && q.length <= 950) key(q, scope, attempt) {
-            produceState<ShelfResult?>(null) {
-                delay(350)
-                value = withContext(Dispatchers.IO) { searchShelf(sources, q) { ensureActive() } }
-            }.value
-        } else null
+        val load = if (searching && q.length <= 950) shelfLoad(vm.shelfPages, sources, q) else null
+        val result = load?.result
         val docs = vm.files.filter { scope.shows("copy:${it.name}", q) && it.name.contains(q, true) }
         val linked = vm.linked.filter { scope.shows("link:${it.uri}", q) && it.name.contains(q, true) }
         val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty())) 0 else notes.count { it.text.contains(q, true) }
@@ -378,19 +379,10 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 item {
                     when {
                         q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
-                        result == null -> {
-                            Text("Searching your library…", color = Quiet)
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        else -> Text("Titles, indexed articles and text files", color = Quiet, fontSize = 13.sp)
+                        load != null -> ShelfControls(load, !vm.busy)
                     }
                 }
                 if (result != null) {
-                    if (result.unavailable.isNotEmpty()) item {
-                        Text("Couldn’t search: ${result.unavailable.joinToString(limit = 3)}. Check file access.", color = Violet)
-                        TextButton({ attempt++ }, enabled = !vm.busy) { Text("Retry search") }
-                    }
-                    if (result.limited) item { Text("Partial results. Try a more specific search.", color = Quiet) }
                     items(result.hits) { hit ->
                         Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(hit) }.padding(vertical = 8.dp)) {
                             Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -434,7 +426,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 vm.page = Page.Notes
             } }
             if (!scope.blocked && q.isNotEmpty() && count == 0 && docs.isEmpty() && linked.isEmpty() &&
-                (!searching || (result != null && !result.limited && result.hits.isEmpty() && result.unavailable.isEmpty()))) {
+                (!searching || (result != null && load.position.cursor == ShelfCursor() && !result.limited && result.hits.isEmpty()))) {
                 item { Text("No matches in searchable titles, files or guides.", color = Quiet) }
             }
         }

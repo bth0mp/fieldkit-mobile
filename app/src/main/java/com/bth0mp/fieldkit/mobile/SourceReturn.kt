@@ -23,6 +23,11 @@ internal fun String.readerRanges(focus: IntRange? = null): List<IntRange> = buil
     while (start < length) {
         var end = minOf(length, start + 950)
         if (focus != null && start < focus.first) end = minOf(end, focus.first)
+        // Never shorten the page containing a previously saved absolute span.
+        if (end < length && end != focus?.first && start != focus?.first) {
+            val space = (end - 1 downTo start + 475).firstOrNull { this@readerRanges[it].isWhitespace() }
+            if (space != null) end = space + 1
+        }
         if (end < length && this@readerRanges[end].isLowSurrogate() && end > start + 1) end--
         add(start until end)
         start = end
