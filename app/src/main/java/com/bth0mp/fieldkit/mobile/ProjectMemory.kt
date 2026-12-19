@@ -7,6 +7,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 internal const val FACT_LIMIT = 32
+// An expired fact stays on file this long, so a clock that was wrong for a while cannot delete it.
+internal const val EXPIRED_KEEP_MS = 30L * 86_400_000L
 internal data class ProjectFact(val text: String, val source: String = "", val expires: Long = 0,
                                 val changed: Boolean = false) {
     init {
@@ -16,6 +18,9 @@ internal data class ProjectFact(val text: String, val source: String = "", val e
     }
 
     fun active(now: Long) = expires == 0L || expires > now
+
+    // Only a fact with an expiry, expired EXPIRED_KEEP_MS or more before now, is removed on load.
+    fun removableAt(now: Long) = expires != 0L && now - expires >= EXPIRED_KEEP_MS
 
     // A comparison hint, never a decision about which version is true.
     private val subject = text.lowercase().substringBefore(':').substringBefore('=')
@@ -44,13 +49,13 @@ internal class ProjectMemory(root: File, private val project: String) {
     private val dir = File(root, "project-memory-v1")
     private val file = File(dir, fingerprint(project))
 
-    // Expired facts are dropped on load, and the file is rewritten without them.
-    fun load(now: Long): List<ProjectFact> = synchronized(lock) {
+    // Returns the facts still on file. Callers offer and send only the active ones.
+    // A fact expired 30 days or more ago is removed from the file here. If that rewrite fails, the file
+    // is unchanged and every fact on file is returned.
+    fun load(now: Long, checkActive: () -> Unit = {}): List<ProjectFact> = synchronized(lock) {
         val all = readAll()
-        val active = all.filter { it.active(now) }
-        // Best effort: expired facts are hidden whether or not the cleanup is written.
-        if (active.size != all.size) runCatching { replace(all, active) }
-        active
+        val kept = all.filterNot { it.removableAt(now) }
+        if (kept.size != all.size && runCatching { replace(all, kept, checkActive) }.isFailure) all else kept
     }
 
     private fun readAll(): List<ProjectFact> {

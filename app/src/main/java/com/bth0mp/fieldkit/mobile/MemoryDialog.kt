@@ -119,7 +119,7 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
                         if (others.size >= FACT_LIMIT) Text("Memory full. Forget a fact first.")
                     }
                     loaded != null -> {
-                        Text("${active.size}/$FACT_LIMIT active · exact project name, even if reused. Expired entries are removed when memory is opened.")
+                        Text("${active.size}/$FACT_LIMIT active · exact project name, even if reused. Expired entries are not used. They stay listed for 30 days, or until you forget them or save a change.")
                         Text(RETENTION, color = Quiet)
                         OutlinedTextField(query, { query = it.take(160) }, singleLine = true, label = { Text("Search active facts") })
                         val matches = if (query.isBlank()) saved else saved.matching(query, now)
@@ -177,8 +177,10 @@ internal fun MemoryDirectory(vm: ChatModel, close: () -> Unit) {
     var notice by remember { mutableStateOf("") }
     var discard by remember { mutableStateOf<java.io.File?>(null) }
     fun reload() = scope.launch {
-        try { found = withContext(Dispatchers.IO) { ProjectMemory.scan(root) } }
-        catch (e: CancellationException) { throw e }
+        try {
+            found = withContext(Dispatchers.IO) { ProjectMemory.scan(root) }
+            failed = false
+        } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
     LaunchedEffect(Unit) { reload() }
