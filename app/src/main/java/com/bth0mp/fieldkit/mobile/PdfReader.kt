@@ -36,6 +36,11 @@ internal const val PDF_ZOOM_EDGE = SCAN_EDGE
 
 internal fun pdfEdge(enlarged: Boolean) = if (enlarged) PDF_ZOOM_EDGE else PDF_EDGE
 
+internal enum class PdfAfterFailure { FitAgain, Unavailable }
+
+// A failed zoom falls back to Fit once. A failed Fit render stays failed, so this cannot loop.
+internal fun pdfAfterFailure(enlarged: Boolean): PdfAfterFailure = if (enlarged) PdfAfterFailure.FitAgain else PdfAfterFailure.Unavailable
+
 // A reopened document is kept only while its copy is still on the shelf.
 internal fun pdfStillOnShelf(open: PdfBook?, shelf: List<PdfBook>) = open == null || shelf.any { it.file == open.file }
 
@@ -219,25 +224,30 @@ private fun ColumnScope.PdfPages(state: PdfReaderState, book: PdfBook, compariso
     var number by rememberSaveable { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
     var enlarged by rememberSaveable { mutableStateOf(false) }
+    var pages by remember { mutableIntStateOf(0) }
     key(number, retry, enlarged) {
         var page by remember { mutableStateOf<PdfResult?>(null) }
         var failed by remember { mutableStateOf(false) }
         var jump by remember { mutableStateOf("") }
+        fun fail() { if (pdfAfterFailure(enlarged) == PdfAfterFailure.FitAgain) enlarged = false else failed = true }
         LaunchedEffect(Unit) {
-            try { page = requestPdf(context, book, number, edge = pdfEdge(enlarged)) }
-            catch (_: Exception) { ensureActive(); failed = true }
-            catch (_: OutOfMemoryError) { failed = true }
+            try { page = requestPdf(context, book, number, edge = pdfEdge(enlarged)).also { pages = it.count } }
+            catch (_: Exception) { ensureActive(); fail() }
+            catch (_: OutOfMemoryError) { fail() }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val result = page
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ number-- }, enabled = number > 1) { Text("Previous") }
-                Text("$number / ${result?.count ?: "…"}")
-                TextButton({ number++ }, enabled = number < (result?.count ?: 0)) { Text("Next") }
+                Text("$number / ${if (pages > 0) pages else "…"}")
+                TextButton({ number++ }, enabled = number < pages) { Text("Next") }
             }
             if (failed) {
                 Text("Page unavailable. Check memory and try again, or use another reader for protected or damaged documents.")
-                TextButton({ retry++ }) { Text("Retry") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ retry++ }) { Text("Retry") }
+                    TextButton({ enlarged = !enlarged }) { Text(if (enlarged) "Fit" else "Zoom") }
+                }
             } else if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Row(verticalAlignment = Alignment.CenterVertically) {

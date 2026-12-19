@@ -79,4 +79,9 @@ class PdfReaderTest {
         assertEquals(13, state.cursor)
         assertFalse(state.searching)
     }
+
+    @Test fun failedZoomedRenderFallsBackToFitOnceAndAFailedFitShowsUnavailable() {
+        assertEquals(PdfAfterFailure.FitAgain, pdfAfterFailure(true))
+        assertEquals(PdfAfterFailure.Unavailable, pdfAfterFailure(false))
+    }
 }
