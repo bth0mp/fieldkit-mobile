@@ -42,6 +42,7 @@ internal fun ComponentActivity.darkSurfaceBars() {
 class MainActivity : ComponentActivity() {
     private val chat by viewModels<ChatModel>()
     private val books by viewModels<LibraryModel>()
+    private val maps by viewModels<MapsModel>()
     private val model by viewModels<NotebookModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
                         when {
                             draft != null -> Editor(model, draft, chat)
                             note != null -> Reader(model, note)
-                            notes != null -> Dashboard(model, notes, chat, books)
+                            notes != null -> Dashboard(model, notes, chat, books, maps)
                             model.busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                             else -> Button(onClick = model::load) { Text("Retry") }
                         }
@@ -79,7 +80,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit) {
+fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> Unit, back: () -> Unit) {
     val query = model.query
     val pinnedOnly = model.pinnedOnly
     val results = remember(notes, query, pinnedOnly) { noteResults(notes, query, pinnedOnly) }
@@ -87,6 +88,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, back: () -> Unit)
         contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
             Heading("Notes") { TextButton(onClick = back) { Text("Library") } }
+            OutlinedButton(onClick = linkPlace) { Text("Link a place") }
         }
         model.checkpoint?.let { saved ->
             item { DraftReview(model, notes, saved) }
