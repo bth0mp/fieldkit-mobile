@@ -9,6 +9,9 @@ internal object TitleTerms {
     // Title words kept across all archives, at eight bytes each plus six per title.
     // An archive that does not fit is read again for every question. It never pushes another one out,
     // because every question goes through every archive.
+    // The limit is for what is kept. While one list is being read, its words sit in a growing array and are
+    // copied once at the end, so for that moment up to twice that archive's share is in use on top of it.
+    // Only one list is read at a time.
     var limit = 2_000_000
     // Times a title list was read in order to keep it.
     var reads = 0
@@ -131,7 +134,7 @@ internal object TitleTerms {
                 places[count] = next - 1
                 sizes[count] = title.size.toShort()
                 for (word in title) {
-                    // Never past the room that is left: the last doubling would otherwise hold twice the budget.
+                    // Never grown past the room that is left. The sorted copy at the end is extra for a moment.
                     if (used == words.size) words = words.copyOf(minOf(used * 2, room))
                     words[used++] = (hash(word) shl INDEX_BITS) or count.toLong()
                 }

@@ -21,7 +21,9 @@ internal fun scanZims(rows: Sequence<ZimEntry>): ZimScan {
     return ZimScan(found.take(256).sortedBy { it.name.lowercase() }, found.size > 256)
 }
 
-// Read only the selected level. Never copy files, crawl subfolders or open every archive on startup.
+// Reads only the selected level and opens no archive: no copies, no subfolders. LibraryModel then opens each
+// listed archive once per refresh, start-up included, to read its header and first block type, so a file in
+// a format the reader cannot use is marked with the reason.
 internal fun ContentResolver.readZimFolder(tree: Uri, name: String): ZimFolder {
     val children = Docs.buildChildDocumentsUriUsingTree(tree, Docs.getTreeDocumentId(tree))
     val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)

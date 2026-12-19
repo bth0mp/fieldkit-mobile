@@ -18,6 +18,20 @@ class ShelfTest {
         assertTrue(searchShelf(docs, "").hits.isEmpty())
         assertThrows(CancellationException::class.java) { searchShelf(docs, "test") { throw CancellationException() } }
     }
+    // "Check access or rebuild the index" does not help with a file in a format the reader cannot use.
+    // The search names the reason instead, as the Library list does under the file.
+    @Test fun anArchiveInAFormatThatCannotBeReadIsNamedWithItsReason() {
+        val reason = "This archive uses XZ compression, which Fieldkit cannot read. Get a current edition."
+        val docs = listOf(ShelfSource("old.zim", archive = { throw ArchiveRefusal(reason) }),
+            ShelfSource("trail.txt", text = { "Bluebird trail" }),
+            ShelfSource("locked.zim", archive = { throw SecurityException() }))
+        val result = searchShelf(docs, "bluebird")
+        assertEquals(listOf("trail.txt"), result.hits.map { it.book })
+        assertEquals(listOf("1. old.zim · $reason"), result.gaps)
+        assertEquals(listOf("locked.zim"), result.unavailable)
+        assertTrue(result.limited)
+    }
+
     @Test fun findsTitlesInTwoArchivesAndRechecksAccess() {
         val sample = System.getenv("ZIM_SAMPLE")
         assumeTrue(sample != null)

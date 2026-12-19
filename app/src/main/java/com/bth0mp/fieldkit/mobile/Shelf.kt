@@ -159,6 +159,8 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
                 break
             }
         } catch (e: CancellationException) { throw e }
+        // A format the reader cannot use is named with its reason: checking access or rebuilding would not help.
+        catch (e: ArchiveRefusal) { if (e.partial) unavailable.add(book) else gaps.add("$file · ${e.reason}") }
         catch (_: Exception) { unavailable.add(book) }
     }
     checkActive()
