@@ -22,6 +22,7 @@ private const val ARTICLE_LIMIT = "This article is over 1 MB, the most Fieldkit 
 private const val BLOCK_LIMIT = "A section of this archive is over 8 MB, the most Fieldkit can read."
 private const val MAX_SECTION = 8 * 1024 * 1024
 private const val BLOCK_BYTES = 16L * 1024 * 1024
+private const val TITLE_PAGE_NANOS = 2_000_000_000L
 
 // Decoded clusters for one indexing pass. A cluster is loaded only after room is made for the largest section,
 // so the bytes held never pass the limit, not even briefly.
@@ -130,16 +131,17 @@ class Archive(private val open: () -> FileInputStream) {
         return ByteBuffer.wrap(ByteArray(length).also { DataInputStream(this).readFully(it) }).order(LITTLE_ENDIAN)
     }
 
+    // A page ends at 80 hits, the end of the list, or about two seconds of searching, whichever comes first.
     internal fun titlePage(query: String, first: Int = 0, expected: String? = null,
-                           checkActive: () -> Unit): TitlePage {
+                           clock: () -> Long = System::nanoTime, checkActive: () -> Unit): TitlePage {
         require(first in 0 until entries && query.length <= 950)
         checkActive()
         val edition = stamp()
         require(expected == null || expected == edition)
-        val end = first + minOf(entries - first, 50000)
+        val started = clock()
         var through = first
-        val hits = scanTitles(query.trim(), 80, checkActive, end, first, scanned = { through = it },
-            aliases = query.isNotBlank(), keepKeys = true)
+        val hits = scanTitles(query.trim(), 80, checkActive, entries, first, scanned = { through = it },
+            aliases = query.isNotBlank(), keepKeys = true, stop = { clock() - started >= TITLE_PAGE_NANOS })
         checkActive()
         require(stamp() == edition)
         return TitlePage(first, through, entries, edition, hits)
@@ -152,7 +154,7 @@ class Archive(private val open: () -> FileInputStream) {
     internal fun scanTitles(query: String, limit: Int, checkActive: () -> Unit, end: Int = entries,
                             first: Int = 0, scanned: (Int) -> Unit = {}, aliases: Boolean = false,
                             keepKeys: Boolean = true, aliasesLimited: (() -> Unit)? = null,
-                            visit: ((Article, Int) -> Unit)? = null): List<Article> {
+                            stop: () -> Boolean = { false }, visit: ((Article, Int) -> Unit)? = null): List<Article> {
         return open().use { f ->
             require(f.block(0, 80) == header)
             val length = f.channel.size()
@@ -170,6 +172,8 @@ class Archive(private val open: () -> FileInputStream) {
                     while (pointers.hasRemaining() && size < limit) {
                         // Paged search resumes here. Shelf search still checks later direct titles.
                         if (remaining == 0 && aliasesLimited == null) break@scan
+                        // Checked before a pointer is read, so the next page starts at the first unread entry.
+                        if (i % 64 == 0 && stop()) break@scan
                         if (i++ % 64 == 0) checkActive()
                         val pos = pointers.long
                         require(pos in 80..length - 14)

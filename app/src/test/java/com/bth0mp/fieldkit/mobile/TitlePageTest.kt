@@ -66,15 +66,16 @@ class TitlePageTest {
     @Test fun emptyRangeContinuesAndNavigationIsBounded() = directory(50161) { file ->
         val archive = Archive(file)
         val start = archive.titlePage("Final") {}
-        assertTrue(start.hits.isEmpty() && start.more)
-        assertEquals(50000, archive.titlePage("Final", start.through, start.edition) {}.hits.first().blob)
-        val empty = archive.titlePage("absent") {}
+        assertEquals(50000, start.hits.first().blob)
+        assertTrue(start.more)
+        val empty = archive.titlePage("absent", clock = slowClock()) {}
         assertTrue(empty.hits.isEmpty() && empty.more)
-        assertEquals(50000, empty.through)
+        assertEquals(64, empty.through)
         val cursor = TitlePosition().next(empty)
         assertEquals(0, cursor.previous().first)
         val tail = archive.titlePage("absent", cursor.first, cursor.edition) {}
         assertTrue(tail.hits.isEmpty() && !tail.more)
+        assertEquals(50161, tail.through)
         assertThrows(IllegalArgumentException::class.java) { cursor.next(tail) }
         var current = TitlePosition()
         repeat(102) { current = current.next(archive.titlePage("", current.first, current.edition) {}) }
@@ -95,5 +96,25 @@ class TitlePageTest {
     @Test fun firstHitsCanStartAfterThirtyThousandEntries() = directory { file ->
         val hits = Archive(file).lookup(" late ")
         assertEquals((30000 until 30080).toList(), hits.map { it.blob })
+    }
+
+    // A clock that moves one second per call: a page then ends after its first 64 entries.
+    private fun slowClock(): () -> Long {
+        var ticks = 0L
+        return { ticks++ * 1_000_000_000L }
+    }
+
+    @Test fun timeLimitEndsPagesEarlyAndTheyStillCoverTheListOnce() = directory(1_000) { file ->
+        val archive = Archive(file)
+        val clock = slowClock()
+        var page = archive.titlePage("Early", clock = clock) {}
+        val seen = page.hits.toMutableList()
+        assertEquals(64, page.through)
+        while (page.more) {
+            page = archive.titlePage("Early", page.through, page.edition, clock = clock) {}
+            seen += page.hits
+        }
+        assertEquals(archive.scanTitles("Early", 1_000, {}), seen)
+        assertEquals(page.total, page.through)
     }
 }
