@@ -2,7 +2,7 @@
 
 Home → Settings · Appearance and battery saves larger chat text, reply formatting, reduced fire motion and the existing battery mode locally. All three activities (main, selection and vault) use light system icons over dark surfaces. Completed replies can show headings, lists, emphasis and code. Links and images in model text are inert; saved evidence opens separately. Copy uses the original text with a label for partials.
 
-Scroll back during a long reply to pause following. Return to the end or tap Jump to latest. Stop before any text restores the draft. Otherwise Keep partial saves a labeled turn, or Discard restores the question and attachment. A failed Keep leaves the choice available. Recall uses only complete exchanges after the last partial. Unconfirmed choices survive rotation in the activity model, not process death.
+Scroll back during a long reply to pause following. Return to the end or tap Jump to latest. Sending a new message after scrolling back returns to the end and follows its reply. Stop before any text restores the draft. Otherwise Keep partial saves a labeled turn, or Discard restores the question and attachment. A failed Keep leaves the choice available. Recall uses only complete exchanges after the last partial. Unconfirmed choices survive rotation in the activity model, not process death.
 
 ## Integration checks (not device results)
 

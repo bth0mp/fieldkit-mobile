@@ -15,10 +15,18 @@ private fun LazyListState.position() = ReadingPosition(firstVisibleItemIndex, fi
 // The last item is an end marker, not a possibly taller-than-screen answer. Observe
 // layout rather than tokens so wrapping, keyboard resize and final actions count too.
 @Composable
-internal fun ColumnScope.ReadingControls(list: LazyListState, thread: String, jump: Int?, recent: Boolean) {
+internal fun ColumnScope.ReadingControls(list: LazyListState, thread: String, jump: Int?, recent: Boolean, sending: Boolean) {
     var following by rememberSaveable(thread) { mutableStateOf(jump == null) }
     var positioned by rememberSaveable(thread, jump) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var sentBefore by remember { mutableStateOf(sending) }
+    LaunchedEffect(sending) {
+        if (resumesFollowing(sentBefore, sending)) {
+            following = true
+            list.scrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+        }
+        sentBefore = sending
+    }
     LaunchedEffect(list, jump, recent) {
         if (recent) return@LaunchedEffect
         if (!positioned && jump != null) {

@@ -201,7 +201,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             }
             item { Spacer(Modifier.height(1.dp)) }
         }
-        ReadingControls(list, vm.thread.id, jump, vm.recent)
+        ReadingControls(list, vm.thread.id, jump, vm.recent, vm.busy)
     }
     if (!vm.busy) vm.source?.let { packet ->
         var preview by remember(packet) { mutableStateOf(false) }

@@ -15,6 +15,13 @@ class ReadingTest {
         assertFalse(ReadingPosition(1, 999).follow(true, end, atEnd = false))
     }
 
+    @Test fun onlyTheStartOfASendReturnsToTheEnd() {
+        assertTrue(resumesFollowing(wasSending = false, sending = true))
+        assertFalse(resumesFollowing(wasSending = true, sending = true))
+        assertFalse(resumesFollowing(wasSending = true, sending = false))
+        assertFalse(resumesFollowing(wasSending = false, sending = false))
+    }
+
     @Test fun stopFreezesFirstSnapshotAndPreservesEvidence() {
         val stop = PartialReplyChoice("  ask ", "local", Passage("Guide", "body"))
         assertTrue(stop.request("half"))

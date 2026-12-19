@@ -53,6 +53,9 @@ internal data class ReadingPosition(val index: Int, val offset: Int) {
         atEnd || (wasFollowing && (index > previous.index || index == previous.index && offset >= previous.offset))
 }
 
+// Only the moment a send starts returns to the end. Scrolling back during the reply still pauses following.
+internal fun resumesFollowing(wasSending: Boolean, sending: Boolean): Boolean = sending && !wasSending
+
 private val strong = SpanStyle(fontWeight = FontWeight.Bold)
 private val code = SpanStyle(fontFamily = FontFamily.Monospace)
 private val title = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.12.em)
