@@ -76,6 +76,9 @@ internal class VaultRequest(val action: VaultAction, val uri: Uri? = null)
 // A saved picker or credential step comes back only if its name is still known.
 internal fun savedVaultAction(name: String?): VaultAction? = VaultAction.entries.firstOrNull { it.name == name }
 
+// Only the unlock step needs no file, so only it is rebuilt after a recreation. A chosen file is never saved.
+internal fun restoredUnlockAction(name: String?): VaultAction? = savedVaultAction(name)?.takeIf { it == VaultAction.Browse }
+
 private enum class VaultRoute { Settings, Privacy, Locked }
 
 class VaultActivity : ComponentActivity() {
@@ -102,9 +105,11 @@ class VaultActivity : ComponentActivity() {
     private val credential = activityResultRegistry.register("vault.credential", this, StartActivityForResult()) { result ->
         if (!authenticating) return@register
         authenticating = false
-        if (result.resultCode == RESULT_OK && supported && !guard.isDeviceLocked && request != null) {
-            lease = VaultLease(SystemClock::elapsedRealtime)
-        } else message = "Vault locked. Device credential not confirmed."
+        val confirmed = result.resultCode == RESULT_OK && supported && !guard.isDeviceLocked
+        // A chosen file is not kept through a recreation, so a confirmed lock can come back without one.
+        if (confirmed && request != null) lease = VaultLease(SystemClock::elapsedRealtime)
+        else if (confirmed) message = "Screen lock confirmed. The chosen file was not kept, so choose it again."
+        else message = "Vault locked. Device credential not confirmed."
     }
 
     @Suppress("DEPRECATION") // System credential only, without requesting biometric access.
@@ -158,11 +163,12 @@ class VaultActivity : ComponentActivity() {
         if (!hasFocus && lease != null) closeVault()
     }
 
-    // Only the two pending flags. Never the unlocked state or any key material.
+    // Only the two pending flags and the action name. Never the file, the unlocked state or any key material.
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("vault.authenticating", authenticating)
         outState.putString("vault.picking", picking?.name)
+        outState.putString("vault.action", request?.action?.name)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -170,6 +176,7 @@ class VaultActivity : ComponentActivity() {
         savedInstanceState?.let {
             authenticating = it.getBoolean("vault.authenticating")
             picking = savedVaultAction(it.getString("vault.picking"))
+            request = restoredUnlockAction(it.getString("vault.action"))?.let { action -> VaultRequest(action) }
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.filterTouchesWhenObscured = true
