@@ -178,6 +178,18 @@ class NotebookTest {
         assertFalse(stopWritesDraft(null, "", null))
     }
 
+    @Test fun notesLabelsSayUnavailableInsteadOfZeroWhileTheNotebookIsClosed() {
+        assertEquals("0 notes", notesCountLabel(0))
+        assertEquals("1 note", notesCountLabel(1))
+        assertEquals("Notes unavailable", notesCountLabel(null))
+        assertEquals("Write or paste text", notesToolHint(emptyList(), 0))
+        assertEquals("2 saved", notesToolHint(listOf(Note(1, "a"), Note(2, "b")), 2))
+        assertEquals("Notes unavailable", notesToolHint(null, 0))
+        assertEquals("Save a note in Notes first.", notesHint(emptyList()))
+        assertNull(notesHint(listOf(Note(1, "a"))))
+        assertEquals("Notes unavailable.", notesHint(null))
+    }
+
     @Test fun importsNeedRoomForEveryNoteAtOnce() {
         assertTrue(roomFor(0, 100))
         assertTrue(roomFor(99, 1))

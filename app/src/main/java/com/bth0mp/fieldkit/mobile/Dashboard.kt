@@ -32,7 +32,7 @@ internal fun Page.backTo(origin: Page): Page = when (this) {
 }
 
 @Composable
-internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
+internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>?, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
     var mapSource by rememberSaveable { mutableStateOf<String?>(null) }
     if (!chat.temporary && !chat.reviewing) mapSource?.let { source ->
         MapsPanel(maps, notes, source) { mapSource = null }
@@ -68,7 +68,7 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
         TextButton(books::pauseIndex) { Text("Indexing · ${count.summary} · Pause") }
     }
     when (page) {
-        Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
+        Page.Home -> HomeScreen(chat, books, model, notes?.size, ::go)
         Page.Chats -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val compact = maxHeight < 380.dp
             // With a landscape IME the remaining space can be shorter than the
@@ -86,15 +86,15 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
                 if (chat.temporary) {
                     // No saved-state checkpoint for temporary text, including the IME field.
                     CompositionLocalProvider(androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null) {
-                        Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
+                        Chats(chat, books, notes.orEmpty(), { go(Page.Images) }, compact) { go(Page.Library) }
                     }
-                } else Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
+                } else Chats(chat, books, notes.orEmpty(), { go(Page.Images) }, compact) { go(Page.Library) }
             }
         }
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
-        Page.Notes -> Notes(model, notes, { mapSource = "Notes" }) { go(Page.Library) }
+        Page.Notes -> Notes(model, notes.orEmpty(), { mapSource = "Notes" }) { go(Page.Library) }
         Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Heading("Tools") }
             item { ToolLink("Maps and waypoints", "Offline area, saved places and field journal") { mapSource = "Tools" } }

@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                             draft != null -> Editor(model, draft, chat)
                             note != null -> Reader(model, note)
                             // Always shown: a notebook problem is reported in Notes, not in place of the app.
-                            else -> Dashboard(model, model.notes.orEmpty(), chat, books, maps)
+                            else -> Dashboard(model, model.notes, chat, books, maps)
                         }
                     }
                     ChatSheets(chat, books)

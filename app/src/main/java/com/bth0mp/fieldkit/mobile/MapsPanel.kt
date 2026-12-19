@@ -24,7 +24,7 @@ private object MapDestination : ActivityResultContracts.CreateDocument("text/pla
 private class MapConfirmation(val prompt: String, val proceed: () -> Unit)
 
 @Composable
-internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>, source: String, close: () -> Unit) {
+internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>?, source: String, close: () -> Unit) {
     LaunchedEffect(model) { model.open() }
     var page by rememberSaveable { mutableStateOf("Places") }
     var selected by rememberSaveable { mutableIntStateOf(-1) }
@@ -142,9 +142,9 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>, source: 
                         }) { Text(if (full) "Photo limit reached ($MAX_MAP_PHOTOS)" else "Choose photo copy") }
                         Text("Link a place · ${place.notes.size} notes linked", style = MaterialTheme.typography.titleMedium)
                         Text("Links follow saved edits. Originals are never changed.", color = Quiet)
-                        if (notes.isEmpty()) Text("Save a note in Notes first.")
+                        notesHint(notes)?.let { Text(it) }
                     }
-                    val byId = notes.associateBy { it.id }
+                    val byId = notes.orEmpty().associateBy { it.id }
                     items((place.notes + byId.keys).distinct()) { id ->
                         val linked = id in place.notes
                         val note = byId[id]

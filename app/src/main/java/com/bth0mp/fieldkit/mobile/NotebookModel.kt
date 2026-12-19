@@ -39,6 +39,27 @@ internal fun notebookProblem(error: Throwable): NotebookProblem = when (error) {
 
 internal fun roomFor(current: Int, incoming: Int) = incoming in 1..(NOTE_LIMIT - current)
 
+internal const val NOTES_UNAVAILABLE = "Notes unavailable"
+
+// Home, Library and Maps say this while the notebook cannot be opened. They never show zero for it.
+internal fun notesCountLabel(count: Int?) = when (count) {
+    null -> NOTES_UNAVAILABLE
+    1 -> "1 note"
+    else -> "$count notes"
+}
+
+internal fun notesToolHint(notes: List<Note>?, matches: Int) = when {
+    notes == null -> NOTES_UNAVAILABLE
+    matches == 0 -> "Write or paste text"
+    else -> "$matches saved"
+}
+
+internal fun notesHint(notes: List<Note>?): String? = when {
+    notes == null -> "$NOTES_UNAVAILABLE."
+    notes.isEmpty() -> "Save a note in Notes first."
+    else -> null
+}
+
 // On stop, an unsaved change is written only if that replaces no saved draft. An unchanged note is never written.
 internal fun stopWritesDraft(note: Note?, body: String?, saved: EditorDraft?) =
     saved == null && body != null && body != note?.text.orEmpty() && canSave(body)

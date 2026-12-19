@@ -140,7 +140,7 @@ private fun ArticleLinks(vm: LibraryModel, page: ArticlePage, rememberPlace: () 
 }
 
 @Composable
-fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun attachToChat(excerpt: Passage): String? {
         if (chat.reviewing || chat.temporary) return "Finish the chat preview or end temporary chat first."
@@ -277,7 +277,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val result = load?.result
         val docs = vm.files.filter { scope.shows("copy:${it.name}", q) && it.name.contains(q, true) }
         val linked = vm.linked.filter { scope.shows("link:${it.uri}", q) && it.name.contains(q, true) }
-        val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty())) 0 else notes.count { it.text.contains(q, true) }
+        val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty()) || notes == null) 0 else notes.count { it.text.contains(q, true) }
         var expanded by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<Passage?>(null) }
         deleting?.let { copy ->
@@ -467,7 +467,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 }
                 HorizontalDivider(color = Rule)
             }
-            if (!vm.attaching && (q.isEmpty() || count > 0)) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
+            if (!vm.attaching && (q.isEmpty() || count > 0 || notes == null)) item { ToolLink("Notes", notesToolHint(notes, count)) {
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }

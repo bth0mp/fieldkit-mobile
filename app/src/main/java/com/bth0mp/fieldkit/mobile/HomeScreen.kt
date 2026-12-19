@@ -14,7 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
 @Composable
-internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebook: NotebookModel, notes: Int, go: (Page) -> Unit) {
+internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebook: NotebookModel, notes: Int?, go: (Page) -> Unit) {
     fun library(search: Boolean = false) {
         if (!books.busy) {
             books.showIndex(search)
@@ -88,7 +88,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                     go(Page.Chats); if (!chat.busy) chat.recent = true
                 }
                 Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file")) { library() }
-                Shortcut(Mark.Compose, "Notes", count(notes, "note")) { go(Page.Notes) }
+                Shortcut(Mark.Compose, "Notes", notesCountLabel(notes)) { go(Page.Notes) }
                 Shortcut(Mark.Photo, "Images", when {
                     chat.rendering -> "Creating…"
                     chat.bitmap != null -> "Latest image"
