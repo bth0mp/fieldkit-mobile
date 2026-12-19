@@ -62,6 +62,11 @@ private fun deviceKey(root: File): SecretKey {
     }
 }
 
+private fun deleteVaultKey() {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
+}
+
 internal enum class VaultAction(val label: String) {
     Browse("Unlock vault"), FileCopy("Choose file to copy"), Export("Create portable backup"), Restore("Choose backup to restore")
 }
@@ -204,6 +209,14 @@ class VaultActivity : ComponentActivity() {
 
     @Composable
     private fun LockedSettings() {
+        var typed by remember { mutableStateOf("") }
+        fun erase() {
+            message = try {
+                eraseVault(File(noBackupFilesDir, "private-v1")) { deleteVaultKey() }
+                typed = ""
+                "Vault erased. It starts empty the next time you use it."
+            } catch (_: Exception) { "Vault could not be erased. Check storage and try again." }
+        }
         fun back() {
             message = ""
             when {
@@ -233,9 +246,14 @@ class VaultActivity : ComponentActivity() {
                         Text("Use disposable data only. Independent security review, key loss and clean-device restore tests are pending.")
                         Text("Copies only. Originals stay visible and searchable outside the vault. Vault copies never join search, chat, sharing or automatic backups.")
                         Text("Locks on leaving, losing focus or after two minutes, even during work. Only the current device key and screen lock open local copies. Losing that key, resetting the lock or uninstalling can lose them forever.", color = Quiet)
-                        Text("Recovery needs a separate portable backup and its passphrase. No reset. Choose trusted local storage only. Creating a backup reserves a new empty file before unlock; discard it if canceled.", color = Quiet)
+                        Text("Recovery needs a separate portable backup and its passphrase. Erase removes only the vault copies and key, never backups, notes or other data. Choose trusted local storage only. Creating a backup reserves a new empty file before unlock; discard it if canceled.", color = Quiet)
                         Text("Up to 48 items · 1 MiB per file · 2 MiB total. Unlock to browse or copy saved notes.")
                         if (message.isNotEmpty()) Text(message, color = Violet)
+                        Text("Erase vault and start again", style = MaterialTheme.typography.titleMedium)
+                        Text("Type $ERASE_WORD to remove the vault copies and their key. Backups and notes stay.", color = Quiet)
+                        OutlinedTextField(typed, { typed = it.take(16) }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Type $ERASE_WORD") })
+                        Button(::erase, enabled = eraseConfirmed(typed)) { Text("Erase vault and start again") }
                         if (!supported) Text("Requires Android 11 or later and a device PIN, pattern or password.")
                         else if (request != null) {
                             Text(request!!.action.label)
