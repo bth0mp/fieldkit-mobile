@@ -40,9 +40,20 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
             }
         }
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { FireBanner(chat.lightMode) { library(true) } }
+    var settings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (settings) AppearanceSettings(chat) { settings = false }
+    val bannerList = rememberLazyListState()
+    val bannerOnScreen by remember { derivedStateOf { bannerList.firstVisibleItemIndex == 0 } }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = bannerList, contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { FireBanner(chat.lightMode || !bannerOnScreen, chat.appearance.reduced) { library(true) } }
         item { AskPanel(chat, books, notebook, go) }
+        item {
+            TextButton({ settings = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Glyph(Mark.Tune, Violet, 18)
+                Spacer(Modifier.width(8.dp))
+                Text("Settings · Appearance and battery")
+            }
+        }
         item {
             val recovery = books.recovery
             TextButton({ drafts = true }, Modifier.fillMaxWidth()) {

@@ -32,7 +32,7 @@ internal fun searchTurns(logs: List<ThreadLog>, query: String, checkActive: () -
                 (if (end < text.length) "…" else "")
             return HistoryHit(log, i, label, snippet)
         }
-        val hit = match("Question", turn.question) ?: match("Answer", turn.answer)
+        val hit = match("Question", turn.question) ?: match(turn.answerLabel, turn.answer)
             ?: match("Source", turn.reference) ?: match("Passage", turn.excerpt)
             ?: if (i == 0) match("Title", log.title) else null
         if (hit != null) yield(hit)

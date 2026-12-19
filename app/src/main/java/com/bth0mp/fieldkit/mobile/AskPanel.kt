@@ -114,10 +114,12 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
             confirmButton = { TextButton({ conflict = false; submit(true) }) { Text("Replace") } },
             dismissButton = { TextButton({ conflict = false }) { Text("Cancel") } })
     }
+    val compactTabs = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f ||
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
     Surface(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 7.dp), color = Panel,
         shape = RoundedCornerShape(21.dp), border = BorderStroke(1.dp, Color(0xff514961))) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Row(Modifier.fillMaxWidth().selectableGroup()) {
+            FlowRow(Modifier.fillMaxWidth().selectableGroup(), maxItemsInEachRow = if (compactTabs) 2 else 4) {
                 HomeMode.entries.forEach { tab ->
                     val selected = mode == tab
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(selected, role = Role.Tab) {
@@ -191,7 +193,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
 @Composable
 private fun GuideChip(books: LibraryModel, go: (Page) -> Unit) {
     val source = books.home.attachment
-    Row(Modifier.heightIn(min = 48.dp).clickable(enabled = source != null || !books.busy) {
+    Row(Modifier.heightIn(min = 48.dp).clickable(enabled = source != null || !books.busy,
+        onClickLabel = if (source == null) "Choose a guide" else "Detach guide", role = Role.Button) {
         if (source == null) {
             books.showIndex(false)
             books.attaching = true

@@ -61,7 +61,7 @@ internal fun projectExport(
             turns++
             field("Question ${index + 1}", turn.question)
             field("Model", turn.model)
-            field("Answer", turn.answer)
+            field(turn.answerLabel, turn.answer)
             if (selection != null && (turn.reference.isNotEmpty() || turn.excerpt.isNotEmpty())) {
                 field("Saved references", turn.reference)
                 turn.links.forEachIndexed { i, link ->

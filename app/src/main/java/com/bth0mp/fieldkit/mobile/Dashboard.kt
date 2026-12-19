@@ -1,6 +1,8 @@
 package com.bth0mp.fieldkit.mobile
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +46,23 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
     BackHandler(page != Page.Home) { up() }
     when (page) {
         Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
-        Page.Chats -> Chats(chat, books, notes, { go(Page.Images) }) { go(Page.Library) }
+        Page.Chats -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val compact = maxHeight < 380.dp
+            // With a landscape IME the remaining space can be shorter than the
+            // controls themselves. Keep the composer end in view and allow panning.
+            val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
+            val minimum = when {
+                chat.busy -> 152.dp
+                large -> 440.dp
+                else -> 360.dp
+            }
+            val pan = rememberScrollState()
+            val layout = if (maxHeight < minimum) Modifier.fillMaxWidth()
+                .verticalScroll(pan, reverseScrolling = true).height(minimum) else Modifier.fillMaxSize()
+            Column(layout) {
+                Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
+            }
+        }
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
@@ -77,14 +95,22 @@ fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatMod
         }
     }
     HorizontalDivider(color = Rule)
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    val iconsOnly = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
+        WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0 ||
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 355
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics { isTraversalGroup = true }) {
         for (tab in mainTabs) {
             val active = page == tab || (page == Page.Images && tab == Page.Chats) || (page == Page.Notes && tab == Page.Library)
             val color = if (active) Violet else Quiet
-            Surface(onClick = { go(tab) }, modifier = Modifier.weight(1f).semantics { selected = active }, color = Ink) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(onClick = { go(tab) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                selected = active
+                role = Role.Tab
+                if (iconsOnly) contentDescription = tab.title
+            }, color = Ink) {
+                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
                     Glyph(Mark.valueOf(tab.name), color, 24)
-                    Text(tab.title, color = color, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    if (!iconsOnly) Text(tab.title, color = color, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

@@ -1,0 +1,115 @@
+package com.bth0mp.fieldkit.mobile
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReadingTest {
+    @Test fun growthIsNotScrollingAndOnlyReturningToEndReattaches() {
+        val end = ReadingPosition(2, 850)
+        val earlier = ReadingPosition(2, 840)
+        assertTrue(end.follow(true, end, atEnd = false))
+        assertFalse(earlier.follow(true, end, atEnd = false))
+        assertFalse(earlier.follow(false, earlier, atEnd = false))
+        assertFalse(end.follow(false, earlier, atEnd = false))
+        assertTrue(end.follow(false, earlier, atEnd = true))
+        assertFalse(ReadingPosition(1, 999).follow(true, end, atEnd = false))
+    }
+
+    @Test fun stopFreezesFirstSnapshotAndPreservesEvidence() {
+        val stop = PartialReplyChoice("  ask ", "local", Passage("Guide", "body"))
+        assertTrue(stop.request("half"))
+        assertFalse(stop.request("later"))
+        val partial = requireNotNull(stop.partial)
+        assertEquals("half", partial.answer)
+        assertEquals("ask", partial.question)
+        assertEquals("body", partial.excerpt)
+        assertTrue(partial.partial)
+        assertEquals("  ask ", stop.draft)
+        assertTrue(ThreadLog(turns = listOf(partial)).transcript().decodeToString().contains("Partial answer"))
+        val empty = PartialReplyChoice("ask", "local", null)
+        assertTrue(empty.request("  "))
+        assertNull(empty.partial)
+        assertFalse(empty.request("late"))
+    }
+
+    @Test fun keepIsSingleUseAndSaveFailureCanRetryWithoutAppendingTwice() {
+        val stop = PartialReplyChoice("ask", "model", null)
+        val original = ThreadLog(turns = listOf(Turn("one", "two", "model")))
+        assertNull(stop.beginKeep(original))
+        stop.request("incomplete")
+        val first = requireNotNull(stop.beginKeep(original))
+        assertNull(stop.beginKeep(first))
+        assertFalse(stop.discard())
+        stop.saveFailed()
+        assertEquals(first, stop.beginKeep(original))
+        assertEquals(2, first.turns.size)
+        assertNull(stop.beginKeep(first))
+        val discard = PartialReplyChoice("ask", "model", null)
+        discard.request("incomplete")
+        assertTrue(discard.discard())
+        assertFalse(discard.discard())
+        assertNull(discard.beginKeep(original))
+    }
+
+    @Test fun malformedFencesNeverSwallowLinesAndLargeRepliesStayLiteral() {
+        val malformed = "before\n```do not hide me\ntext\n```or me"
+        assertEquals(malformed, responseText(malformed).text)
+        val large = "**word**".repeat(5000)
+        assertEquals(large, responseText(large).text)
+    }
+
+    @Test fun partialIsNeverRecalledOrUsedToReachFurtherBack() {
+        val old = Turn("old", "old", "m")
+        val partial = Turn("ask", "incomplete", "m", partial = true)
+        val latest = Turn("next", "ok", "m")
+        for (mode in Recall.entries) {
+            val options = ReplyOptions(memory = mode)
+            assertTrue(options.history(listOf(old, partial), "more").isEmpty())
+            assertEquals(listOfNotNull(latest.takeUnless { mode == Recall.Off }),
+                options.history(listOf(old, partial, latest), "more"))
+        }
+    }
+
+    @Test fun partialLabelsSurviveSearchShareAndExport() {
+        val turn = Turn("ask", "unfinished", "local", partial = true)
+        val thread = ThreadLog(turns = listOf(turn), project = "example")
+        assertEquals("Partial answer", searchTurns(listOf(thread), "unfinished").single().field)
+        assertEquals("Partial answer\nunfinished", TextShare.answer(thread.id, 0, turn)?.text)
+        assertTrue(projectExport("example", listOf(thread)).bytes.decodeToString().contains("Partial answer\n  unfinished"))
+        assertEquals("unfinished", turn.copy(partial = false).labeledAnswer)
+    }
+
+    @Test fun fireRequiresAllVisibilityAndPowerConditions() {
+        assertTrue(runFire(true, true, false, false, 1f))
+        assertFalse(runFire(false, true, false, false, 1f))
+        assertFalse(runFire(true, false, false, false, 1f))
+        assertFalse(runFire(true, true, true, false, 1f))
+        assertFalse(runFire(true, true, false, BatteryMode.Auto.active(true), 1f))
+        assertFalse(runFire(true, true, false, false, 0f))
+    }
+
+    @Test fun clockTargetsRegularDeadlinesAndSkipsMissedSlots() {
+        // Synthetic vsync times, not measured frames. Wake a little before the next slot.
+        assertEquals(28L, fireDelayMillis(0L))
+        assertEquals(28L, fireDelayMillis(33_333_333L))
+        assertEquals(28L, fireDelayMillis(66_666_666L))
+        assertEquals(28L, fireDelayMillis(4_000_000_000L))
+        assertEquals(18L, fireDelayMillis(510_000_000L))
+        for (time in 0L..4_000_000_000L step 1_000_000L) assertTrue(fireDelayMillis(time) in 1L..33L)
+    }
+
+    @Test fun appearanceDefaultsAndRestoredPreferences() {
+        assertEquals(Appearance(false, false, true), Appearance.load(emptyMap<String, Any>()))
+        assertEquals(Appearance(true, true, false), Appearance.load(mapOf(
+            "reduceFire" to true, "largeChat" to true, "formatChat" to false)))
+    }
+
+    @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {
+        val raw = "# Read\n- **bold**\n```\n# code\n```\n![x](https://invalid.example) <img>"
+        val styled = responseText(raw)
+        assertEquals("Read\n• bold\n# code\n![x](https://invalid.example) <img>", styled.text)
+        assertTrue(styled.spanStyles.size >= 3)
+        assertTrue(styled.getLinkAnnotations(0, styled.length).isEmpty())
+        assertEquals("```\nunfinished", responseText("```\nunfinished").text)
+    }
+}

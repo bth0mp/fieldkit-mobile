@@ -19,7 +19,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1, val links: List<SourceLink> = emptyList())
+data class Turn(val question: String, val answer: String, val model: String, val reference: String = "", val excerpt: String = "", val details: String = "", val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(), val partial: Boolean = false)
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
     val title: String = "", val pinned: Boolean = false, val project: String = "")
 data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList())
@@ -269,9 +269,21 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         selectionGate.register(localIdle)
     }
     override fun onCleared() {
+        runCatching { running?.cancelProcess() }
         selectionGate.unregister(localIdle)
         getApplication<Application>().unregisterReceiver(powerChanges)
         super.onCleared()
+    }
+
+    internal var appearance by mutableStateOf(Appearance.load(prefs.all))
+        private set
+    internal fun applyAppearance(value: Appearance) {
+        appearance = value
+        prefs.edit {
+            putBoolean("reduceFire", value.reduced)
+            putBoolean("largeChat", value.large)
+            putBoolean("formatChat", value.formatted)
+        }
     }
 
     internal var options by mutableStateOf(ReplyOptions(
@@ -284,6 +296,12 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
     internal val activePreset get() = active?.preset(presets)
+
+    internal fun setBatteryMode(mode: BatteryMode) {
+        if (busy || options.battery == mode) return
+        options = options.copy(battery = mode)
+        prefs.edit { putString("battery", mode.name) }
+    }
 
     internal fun configure(value: ReplyOptions, model: LocalModel?, preset: ModelPreset?): Boolean {
         if (busy || value.instructions.length > 500 || active != model) return false
@@ -350,7 +368,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
                             val row = rows.getJSONObject(i)
                             Turn(row.getString("q"), row.getString("a"), row.getString("m"), row.optString("r"), row.optString("excerpt"), row.optString("details"), row.optInt("sourceCount", 1).coerceIn(1, 3),
-                                decodeLinks(row.optString("linksV1")))
+                                decodeLinks(row.optString("linksV1")), partial = row.optBoolean("partial", false))
                         }, rows.optJSONObject(0)?.optString("title").orEmpty(),
                             rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
                             rows.optJSONObject(0)?.optString("project").orEmpty())
@@ -614,9 +632,56 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelDownload() { transfer?.cancel() }
+    private var generation by mutableStateOf<PartialReplyChoice?>(null)
+    internal val canStop get() = generation != null
+    internal var stopped by mutableStateOf<PartialReplyChoice?>(null)
+        private set
+    internal var savingReply by mutableStateOf(false)
+        private set
+
     fun stop() {
+        val request = generation ?: return
+        if (!request.request(streaming)) return
+        generation = null
         job?.cancel()
         runCatching { running?.cancelProcess() }
+    }
+
+    private fun clearReply() {
+        generation = null
+        stopped = null
+        pending = ""
+        streaming = ""
+        savingReply = false
+    }
+
+    private fun publish(updated: ThreadLog) {
+        thread = updated
+        source = null
+        history = listOf(updated) + history.filterNot { it.id == updated.id }
+    }
+
+    internal fun resolveStop(request: PartialReplyChoice, keep: Boolean) {
+        if (request !== stopped) return
+        if (!keep) {
+            if (!request.discard()) return
+            draft = request.draft
+            clearReply()
+            return
+        }
+        val updated = request.beginKeep(thread) ?: return
+        savingReply = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { save(updated) }
+                publish(updated)
+                clearReply()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                request.saveFailed()
+                error = "Couldn’t save the partial answer. Check storage and try again."
+            } finally { savingReply = false }
+        }
     }
 
     private fun save(log: ThreadLog) {
@@ -624,13 +689,27 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
         log.turns.forEach { rows.put(JSONObject().put("q", it.question).put("a", it.answer).put("m", it.model).put("r", it.reference).put("excerpt", it.excerpt).put("details", it.details).put("sourceCount", it.sourceCount)
-            .put("linksV1", it.links.encodeLinks())) }
+            .put("linksV1", it.links.encodeLinks()).put("partial", it.partial)) }
         rows.getJSONObject(0).put("title", log.title).put("pinned", log.pinned).put("project", log.project)
+        val bytes = rows.toString().toByteArray()
         val stream = output.startWrite()
         try {
-            stream.write(rows.toString().toByteArray())
+            stream.write(bytes)
             output.finishWrite(stream)
         } catch (e: Exception) { output.failWrite(stream); throw e }
+        // AtomicFile can log a failed rename without throwing. Don't dismiss a Keep
+        // decision until the committed file matches, using a fixed-size read buffer.
+        if (!log.turns.last().partial) return
+        output.openRead().use { input ->
+            val buffer = ByteArray(8192)
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = input.read(buffer)
+                check(count > 0 && count <= bytes.size - offset)
+                for (i in 0 until count) check(buffer[i] == bytes[offset++])
+            }
+            check(input.read() == -1)
+        }
     }
 
     fun send() {
@@ -659,8 +738,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val (settings, prompt, recalled) = plan
         val start = android.os.SystemClock.elapsedRealtime()
         historyJump = null
+        val request = PartialReplyChoice(draft, model.name, ref)
+        generation = request
         pending = question; draft = ""; streaming = ""
         job = viewModelScope.launch {
+            var published = false
             try {
                 val answer = withContext(Dispatchers.Default) {
                     if (model.isGgufChat()) return@withContext model.replyGguf(root, settings, recalled, prompt) { streaming = it }
@@ -680,6 +762,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                             running = chat
                             val text = StringBuilder()
                             try {
+                                ensureActive()
                                 chat.sendMessageAsync(prompt).collect { chunk ->
                                     ensureActive()
                                     text.append(chunk.toString())
@@ -690,6 +773,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+                ensureActive()
+                generation = null
+                savingReply = true
                 success(model)
                 val seconds = (android.os.SystemClock.elapsedRealtime() - start) / 100
                 val summary = "${seconds / 10}.${seconds % 10} s  ·  ${recalled.size} of ${thread.turns.size} prior turns used" +
@@ -697,22 +783,33 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     if (limited) "  ·  Battery mode" else ""
                 val updated = thread.copy(turns = thread.turns + Turn(question, answer, model.name,
                     ref?.title.orEmpty(), ref?.body.orEmpty().take(950), summary, ref?.sourceCount ?: 1, ref?.links.orEmpty()))
-                thread = updated; source = null
-                history = listOf(updated) + history.filterNot { it.id == updated.id }
                 withContext(NonCancellable + Dispatchers.IO) {
                     try { save(updated) } catch (_: Exception) { error = "This chat could not be saved on your phone." }
                 }
+                publish(updated)
+                published = true
             } catch (e: CancellationException) {
-                draft = question; throw e
+                throw e
             } catch (_: LinkageError) {
-                draft = question; error = "The local chat engine isn’t available on this phone. Try another model."
+                if (!request.requested) error = "The local chat engine isn’t available on this phone. Try another model."
             } catch (e: Exception) {
+                // Native cancellation can also surface as an ordinary engine exception.
+                ensureActive()
                 android.util.Log.w("FieldkitChat", "Local inference: ${e.javaClass.simpleName}")
                 error = if (model.isGgufChat() && e is IllegalArgumentException)
                     "Too much context. Shorten the question or reduce chat memory."
                 else "The model couldn’t reply. Try a shorter message or a different model."
-                draft = question
-            } finally { pending = ""; streaming = "" }
+            } finally {
+                generation = null
+                val partial = request.partial
+                if (partial != null) {
+                    streaming = partial.answer
+                    stopped = request
+                } else {
+                    if (!published) draft = request.draft
+                    clearReply()
+                }
+            }
         }
     }
 }
