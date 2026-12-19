@@ -63,3 +63,35 @@ dependencies {
     testRuntimeOnly("com.github.luben:zstd-jni:1.5.7-6@jar")
 
 }
+
+// Local full gate for the unit tests. Every fixture must point at something real, and no test may be skipped.
+val fixtureFiles = listOf("ZIM_SAMPLE")
+val fixtureFolders = listOf("FIELDKIT_GGUF_FIXTURES", "FIELDKIT_VISION_FIXTURES", "FIELDKIT_CPU_DIR")
+val verifyFixtures by tasks.registering {
+    doFirst {
+        val missing = fixtureFiles.filterNot { File(System.getenv(it).orEmpty()).isFile } +
+            fixtureFolders.filterNot { name -> File(System.getenv(name).orEmpty()).let { it.isDirectory && !it.list().isNullOrEmpty() } }
+        if (missing.isNotEmpty()) {
+            throw GradleException("fullTest needs these fixtures set to a real file or folder: ${missing.joinToString(", ")}")
+        }
+    }
+}
+val checkNoSkips by tasks.registering {
+    doLast {
+        val results = layout.buildDirectory.dir("test-results/testDebugUnitTest").get().asFile
+        val skipped = results.listFiles().orEmpty().filter { it.name.startsWith("TEST-") && it.name.endsWith(".xml") }
+            .sumOf { file -> Regex("<testsuite [^>]*?skipped=\"(\\d+)\"").find(file.readText())?.groupValues?.get(1)?.toInt() ?: 0 }
+        if (skipped > 0) throw GradleException("fullTest: $skipped test(s) were skipped. A fixture is probably missing or unreadable.")
+    }
+}
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach { mustRunAfter(verifyFixtures) }
+tasks.named("checkNoSkips") { mustRunAfter("testDebugUnitTest") }
+val fullTest by tasks.registering {
+    group = "verification"
+    description = "Runs every unit test with all fixtures. Fails if a fixture is missing or any test is skipped."
+    dependsOn(verifyFixtures, "testDebugUnitTest", checkNoSkips)
+}
+gradle.taskGraph.whenReady {
+    // A full run must execute the tests, not reuse results from an earlier run with other fixtures.
+    if (hasTask(":app:fullTest")) tasks.named("testDebugUnitTest") { outputs.upToDateWhen { false } }
+}
