@@ -2,6 +2,7 @@ package com.bth0mp.fieldkit.mobile
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PdfReaderTest {
@@ -11,5 +12,11 @@ class PdfReaderTest {
         assertEquals(25..30, pdfGroup(25, 30))
         assertNull(pdfGroup(31, 30))
         assertNull(pdfGroup(0, 30))
+    }
+
+    @Test fun zoomRendersAgainAtTheScanEdgeAndFitStaysAtTheReaderSize() {
+        assertEquals(PDF_EDGE, pdfEdge(false))
+        assertEquals(SCAN_EDGE, pdfEdge(true))
+        assertTrue(pdfEdge(true) <= SCAN_EDGE)
     }
 }

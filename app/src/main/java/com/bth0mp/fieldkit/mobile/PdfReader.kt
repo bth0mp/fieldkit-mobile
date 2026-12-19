@@ -29,6 +29,12 @@ private object LocalPdf : ActivityResultContracts.OpenDocument() {
 // The group of pages that one Find tap searches, starting at the cursor. Null at the end of the document.
 internal fun pdfGroup(cursor: Int, count: Int): IntRange? = if (cursor in 1..count) pdfRange(cursor, count) else null
 
+// Zoom renders the page again at the scan edge. A larger render would hold more pixels than older phones
+// can spare, and every pixel passes through the page service's pipe.
+internal const val PDF_ZOOM_EDGE = SCAN_EDGE
+
+internal fun pdfEdge(enlarged: Boolean) = if (enlarged) PDF_ZOOM_EDGE else PDF_EDGE
+
 internal class PdfFound(val pages: IntRange, val hits: List<PdfHit>)
 
 // Private reader values that must survive rotation and page changes. LibraryModel holds one instance.
@@ -195,13 +201,13 @@ private fun ColumnScope.PdfPages(state: PdfReaderState, book: PdfBook, compariso
     val context = LocalContext.current.applicationContext
     var number by remember { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
-    key(number, retry) {
+    var enlarged by remember { mutableStateOf(false) }
+    key(number, retry, enlarged) {
         var page by remember { mutableStateOf<PdfResult?>(null) }
         var failed by remember { mutableStateOf(false) }
         var jump by remember { mutableStateOf("") }
-        var enlarged by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
-            try { page = requestPdf(context, book, number) }
+            try { page = requestPdf(context, book, number, edge = pdfEdge(enlarged)) }
             catch (_: Exception) { ensureActive(); failed = true }
             catch (_: OutOfMemoryError) { failed = true }
         }
