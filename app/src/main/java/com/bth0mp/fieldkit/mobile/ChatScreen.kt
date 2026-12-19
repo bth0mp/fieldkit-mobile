@@ -19,9 +19,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 
 val Rule = Color(0xff29292f)
 val Soft = Color(0xff201f27)
@@ -84,7 +81,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     var imageMenu by remember { mutableStateOf(false) }
     var photo by remember(vm.thread.id) { mutableStateOf(false) }
     if (photo) PhotoDialog(vm) { photo = false }
-    if (showMic) DictationDialog(vm) { showMic = false }
+    // Interrupted generation belongs to the chat's partial-answer prompt, not a second mic dialog.
+    if (showMic && vm.stopped != null) LaunchedEffect(vm.stopped) { showMic = false }
+    else if (showMic) DictationDialog(vm) { showMic = false }
     if (controls) ReplyControls(vm) { controls = false }
     val work = vm.work
     var starting by remember(work) { mutableStateOf(false) }
@@ -146,7 +145,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         }
     } else {
         val jump = vm.historyJump
-        val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent, showMic) { SpeechControls(vm) }
+        val readAnswer = key(vm.thread.id, turns, vm.busy, vm.recent, showMic) { SpeechControls() }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 18.dp)) {
             itemsIndexed(turns) { index, turn ->
                 if (index == jump) Text("Search result  ·  Turn ${index + 1}", color = Violet, fontSize = 13.sp)
@@ -195,7 +194,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", Modifier.clearAndSetSemantics {}, color = Quiet, maxLines = 1); inner() }
                 })
-            Action(Mark.Mic, "Dictate", vm.engineIdle) {
+            Action(Mark.Mic, "Dictate or start a voice session", vm.engineIdle) {
                 focus.clearFocus()
                 showMic = true
             }
@@ -255,45 +254,10 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, appeara
 }
 
 @Composable
-private fun SpeechControls(vm: ChatModel): (String) -> Unit {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+private fun SpeechControls(): (String) -> Unit {
     var pending by remember { mutableStateOf<String?>(null) }
-    var session by remember { mutableStateOf<SpeechSession?>(null) }
-    fun stop() {
-        pending = null
-        session?.stop()
-        session = null
-    }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) stop()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); stop() }
-    }
-    // Keep Stop reachable even when the answer scrolls out of the lazy list.
-    if (session != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Reading aloud", Modifier.weight(1f), color = Quiet)
-        TextButton(onClick = { stop() }) { Text("Stop") }
-    }
-    pending?.let { answer ->
-        AlertDialog(onDismissRequest = { pending = null }, title = { Text("Read this answer aloud?") },
-            text = { Text("Your phone’s installed system voice engine will receive this answer’s text. Fieldkit only uses voices marked as installed and offline.") },
-            confirmButton = { TextButton(onClick = {
-                pending = null
-                if (lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    val reader = SpeechSession(answer) { error ->
-                        session = null
-                        if (error != null) vm.error = error
-                    }
-                    session = reader
-                    reader.start(context)
-                }
-            }) { Text("Read aloud") } },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
-    }
-    return { answer -> stop(); pending = answer }
+    pending?.let { answer -> SpeechDialog(answer, false) { pending = null } }
+    return { answer -> pending = answer }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

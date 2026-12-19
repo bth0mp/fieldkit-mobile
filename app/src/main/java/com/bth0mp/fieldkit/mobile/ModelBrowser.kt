@@ -334,7 +334,10 @@ private fun ModelRow(vm: ChatModel, model: LocalModel, title: String, choose: ()
 @Composable
 private fun SystemVoice() {
     val context = LocalContext.current
+    var testing by remember { mutableStateOf(false) }
+    if (testing) SpeechDialog("This is Fieldkit’s offline voice test.", true) { testing = false }
     Section("Read aloud")
+    TextButton({ testing = true }) { Text("Test offline voice") }
     Text("Read aloud uses your Android voice engine. Install an offline voice for your language, then tap Read aloud under an answer.",
         color = Quiet, fontSize = 14.sp)
     TextButton({

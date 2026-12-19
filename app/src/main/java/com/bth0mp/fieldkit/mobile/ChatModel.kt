@@ -146,7 +146,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val text = withContext(Dispatchers.Default) {
             check(checkModel(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
             ensureActive()
-            NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm).decodeToString().trim()
+            val decoding = coroutineContext.job
+            val bytes = NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm) { !decoding.isActive }
+            ensureActive()
+            bytes.decodeToString().trim()
         }
         if (text.isNotEmpty()) success(voiceModel)
         return text
@@ -736,6 +739,19 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val model = active ?: run { models = ModelTab.Text; return }
         if (!canRun(model)) return
         startReply(model)
+    }
+
+    internal fun stopVoiceReply(expected: Job) {
+        if (job === expected && expected.isActive) stop()
+    }
+
+    // Only the visible chat, with no attachments or navigation to model setup.
+    internal fun voiceReply(threadId: String, expected: String): Job? {
+        if (thread.id != threadId || draft != expected || source != null || active == null ||
+            !engineIdle || organizing || importing || expected.isBlank() || expected.length > 1500) return null
+        val previous = job
+        send()
+        return job?.takeUnless { it === previous }
     }
 
     internal fun sendWaiting(home: HomeComposer, model: LocalModel): Boolean = home.deliver(model, active) { text, guide ->

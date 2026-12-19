@@ -12,7 +12,13 @@ final class NativeCpu {
     static native void trial(Runnable body);
     static native boolean retained();
     static native long residentBytes();
-    static native byte[] transcribe(String file, short[] pcm);
+    static byte[] transcribe(String file, short[] pcm) {
+        return transcribe(file, pcm, () -> false);
+    }
+    static byte[] transcribe(String file, short[] pcm, java.util.function.BooleanSupplier cancelled) {
+        return decodeSpeech(file, pcm, cancelled);
+    }
+    private static native byte[] decodeSpeech(String file, short[] pcm, java.util.function.BooleanSupplier cancelled);
     static native void describe(String file, String projector, byte[] rgb, int width, int height,
                                 byte[] question, Sink sink);
     private NativeCpu() {}

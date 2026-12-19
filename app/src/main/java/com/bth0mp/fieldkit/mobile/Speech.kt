@@ -3,6 +3,24 @@ package com.bth0mp.fieldkit.mobile
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
+internal fun sameSpeechEngine(confirmed: String?, current: String?) =
+    !confirmed.isNullOrBlank() && confirmed == current
+
+// Public Android TTS APIs can fall back and do not expose the bound package.
+// Confirm the entire set, not just the preferred engine. Recheck for every chunk.
+internal data class SpeechRecipients(val preferred: String, val packages: Set<String>) {
+    val disclosure get() = if (packages.size == 1) "Android speech engine: $preferred."
+        else "Android may use $preferred or a fallback: ${(packages - preferred).sorted().joinToString()}."
+
+    fun permits(current: SpeechRecipients?, default: String?, installed: List<String>) =
+        current == this && sameSpeechEngine(preferred, default) && packages == installed.toSet()
+}
+
+internal fun speechRecipients(preferred: String?, installed: List<String>): SpeechRecipients? {
+    if (preferred.isNullOrBlank() || preferred !in installed || installed.any { it.isBlank() }) return null
+    return SpeechRecipients(preferred, installed.toSet())
+}
+
 internal data class SpeechVoice(val locale: Locale, val network: Boolean) {
     @Suppress("DEPRECATION")
     fun usable(requested: Locale, availability: Int, features: Set<String> = emptySet()): Boolean =
