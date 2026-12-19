@@ -8,7 +8,7 @@ internal fun passageLabel(included: Boolean) = if (included) "Passages only · n
 // Match the UTF-8 reader's limit. Reject rather than silently losing a turn or splitting a code point.
 private const val TRANSCRIPT_LIMIT = 1_000_000
 internal fun ThreadLog.transcript(withSources: Boolean = false): ByteArray {
-    require(turns.isNotEmpty())
+    require(!temporary && turns.isNotEmpty())
     val text = StringBuilder()
     fun line(value: String) {
         require(value.length < TRANSCRIPT_LIMIT - text.length && '\u0000' !in value)

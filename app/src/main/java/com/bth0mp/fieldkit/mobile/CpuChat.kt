@@ -7,12 +7,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
 // The pinned instruction models use ChatML. Never interpret a delimiter from a source as a role.
-internal fun chatMl(system: String, history: List<Turn>, prompt: String) = buildString {
+internal fun ReplyOptions.chatInput(history: List<Turn>, prompt: String) =
+    chatMl(instructions.takeUnless { omitSystem }, history, prompt)
+
+internal fun chatMl(system: String?, history: List<Turn>, prompt: String) = buildString {
     fun message(role: String, body: String) {
         append("<|im_start|>").append(role).append('\n')
         append(body.replace("<|", "< |")).append("<|im_end|>\n")
     }
-    message("system", system.ifBlank { "You are a helpful assistant." })
+    if (system != null) message("system", system.ifBlank { "You are a helpful assistant." })
     history.forEach { message("user", it.question); message("assistant", it.answer) }
     message("user", prompt)
     append("<|im_start|>assistant\n")
@@ -50,7 +53,7 @@ internal fun LocalModel.runVerified(root: File, options: ReplyOptions, history: 
     check(isGgufChat() && checkModel(root, this) { task.ensureActive() } == ModelCheck.Verified)
     task.ensureActive()
     val buffer = ByteArrayOutputStream()
-    val code = NativeCpu.generate(location(root).absolutePath, chatMl(options.instructions, history, prompt),
+    val code = NativeCpu.generate(location(root).absolutePath, options.chatInput(history, prompt),
         limit, options.style.heat?.toFloat() ?: 0.0f, options.repetition.factor, trial) { piece ->
         if (task.isActive && piece.isNotEmpty()) {
             buffer.write(piece)

@@ -36,6 +36,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
     private var review: CompletableDeferred<Unit>? = null
     val allowed get() = ContextCompat.checkSelfPermission(context, RECORD) == PackageManager.PERMISSION_GRANTED
     val blocked get() = when {
+        vm.temporary || vm.reviewing || vm.thread.id != thread -> "Chat changed. End this session."
         !conversation -> null
         model == null || model != vm.active -> "Choose a local chat model in Chats first."
         vm.source != null -> "Detach the passage first, or dictate into your draft instead."
@@ -90,7 +91,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
                     ensureActive()
                     if (!foreground() || !allowed || turns.ticket != id || vm.active != model) break
                     val index = vm.thread.turns.size
-                    val pending = vm.voiceReply(thread, draft)
+                    val pending = vm.voiceReply(thread, draft, turns, id)
                     if (pending == null) { status = "Couldn’t start local chat. Draft kept."; break }
                     try { pending.join() } finally { vm.stopVoiceReply(pending) }
                     ensureActive()
@@ -139,6 +140,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
+    if (vm.temporary) return
     val context = LocalContext.current
     val run = remember(vm.thread.id) { VoiceRun(vm, context) }
     val turns = run.turns
@@ -169,6 +171,7 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 })
                 if (run.status.isNotBlank()) Text(run.status)
                 if (idle && !run.conversation) TextButton({ run.conversation = true; run.status = "" }) { Text("Voice session") }
+                if (run.conversation) Text("Voice sends directly to this chat and saves the exchange. It uses reply settings and instructions, plus recent exchanges when memory is on. No attachments or saved facts are added. Earlier replies may repeat facts. End to choose context in Chats.")
                 if (idle && run.conversation) {
                     run.blocked?.let { Text(it) } ?: Column {
                         Text("Review before sending to this chat. Audio stays in memory.")

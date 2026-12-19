@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.viewModelScope
 
 val Rule = Color(0xff29292f)
 val Soft = Color(0xff201f27)
@@ -90,15 +91,25 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
         vm.open(discard = work)
     }
+    var ending by remember(vm.temporary) { mutableStateOf(false) }
+    var historyAfter by remember { mutableStateOf(false) }
+    var newAfter by remember { mutableStateOf(false) }
+    fun end(history: Boolean = false, fresh: Boolean = false) { historyAfter = history; newAfter = fresh; ending = true }
+    if (ending) EndTemporary(vm, { ending = false }) {
+        if (newAfter) vm.open() else vm.recent = historyAfter
+    }
+    if (vm.temporary) vm.stopped?.let { StopChoice(vm, it) }
+    if (vm.reviewing) vm.active?.let { ReplyPreview(vm, it) }
+    if (!vm.temporary) vm.memoryPanel?.let { panel -> key(panel) { panel.Show(vm.viewModelScope) { vm.showMemory(null) } } }
     val project = vm.thread.project
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val largeType = LocalDensity.current.fontScale > 1.25f
     if (!typing && !(compact && vm.busy)) Column(
         Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
     ) {
-        Heading("Chats") {
-            Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
-            Box {
+        Heading(if (vm.temporary) "Temporary" else "Chats") {
+            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
+            if (!vm.temporary) Box {
                 Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
                 DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
                     DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
@@ -107,9 +118,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
                     DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
                 }
             }
-            Action(Mark.History, "Chat history", !vm.busy) { vm.recent = true }
-            Action(Mark.Compose, "New chat", !vm.busy && !vm.organizing && (turns.isNotEmpty() || work.occupied)) {
-                if (work.occupied) starting = true else vm.open()
+            Action(Mark.History, "Chat history", !vm.busy) { if (vm.temporary) end(true) else vm.recent = true }
+            Action(Mark.Compose, "New chat", !vm.busy && !vm.organizing && (vm.temporary || turns.isNotEmpty() || work.occupied)) {
+                if (vm.temporary) end(fresh = true) else if (work.occupied) starting = true else vm.open()
             }
         }
         Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
@@ -133,6 +144,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
                 Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        ChatContextBar(vm) { end() }
     }
     if (turns.isEmpty() && !vm.busy) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -183,22 +195,24 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         }
         return
     }
-    if (vm.rendering) TextButton(onClick = images) { Text("Creating image…") }
+    if (vm.rendering && !vm.temporary) TextButton(onClick = images) { Text("Creating image…") }
     if (vm.draft.length > 1500) Text("Limit: 1,500 characters", color = Violet, maxLines = 1)
     val tight = compact || typing || largeType
     Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
         modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(5.dp).semantics { isTraversalGroup = true }, verticalAlignment = Alignment.Bottom) {
-            if (project.isBlank()) Action(Mark.Book, "Search library", !vm.busy, library)
+            if (vm.temporary) Spacer(Modifier.width(14.dp))
+            else if (project.isBlank()) Action(Mark.Book, "Search library", !vm.busy, library)
             else key(vm.thread.id, project) { ProjectFilesButton(vm, books, project) }
-            androidx.compose.foundation.text.BasicTextField(vm.draft, { if (!vm.busy) vm.draft = it },
+            androidx.compose.foundation.text.BasicTextField(vm.draft, { if (!vm.busy && !vm.reviewing && vm.thread.id == work.id) vm.draft = it },
                 Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Chat message" }
                     .padding(vertical = if (tight) 5.dp else 13.dp),
-                maxLines = if (tight) 1 else 3, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                maxLines = if (tight) 1 else 3, readOnly = vm.organizing || vm.reviewing,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", Modifier.clearAndSetSemantics {}, color = Quiet, maxLines = 1); inner() }
                 })
-            Action(Mark.Mic, "Dictate or start a voice session", vm.engineIdle) {
+            if (!vm.temporary) Action(Mark.Mic, "Dictate or start a voice session", vm.engineIdle && !vm.reviewing) {
                 focus.clearFocus()
                 showMic = true
             }
@@ -214,9 +228,15 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
 }
 
 @Composable
+private fun ChatText(temporary: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (temporary) Box(modifier) { content() } else SelectionContainer(modifier, content)
+}
+
+@Composable
 private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: ChatModel, index: Int = -1,
                      generating: Boolean = false, actions: @Composable () -> Unit = {}) {
     val appearance = vm.appearance
+    val temporary = vm.temporary
     val body = chatBodyStyle(appearance.large)
     Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
         var reading by rememberSaveable(turn.question, turn.reference) { mutableStateOf(false) }
@@ -229,8 +249,8 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: Cha
                 Text("Sources · ${turn.reference}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading) SourceDialog(turn, books, notes, vm, index) { reading = false }
-        SelectionContainer(Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
+        if (reading && !temporary && !vm.reviewing) SourceDialog(turn, books, notes, vm, index) { reading = false }
+        ChatText(temporary, Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
         if (turn.passagesOnly) {
             Text(passageLabel(true), color = Violet, modifier = Modifier.semantics { heading() })
             PassageCards(turn)
@@ -248,7 +268,7 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: Cha
             Box(Modifier.clearAndSetSemantics { contentDescription = "Reply in progress" }) {
                 Text(turn.answer, style = body)
             }
-        } else SelectionContainer {
+        } else ChatText(temporary) {
             if (appearance.formatted) Text(remember(turn.answer) { responseText(turn.answer) }, style = body)
             else Text(turn.answer, style = body)
         }
@@ -282,14 +302,18 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
     if (turn.details.isNotBlank()) Text(turn.details, color = Quiet, fontSize = 12.sp, lineHeight = 16.sp)
+    if (vm.temporary || vm.reviewing) return
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (vm.thread.project.isNotBlank()) TextButton({
+            vm.showMemory(MemoryPanel(vm.thread.project, turn.question + "\n\n" + turn.labeledAnswer))
+        }, enabled = !vm.busy && !vm.organizing) { Text("Remember in this project") }
         TextButton(onClick = { readAnswer(turn.labeledAnswer) }, enabled = !vm.busy && turn.answer.isNotBlank()) {
             Text("Read aloud")
         }
         CompositionLocalProvider(LocalContentColor provides Quiet) {
             TextShareAction("Share answer", !vm.busy && turn.answer.isNotBlank()) {
                 val thread = vm.thread
-                if (vm.busy || thread.turns.getOrNull(index) != turn) null
+                if (vm.busy || thread.temporary || thread.turns.getOrNull(index) != turn) null
                 else TextShare.answer(thread.id, index, turn)
             }
             Action(Mark.Copy, "Copy answer") {
@@ -307,7 +331,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             title = { Text(if (retry) "Retry in new chat?" else "Edit in new chat?") },
             text = { Text("Destination: ${vm.thread.project.ifEmpty { "No project" }}. " +
                 "Keep the original chat and copy earlier turns. Only eligible saved passages are attached." +
-                if (retry) " Send this question to ${vm.active?.name} now." else " Review the question before sending it.") },
+                if (retry) " Review context before sending to ${vm.active?.name}." else " Review the question before sending it.") },
             confirmButton = { TextButton({
                 prompt = null
                 if (vm.thread.turns.getOrNull(index) === turn) {
@@ -323,8 +347,8 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatSheets(vm: ChatModel, books: LibraryModel) {
-    vm.stopped?.let { StopChoice(vm, it) }
-    if (vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
+    if (!vm.temporary) vm.stopped?.let { StopChoice(vm, it) }
+    if (!vm.temporary && !vm.reviewing && vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             History(vm, books)
@@ -379,7 +403,14 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
         if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {
-            if (selected != null) key(selected) { ProjectExportAction(vm, books, selected) }
+            if (selected != null) key(selected) {
+                Row {
+                    TextButton({ vm.recent = false; vm.showMemory(MemoryPanel(selected)) }, enabled = !vm.organizing) {
+                        Text("Review memory")
+                    }
+                    Column(Modifier.weight(1f)) { ProjectExportAction(vm, books, selected) }
+                }
+            }
             LazyColumn { items(logs, key = { it.id }) { log ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { choose(log, null) }.heightIn(min = 48.dp).padding(vertical = 8.dp)) {

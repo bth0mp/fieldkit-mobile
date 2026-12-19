@@ -36,7 +36,7 @@ internal fun ProjectFilesButton(vm: ChatModel, books: LibraryModel, project: Str
         } else {
             EvidenceSheet(question.trim(), books, emptyList(), vm.active != null, { search = null }, selection) { passage ->
                 if (vm.thread.id == id && vm.thread.project == project && vm.draft == question &&
-                    vm.source == null && !vm.busy && !vm.organizing && selection.allows(passage)) {
+                    !vm.temporary && !vm.reviewing && vm.source == null && !vm.busy && !vm.organizing && selection.allows(passage)) {
                     vm.source = passage
                 } else vm.error = "The chat or selection changed. Nothing attached."
                 open = false

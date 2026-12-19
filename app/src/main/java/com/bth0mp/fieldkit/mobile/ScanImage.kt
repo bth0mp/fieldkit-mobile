@@ -89,7 +89,7 @@ internal suspend fun Context.scanPhoto(uri: Uri): ScanDraft {
         }
         src.recycle()
         currentCoroutineContext().ensureActive()
-        return image.scanDraft(ScanPage("Manual", image.width, image.height, "Photo", emptyList()))
+        return image.scanDraft(photoPage(image.width, image.height))
     } finally { copy.delete() }
 }
 
