@@ -23,6 +23,7 @@ data class Note(val id: Long, val text: String, val revision: Long = 0, val pinn
 
 internal const val NOTE_LIMIT = 100
 private const val NOTEBOOK_FILE = "notebook.db"
+private const val UNAVAILABLE_MESSAGE = "Could not access your notebook. Check free space and try again."
 
 // A corrupt file is kept and reported. A file from a newer app is refused and left unchanged.
 // Anything else is shown as unavailable, so Retry can try again.
@@ -249,13 +250,16 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         if (problem != NotebookProblem.Damaged) return
         change({
             store.close()
-            val moved = setAsideNotebook(getApplication<Application>().getDatabasePath(NOTEBOOK_FILE))
-            Triple(moved.firstOrNull()?.name, store.read(), store.checkpoint())
-        }, { problem = notebookProblem(it) }) { (name, list, saved) ->
+            val name = setAsideNotebook(getApplication<Application>().getDatabasePath(NOTEBOOK_FILE)).firstOrNull()?.name
+            // A read error is kept apart, so the kept name is still shown when the new notebook cannot be opened.
+            name to runCatching { store.read() to store.checkpoint() }
+        }, { problem = notebookProblem(it) }) { (name, opened) ->
             kept = name
-            notes = list
-            checkpoint = saved
-            problem = null
+            opened.onSuccess { (list, saved) ->
+                notes = list
+                checkpoint = saved
+                problem = null
+            }.onFailure { problem = notebookProblem(it) }
         }
     }
 
@@ -470,19 +474,32 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissError() { error = null }
 
-    private fun <T> change(operation: () -> T, failure: (SQLiteException) -> Unit = {
-        error = "Could not access your notebook. Check free space and try again."
-    }, success: (T) -> Unit) {
+    // A corrupt or newer file opens the repair panel at once. Any other error keeps the message.
+    private fun reportFailure(reason: SQLiteException) {
+        val found = notebookProblem(reason)
+        if (found == NotebookProblem.Unavailable) error = UNAVAILABLE_MESSAGE else {
+            problem = found
+            notes = null
+        }
+    }
+
+    private fun <T> change(operation: () -> T, failure: (SQLiteException) -> Unit = { reportFailure(it) },
+                           success: (T) -> Unit) {
         if (busy) return
         busy = true
         error = null
         viewModelScope.launch {
             try {
                 success(withContext(Dispatchers.IO) { operation() })
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SQLiteException) {
                 failure(e)
             } catch (_: IOException) {
-                error = "Could not access your notebook. Check free space and try again."
+                error = UNAVAILABLE_MESSAGE
+            } catch (_: IllegalStateException) {
+                // A store closed during a write is not a crash. The message is the same as for any other access error.
+                error = UNAVAILABLE_MESSAGE
             } finally {
                 busy = false
             }
