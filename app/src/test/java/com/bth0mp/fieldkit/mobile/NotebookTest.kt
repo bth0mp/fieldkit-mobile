@@ -122,6 +122,19 @@ class NotebookTest {
         assertTrue(setAsideNotebook(database).isEmpty())
     }
 
+    @Test fun stoppingTheAppWritesOnlyAChangedSavableEditAndNeverReplacesASavedDraft() {
+        val saved = Note(5, "valve\nstep")
+        val draft = EditorDraft(5, 0, "valve\nstep\nnew")
+        assertTrue(stopWritesDraft(saved, saved.text + "\nnew", null))
+        assertFalse(stopWritesDraft(saved, saved.text, null))
+        assertFalse(stopWritesDraft(saved, saved.text + "\nnew", draft))
+        assertFalse(stopWritesDraft(saved, " \n ", null))
+        assertFalse(stopWritesDraft(saved, null, null))
+        assertFalse(stopWritesDraft(saved, "x".repeat(MAX_LENGTH + 1), null))
+        assertTrue(stopWritesDraft(null, "new note", null))
+        assertFalse(stopWritesDraft(null, "", null))
+    }
+
     @Test fun importsNeedRoomForEveryNoteAtOnce() {
         assertTrue(roomFor(0, 100))
         assertTrue(roomFor(99, 1))

@@ -38,6 +38,10 @@ internal fun notebookProblem(error: Throwable): NotebookProblem = when (error) {
 
 internal fun roomFor(current: Int, incoming: Int) = incoming in 1..(NOTE_LIMIT - current)
 
+// On stop, an unsaved change is written only if that replaces no saved draft. An unchanged note is never written.
+internal fun stopWritesDraft(note: Note?, body: String?, saved: EditorDraft?) =
+    saved == null && body != null && body != note?.text.orEmpty() && canSave(body)
+
 // The database and its journal files move aside together. Nothing is deleted.
 internal fun setAsideNotebook(database: File): List<File> = listOf("", "-wal", "-shm", "-journal")
     .map { File(database.path + it) }
@@ -267,6 +271,17 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
                     selected = null
                 }
             }
+        }
+    }
+
+    // Called when the app stops. The editor stays open, so the text is still there on return.
+    internal fun keepOnStop() {
+        val text = draft ?: return
+        val note = selected
+        val expected = checkpoint
+        if (busy || notes == null || transfer != null || previous != null || !stopWritesDraft(note, text, expected)) return
+        change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
+            if (saved == null) error = conflict else checkpoint = saved
         }
     }
 

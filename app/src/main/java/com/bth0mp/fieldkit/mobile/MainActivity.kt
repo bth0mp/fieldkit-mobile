@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             if (!chat.importing) chat.cancelDownload()
             books.pauseIndex()
+            model.keepOnStop()
         }
         super.onStop()
     }
