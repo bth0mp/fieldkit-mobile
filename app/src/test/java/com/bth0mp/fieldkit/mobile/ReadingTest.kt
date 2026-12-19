@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import androidx.compose.ui.text.font.FontStyle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -109,6 +110,24 @@ class ReadingTest {
         assertEquals(Appearance(false, false, true), Appearance.load(emptyMap<String, Any>()))
         assertEquals(Appearance(true, true, false), Appearance.load(mapOf(
             "reduceFire" to true, "largeChat" to true, "formatChat" to false)))
+    }
+
+    @Test fun nestedBulletsNumberedItemsAndItalicsFormatAndUnbalancedMarkersStayAsTyped() {
+        assertEquals("  • sub item", responseText("  - sub item").text)
+        assertEquals("    • deeper", responseText("    * deeper").text)
+        assertEquals("1. first\n2) second", responseText("1. first\n2) second").text)
+        assertEquals("  3. nested", responseText("  3. nested").text)
+        assertEquals("1. Step one", responseText("1. **Step** one").text)
+        assertEquals("2024. was a year", responseText("2024. was a year").text)
+        val styled = responseText("Use *this* word")
+        assertEquals("Use this word", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
+        assertEquals("*open only", responseText("*open only").text)
+        assertEquals("**bold open", responseText("**bold open").text)
+        assertEquals("`code open", responseText("`code open").text)
+        assertEquals("price 2 * 3 * 4", responseText("price 2 * 3 * 4").text)
+        assertEquals("a * b *", responseText("a * b *").text)
+        assertEquals("• bold and soft", responseText("- **bold** and *soft*").text)
     }
 
     @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {

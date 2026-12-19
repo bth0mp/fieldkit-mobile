@@ -59,6 +59,27 @@ internal fun resumesFollowing(wasSending: Boolean, sending: Boolean): Boolean = 
 private val strong = SpanStyle(fontWeight = FontWeight.Bold)
 private val code = SpanStyle(fontFamily = FontFamily.Monospace)
 private val title = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.12.em)
+private val italic = SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+
+// Length through the list marker ("- ", "* ", "1. " or "1) ") after any indent, or 0 for a plain line.
+private fun listMarkerEnd(line: String): Int {
+    val indent = line.length - line.trimStart(' ').length
+    if (line.startsWith("- ", indent) || line.startsWith("* ", indent)) return indent + 2
+    val digits = line.substring(indent).takeWhile { it.isDigit() }.length
+    val mark = line.getOrNull(indent + digits)
+    val spaced = line.getOrNull(indent + digits + 1) == ' '
+    return if (digits in 1..3 && (mark == '.' || mark == ')') && spaced) indent + digits + 2 else 0
+}
+
+// The closing star of an italic span is not after a space and not beside another star.
+private fun closingItalic(line: String, from: Int): Int {
+    var j = line.indexOf('*', from)
+    while (j > 0) {
+        if (line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') return j
+        j = line.indexOf('*', j + 1)
+    }
+    return -1
+}
 
 // Presentation only. No HTML, URI handlers, image requests or regex backtracking.
 internal fun responseText(raw: String): AnnotatedString {
@@ -85,17 +106,24 @@ internal fun responseText(raw: String): AnnotatedString {
                 continue
             }
             var i = 0
-            if (line.startsWith("- ") || line.startsWith("* ")) { append("• "); i = 2 }
+            val listEnd = listMarkerEnd(line)
+            if (listEnd > 0) {
+                val indent = line.length - line.trimStart(' ').length
+                append(" ".repeat(indent))
+                if (line[indent] == '-' || line[indent] == '*') append("• ") else append(line.substring(indent, listEnd))
+                i = listEnd
+            }
             while (i < line.length) {
                 val marker = when {
                     line[i] == '`' -> "`"
                     line.startsWith("**", i) -> "**"
+                    line[i] == '*' && (line.getOrNull(i + 1) ?: ' ') != ' ' -> "*"
                     else -> { append(line[i++]); continue }
                 }
                 val start = i + marker.length
-                val end = line.indexOf(marker, start)
+                val end = if (marker == "*") closingItalic(line, start) else line.indexOf(marker, start)
                 if (end <= start) { append(marker); i = start; continue }
-                withStyle(if (marker == "`") code else strong) { append(line.substring(start, end)) }
+                withStyle(when (marker) { "`" -> code; "*" -> italic; else -> strong }) { append(line.substring(start, end)) }
                 i = end + marker.length
             }
         }
