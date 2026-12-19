@@ -40,6 +40,9 @@ internal fun VaultSettingsLink() {
 
 private const val ALIAS = "fieldkit.private.v1"
 
+// Only keys created from Android 9 on can require an unlocked device. Existing keys keep their properties.
+internal fun unlockedDeviceRequired(sdk: Int) = sdk >= 28
+
 private fun deviceKey(root: File): SecretKey {
     if (Build.VERSION.SDK_INT < 30) throw UnsupportedOperationException("Vault requires Android 11")
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -52,6 +55,7 @@ private fun deviceKey(root: File): SecretKey {
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setUserAuthenticationRequired(true)
         .setUserAuthenticationParameters(SESSION_SECONDS, KeyProperties.AUTH_DEVICE_CREDENTIAL)
+        .apply { if (unlockedDeviceRequired(Build.VERSION.SDK_INT)) setUnlockedDeviceRequired(true) }
         .build()
     return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
         init(spec); generateKey()
@@ -149,6 +153,7 @@ class VaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.decorView.filterTouchesWhenObscured = true
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 30) {
             window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
