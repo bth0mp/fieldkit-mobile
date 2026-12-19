@@ -758,13 +758,24 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putStringSet("extras", installed.filterNot { it in catalog }.map { it.metadata() }.toSet()).apply()
     }
 
-    internal fun cacheBytes(model: LocalModel) = model.liteRtCaches(liteRtCache).sumOf { it.length() }
+    // Sizes of the compiled LiteRT caches by model key. Read off the main thread when Models opens or a model goes.
+    private var cacheSizes by mutableStateOf<Map<String, Long>>(emptyMap())
+    internal fun cacheBytes(model: LocalModel) = cacheSizes[model.key] ?: 0L
+    internal fun measureCaches() {
+        val models = installed
+        viewModelScope.launch { cacheSizes = withContext(Dispatchers.IO) { liteRtCacheSizes(liteRtCache, models) } }
+    }
 
     fun uninstall(model: LocalModel) {
         if (!transferIdle || !present(model)) return
         keptReply.release()
-        if (!model.location(root).delete()) { error = "Could not remove this model."; return }
-        if (!model.removeLiteRtCaches(liteRtCache)) error = "Could not remove the compiled cache for this model."
+        val removal = model.remove(root, liteRtCache)
+        measureCaches()
+        when (removal) {
+            ModelRemoval.CacheLeft -> { error = "Could not remove the compiled cache for this model. The model is still installed. Try again."; return }
+            ModelRemoval.ModelLeft -> { error = "Could not remove this model."; return }
+            ModelRemoval.Removed -> Unit
+        }
         refresh()
         if (model in visionFiles) { visionParts = visionParts - model; return }
         if (model == voiceModel) { voiceReady = false; return }

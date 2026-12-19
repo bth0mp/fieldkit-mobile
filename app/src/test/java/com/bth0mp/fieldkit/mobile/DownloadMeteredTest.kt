@@ -4,7 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DownloadMeteredTest {
-    @Test fun aMeteredConnectionNeedsOneAnswerPerBatch() {
+    // The rule only. That it is asked once per batch is wiring in ChatModel.downloadBatch, which no test here reaches.
+    @Test fun aMeteredConnectionNeedsAnAnswerUntilItIsApproved() {
         assertTrue(needsMeteredAnswer(metered = true, approved = false))
         assertFalse(needsMeteredAnswer(metered = true, approved = true))
     }
@@ -24,7 +25,7 @@ class DownloadMeteredTest {
     }
 
     @Test fun theQuestionNamesTheSizeStillToDownload() {
-        assertEquals("143 MB", meteredSizeLabel(142_819_328L))
-        assertEquals("0 MB", meteredSizeLabel(0L))
+        assertEquals("143 MB", megabyteLabel(142_819_328L))
+        assertEquals("0 MB", megabyteLabel(0L))
     }
 }

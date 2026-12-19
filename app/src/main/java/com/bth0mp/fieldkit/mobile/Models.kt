@@ -13,19 +13,38 @@ import kotlinx.coroutines.launch
 
 // LiteRT names its compiled cache after the model file it was given: <file>_<id>.xnnpack_cache in the cache folder.
 // Removal and the storage figure both use this one function, so they cannot drift apart.
-internal fun LocalModel.liteRtCaches(cacheDir: File): List<File> = cacheDir.listFiles().orEmpty().filter {
-    it.isFile && it.name.startsWith("${key}_") && it.name.endsWith(".xnnpack_cache")
+private fun LocalModel.ownsCache(file: File) =
+    file.isFile && file.name.startsWith("${key}_") && file.name.endsWith(".xnnpack_cache")
+
+internal fun LocalModel.liteRtCaches(cacheDir: File): List<File> = cacheDir.listFiles().orEmpty().filter(::ownsCache)
+
+internal enum class ModelRemoval { Removed, CacheLeft, ModelLeft }
+
+// A cache can be built again, a model file cannot. So the caches go first, and the model stays installed
+// until they are gone: a removal that stopped half way can be tried again.
+internal fun LocalModel.remove(root: File, cacheDir: File, delete: (File) -> Boolean = File::delete): ModelRemoval {
+    if (!liteRtCaches(cacheDir).map(delete).all { it }) return ModelRemoval.CacheLeft
+    return if (delete(location(root))) ModelRemoval.Removed else ModelRemoval.ModelLeft
 }
 
-internal fun LocalModel.removeLiteRtCaches(cacheDir: File): Boolean = liteRtCaches(cacheDir).map { it.delete() }.all { it }
+// One listing of the cache folder for all models, by model key. File work: not for the main thread.
+internal fun liteRtCacheSizes(cacheDir: File, models: List<LocalModel>): Map<String, Long> {
+    val files = cacheDir.listFiles().orEmpty()
+    return models.associate { model -> model.key to files.filter(model::ownsCache).sumOf { it.length() } }
+        .filterValues { it > 0 }
+}
 
 internal fun megabyteLabel(bytes: Long) = "${(bytes + 999_999L) / 1_000_000L} MB"
 
+// Fixed text, sent with every request the app makes. Raise the number together with versionName.
 internal const val USER_AGENT = "FieldkitAI/0.1"
 
 // Every request opens through here, so no call site can send Android's default agent (phone model and build).
-internal fun openFieldkitConnection(url: URL): HttpURLConnection =
-    (url.openConnection() as HttpURLConnection).apply { setRequestProperty("User-Agent", USER_AGENT) }
+// Every address the app calls is https; anything else is refused before a byte is sent.
+internal fun openFieldkitConnection(url: URL): HttpURLConnection {
+    require(url.protocol == "https")
+    return (url.openConnection() as HttpURLConnection).apply { setRequestProperty("User-Agent", USER_AGENT) }
+}
 
 private val segment = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,160}")
 fun safeRepo(id: String) = id.split('/').let { it.size == 2 && it.all(segment::matches) }
@@ -41,15 +60,16 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
         else -> originalModels.firstOrNull { it.sha == sha && it.repo == repo }?.file ?: "$sha.litertlm"
     }
     fun location(root: File) = File(root, key)
-    val label get() = "${(size + 999_999L) / 1_000_000L} MB"
+    val label get() = megabyteLabel(size)
 
     suspend fun download(root: File, progress: (Long) -> Unit) =
-        fetch(root, URL("https://huggingface.co/$repo/resolve/$revision/$file"), progress)
+        fetch(root, URL("https://huggingface.co/$repo/resolve/$revision/$file"), progress = progress)
 
-    internal suspend fun fetch(root: File, url: URL, progress: (Long) -> Unit) = coroutineScope {
+    internal suspend fun fetch(root: File, url: URL, open: (URL) -> HttpURLConnection = ::openFieldkitConnection,
+                               progress: (Long) -> Unit) = coroutineScope {
         check(!location(root).exists() || location(root).length() != size)
         pinTransfer(root)
-        val connection = openFieldkitConnection(url)
+        val connection = open(url)
         connection.connectTimeout = 20000
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept-Encoding", "identity")

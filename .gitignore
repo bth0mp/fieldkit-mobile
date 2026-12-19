@@ -17,3 +17,4 @@ ggml-*.bin
 *.db*
 .env*
 .DS_Store
+build-full-check.log

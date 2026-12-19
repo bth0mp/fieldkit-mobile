@@ -31,7 +31,8 @@ internal fun FirstQuestion(home: HomeComposer, chat: ChatModel, initial: LocalMo
                         Text(model.advice())
                         when {
                             installed -> Text("On this phone")
-                            joining && chat.downloading == model -> Text("Already downloading · ${chat.percent}%")
+                            joining && chat.downloading == model ->
+                                Text("Already downloading · ${transferStatus(chat.percent, chat.pausing)}")
                             joining -> Text("Download stopped. You can retry separately.")
                             else -> {
                                 Text("Download from Hugging Face and make this the active model. Only use publishers you trust. A checksum checks the transfer, not safety or compatibility.")
@@ -72,8 +73,8 @@ internal fun WaitingQuestion(home: HomeComposer, chat: ChatModel, model: LocalMo
         when {
             chat.importing -> Text("Import in progress")
             chat.downloading == model -> {
-                Text("Downloading · ${chat.percent}% · Keep Fieldkit open")
-                TextButton({ if (chat.downloading == model && !chat.importing) chat.cancelDownload() }) {
+                Text("Downloading · ${transferStatus(chat.percent, chat.pausing)} · Keep Fieldkit open")
+                TextButton({ if (chat.downloading == model && !chat.importing) chat.cancelDownload() }, enabled = !chat.pausing) {
                     Text("Pause download queue")
                 }
             }

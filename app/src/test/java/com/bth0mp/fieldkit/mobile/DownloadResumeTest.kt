@@ -97,9 +97,19 @@ class DownloadResumeTest {
             model.transfer(root, {}) { DownloadResponse(206, "bytes 1-2/3", "bc".byteInputStream()) }
         }
         assertTrue(failure.message!!.contains("Verification failed"))
+        assertTrue(failure.message!!.contains("was removed"))
         assertTrue(failure.message!!.contains("downloaded again"))
         assertFalse(target.exists())
         assertFalse(part.exists())
+    }
+
+    // The message must not say "removed" about a file that is still there.
+    @Test fun aBadFileThatCannotBeRemovedIsNamedAsStillThere() {
+        val stuck = ChecksumFailure("Test model", removed = false).message!!
+        assertTrue(stuck.contains("Verification failed"))
+        assertTrue(stuck.contains("could not be removed"))
+        assertFalse(stuck.contains("was removed"))
+        assertTrue(ChecksumFailure("Test model", removed = true).message!!.contains("was removed"))
     }
 
     @Test fun lostConnectionKeepsTheResumablePartAndIsNotAChecksumFailure() {

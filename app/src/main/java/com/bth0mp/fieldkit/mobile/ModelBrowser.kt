@@ -72,6 +72,8 @@ private fun ImportChooser(vm: ChatModel, close: () -> Unit) {
 fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit) {
     var showImport by rememberSaveable { mutableStateOf(false) }
     if (showImport) ImportChooser(vm) { showImport = false }
+    // A LiteRT reply can have written a cache since this page was last open.
+    LaunchedEffect(vm.installed) { vm.measureCaches() }
     LaunchedEffect(vm.downloading, vm.rendering) {
         while (true) { vm.refresh(); kotlinx.coroutines.delay(15000) }
     }

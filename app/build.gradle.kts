@@ -66,7 +66,12 @@ dependencies {
 
 // Local full gate for the unit tests. Every fixture must point at something real, and no test may be skipped.
 val fixtureFiles = listOf("ZIM_SAMPLE")
-val fixtureFolders = listOf("FIELDKIT_GGUF_FIXTURES", "FIELDKIT_VISION_FIXTURES", "FIELDKIT_CPU_DIR")
+val fixtureFolders = listOf("FIELDKIT_GGUF_FIXTURES", "FIELDKIT_VISION_FIXTURES", "FIELDKIT_VOICE_FIXTURES", "FIELDKIT_CPU_DIR")
+// The model tests load the host bridge (fieldkit_cpu) from this folder. Without the variable they skip.
+val bridgeFolder = System.getenv("FIELDKIT_CPU_DIR")?.takeIf { it.isNotBlank() }
+tasks.withType<Test>().configureEach {
+    if (bridgeFolder != null) systemProperty("java.library.path", bridgeFolder)
+}
 val verifyFixtures by tasks.registering {
     doFirst {
         val missing = fixtureFiles.filterNot { File(System.getenv(it).orEmpty()).isFile } +
@@ -74,24 +79,29 @@ val verifyFixtures by tasks.registering {
         if (missing.isNotEmpty()) {
             throw GradleException("fullTest needs these fixtures set to a real file or folder: ${missing.joinToString(", ")}")
         }
+        val bridge = File(System.getenv("FIELDKIT_CPU_DIR"), System.mapLibraryName("fieldkit_cpu"))
+        if (!bridge.isFile) throw GradleException("fullTest needs the host bridge ${bridge.name} in FIELDKIT_CPU_DIR")
     }
 }
 val checkNoSkips by tasks.registering {
+    // Never judge results that an earlier run left behind.
+    dependsOn("testDebugUnitTest")
     doLast {
         val results = layout.buildDirectory.dir("test-results/testDebugUnitTest").get().asFile
-        val skipped = results.listFiles().orEmpty().filter { it.name.startsWith("TEST-") && it.name.endsWith(".xml") }
+        val files = results.listFiles().orEmpty().filter { it.name.startsWith("TEST-") && it.name.endsWith(".xml") }
+        if (files.isEmpty()) throw GradleException("fullTest: no test results found, so nothing was checked.")
+        val skipped = files
             .sumOf { file -> Regex("<testsuite [^>]*?skipped=\"(\\d+)\"").find(file.readText())?.groupValues?.get(1)?.toInt() ?: 0 }
         if (skipped > 0) throw GradleException("fullTest: $skipped test(s) were skipped. A fixture is probably missing or unreadable.")
     }
 }
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach { mustRunAfter(verifyFixtures) }
-tasks.named("checkNoSkips") { mustRunAfter("testDebugUnitTest") }
 val fullTest by tasks.registering {
     group = "verification"
     description = "Runs every unit test with all fixtures. Fails if a fixture is missing or any test is skipped."
     dependsOn(verifyFixtures, "testDebugUnitTest", checkNoSkips)
 }
 gradle.taskGraph.whenReady {
-    // A full run must execute the tests, not reuse results from an earlier run with other fixtures.
-    if (hasTask(":app:fullTest")) tasks.named("testDebugUnitTest") { outputs.upToDateWhen { false } }
+    // These must execute the tests, not reuse results from an earlier run with other fixtures.
+    if (hasTask(":app:fullTest") || hasTask(":app:checkNoSkips")) tasks.named("testDebugUnitTest") { outputs.upToDateWhen { false } }
 }

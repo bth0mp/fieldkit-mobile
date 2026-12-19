@@ -30,7 +30,9 @@ class DownloadCancelTest {
             val root = folder.root
             runBlocking {
                 val download = launch(Dispatchers.IO) {
-                    model.fetch(root, URL("http://127.0.0.1:${server.localPort}/model.litertlm")) {}
+                    // The app's own opener refuses plain http. The test server on this machine has no certificate.
+                    model.fetch(root, URL("http://127.0.0.1:${server.localPort}/model.litertlm"),
+                        open = { it.openConnection() as java.net.HttpURLConnection }) {}
                 }
                 withTimeout(10_000) { received.await() }
                 download.cancel()
@@ -42,10 +44,20 @@ class DownloadCancelTest {
         } finally { server.close() }
     }
 
-    @Test fun pausingStatusShowsUntilTheTransferStops() {
+    @Test fun theStatusTextSaysPausingAndVerifying() {
         assertEquals("Pausing…", transferStatus(40, pausing = true))
         assertEquals("40%", transferStatus(40, pausing = false))
         assertEquals("Verifying", transferStatus(100, pausing = false))
+    }
+
+    // Home, the first question and the Chats header show a download too. A row that prints the bare percentage
+    // keeps saying "40%" for up to 30 seconds after Pause, with nothing to show that the tap was taken.
+    @Test fun everyRowThatShowsATransferUsesTheStatusText() {
+        val bare = Regex("""\b(chat|vm)\.percent\}\s*%""")
+        val rows = java.io.File("src/main/java/com/bth0mp/fieldkit/mobile").listFiles().orEmpty()
+            .filter { it.extension == "kt" }
+            .flatMap { file -> file.readLines().filter(bare::containsMatchIn).map { "${file.name}: ${it.trim()}" } }
+        assertEquals(emptyList<String>(), rows)
     }
 
     // The app asks for a pause every time it leaves the screen. With nothing running, that must not

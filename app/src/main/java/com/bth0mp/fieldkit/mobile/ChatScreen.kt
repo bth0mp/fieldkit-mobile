@@ -163,8 +163,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
                 // The model that answers. A transfer shows here only when no model is installed yet;
                 // otherwise its progress is in the line above the page.
                 Text(vm.active?.name ?: when {
-                    vm.importing -> "Importing  ${vm.percent}%"
-                    vm.downloading != null -> "Downloading  ${vm.percent}%"
+                    vm.importing -> "Importing  ${transferStatus(vm.percent, false)}"
+                    vm.downloading != null -> "Downloading  ${transferStatus(vm.percent, vm.pausing)}"
                     else -> "Choose model"
                 },
                     Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -403,7 +403,7 @@ fun ChatSheets(vm: ChatModel, books: LibraryModel) {
 private fun MeteredQuestion(vm: ChatModel) {
     val ask = vm.meteredAsk ?: return
     AlertDialog(onDismissRequest = vm::cancelMetered, title = { Text("Mobile data") },
-        text = { Text("This connection is metered, so it may cost money. ${meteredSizeLabel(ask.bytes)} still to download.") },
+        text = { Text("This connection is metered, so it may cost money. ${megabyteLabel(ask.bytes)} still to download.") },
         confirmButton = { TextButton(onClick = vm::allowMetered) { Text("Download anyway") } },
         dismissButton = { TextButton(onClick = vm::cancelMetered) { Text("Cancel") } })
 }

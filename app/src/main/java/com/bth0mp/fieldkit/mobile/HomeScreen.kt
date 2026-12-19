@@ -79,7 +79,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                     if (chat.pictureReady) go(Page.Images) else { chat.showTab(ModelTab.Image); go(Page.Models) }
                 }
             }
-            if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${chat.percent}%") }
+            if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${transferStatus(chat.percent, chat.pausing)}") }
         }
         item {
             Text("On this phone", Modifier.padding(top = 18.dp, bottom = 13.dp), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)

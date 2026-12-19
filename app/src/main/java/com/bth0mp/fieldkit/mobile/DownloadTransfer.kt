@@ -10,14 +10,14 @@ internal fun LocalModel.partial(root: File) = File(root, "$key.part")
 internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exists() || it.delete() }
     .also { if (it) clearPin(root) }
 
-// A finished file that fails its size or SHA-256 check. The partial file is already removed when this is thrown.
-internal class ChecksumFailure(name: String) : IllegalArgumentException(
-    "Verification failed for $name. The file did not match its SHA-256 checksum and was removed. It must be downloaded again.")
+// A finished file that fails its size or SHA-256 check. `removed` says whether the bad file could be deleted.
+internal class ChecksumFailure(name: String, removed: Boolean = true) : IllegalArgumentException(
+    "Verification failed for $name. The file did not match its SHA-256 checksum and " +
+        if (removed) "was removed. It must be downloaded again."
+        else "could not be removed. Discard it under Models, then download it again.")
 
 // A metered connection asks once per batch before a download starts or resumes. An unreadable state never blocks.
 internal fun needsMeteredAnswer(metered: Boolean?, approved: Boolean) = metered == true && !approved
-
-internal fun meteredSizeLabel(bytes: Long) = "${(bytes + 999_999L) / 1_000_000L} MB"
 
 internal data class MeteredAsk(val files: List<LocalModel>, val activate: Boolean, val bytes: Long)
 
@@ -90,8 +90,7 @@ internal fun LocalModel.transfer(root: File, progress: (Long) -> Unit, open: (St
     try {
         part.inputStream().use { input -> verifiedCopy(input, sink, size, sha) { progress(size) } }
     } catch (badFile: IllegalArgumentException) {
-        discardPartial(root)
-        throw ChecksumFailure(name)
+        throw ChecksumFailure(name, discardPartial(root))
     }
     progress(size)
     val target = location(root)
