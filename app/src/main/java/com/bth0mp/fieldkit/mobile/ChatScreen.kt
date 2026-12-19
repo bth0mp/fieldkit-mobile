@@ -78,19 +78,25 @@ internal fun showsReplySettings(open: Boolean, holder: Any?): Boolean = open && 
 // A reply is ready when its run added a turn and no stop is waiting for a choice.
 internal fun replyReady(started: Int?, now: Int, stopped: Boolean): Boolean = started != null && now > started && !stopped
 
+// What the announcement remembers: the chat, and the turn count when its run began.
+internal data class ReplyAnnounce(val chat: String = "", val started: Int? = null)
+internal class AnnounceStep(val state: ReplyAnnounce, val announce: Boolean)
+internal fun announceStep(state: ReplyAnnounce, chat: String, busy: Boolean, turns: Int, stopWaiting: Boolean): AnnounceStep {
+    val run = if (state.chat == chat) state else ReplyAnnounce(chat)
+    if (busy) return AnnounceStep(ReplyAnnounce(chat, run.started ?: turns), false)
+    if (stopWaiting) return AnnounceStep(run, false)
+    return AnnounceStep(ReplyAnnounce(chat), replyReady(run.started, turns, stopped = false))
+}
+
 // One polite announcement when a reply finishes. Streamed words are never announced.
 @Composable
 internal fun ReplyReadyNote(vm: ChatModel) {
-    var started by remember { mutableStateOf<Int?>(null) }
+    var memory by remember { mutableStateOf(ReplyAnnounce()) }
     var note by remember { mutableStateOf("") }
-    LaunchedEffect(vm.busy, vm.thread.turns.size, vm.stopped) {
-        if (vm.busy) {
-            started = started ?: vm.thread.turns.size
-            note = ""
-        } else if (replyReady(started, vm.thread.turns.size, vm.stopped != null)) {
-            started = null
-            note = "Reply ready."
-        }
+    LaunchedEffect(vm.thread.id, vm.busy, vm.thread.turns.size, vm.stopped != null) {
+        val step = announceStep(memory, vm.thread.id, vm.busy, vm.thread.turns.size, vm.stopped != null)
+        memory = step.state
+        if (vm.busy) note = "" else if (step.announce) note = "Reply ready."
     }
     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Text(note, color = Color.Transparent) }
 }
