@@ -683,7 +683,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 else "Check connection, access and free space. Review the queue in Models → Offline setup."
                 error = "Couldn’t finish ${downloading?.name}. $retry"
             }
-            finally { downloading = null; progressLabel = ""; refresh() }
+            finally { downloading = null; progressLabel = ""; pausing = false; refresh() }
         }
     }
 
@@ -747,7 +747,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelDownload() { transfer?.cancel() }
+    // Stays true until the transfer has really stopped, so the row can say Pausing… during a stalled read.
+    var pausing by mutableStateOf(false)
+        private set
+
+    fun cancelDownload() {
+        val job = transfer ?: return
+        if (!importing) pausing = true
+        job.cancel()
+    }
     private var generation by mutableStateOf<PartialReplyChoice?>(null)
     internal val canStop get() = generation != null
     internal var stopped by mutableStateOf<PartialReplyChoice?>(null)

@@ -4,6 +4,12 @@ import java.io.*
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 internal const val USER_AGENT = "FieldkitAI/0.1"
 
@@ -27,14 +33,20 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
     fun location(root: File) = File(root, key)
     val label get() = "${(size + 999_999L) / 1_000_000L} MB"
 
-    fun download(root: File, progress: (Long) -> Unit) {
+    suspend fun download(root: File, progress: (Long) -> Unit) =
+        fetch(root, URL("https://huggingface.co/$repo/resolve/$revision/$file"), progress)
+
+    internal suspend fun fetch(root: File, url: URL, progress: (Long) -> Unit) = coroutineScope {
         check(!location(root).exists() || location(root).length() != size)
         pinTransfer(root)
-        val url = URL("https://huggingface.co/$repo/resolve/$revision/$file")
         val connection = openFieldkitConnection(url)
         connection.connectTimeout = 20000
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept-Encoding", "identity")
+        // Cancelling closes the socket, so a read blocked on a stalled server ends at once.
+        val stopper = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { connection.disconnect() }
+        }
         try {
             transfer(root, progress) { range ->
                 if (range != null) connection.setRequestProperty("Range", range)
@@ -44,7 +56,12 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
                 val encoding = connection.contentEncoding
                 DownloadResponse(code, connection.getHeaderField("Content-Range"), connection.inputStream, length, encoding)
             }
+        } catch (e: IOException) {
+            // A cancelled transfer reports its socket error as cancellation, not as a failed download.
+            ensureActive()
+            throw e
         } finally {
+            stopper.cancel()
             connection.disconnect()
         }
     }

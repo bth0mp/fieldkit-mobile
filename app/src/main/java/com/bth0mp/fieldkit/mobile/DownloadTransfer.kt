@@ -14,6 +14,12 @@ internal fun LocalModel.discardPartial(root: File) = partial(root).let { !it.exi
 internal class ChecksumFailure(name: String) : IllegalArgumentException(
     "Verification failed for $name. The file did not match its SHA-256 checksum and was removed. It must be downloaded again.")
 
+internal fun transferStatus(percent: Int, pausing: Boolean) = when {
+    pausing -> "Pausing…"
+    percent == 100 -> "Verifying"
+    else -> "$percent%"
+}
+
 internal data class DownloadResponse(val code: Int, val range: String?, val body: InputStream,
                                      val length: Long = -1, val encoding: String? = null)
 

@@ -141,9 +141,9 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     val transfer = vm.downloading
     if (transfer != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val status = if (vm.percent == 100) "Verifying" else "${vm.percent}%"
+            val status = transferStatus(vm.percent, vm.pausing)
             Text("${vm.progressLabel}${transfer.name}  ·  $status", Modifier.weight(1f), color = Violet)
-            TextButton(onClick = { vm.cancelDownload() }) { Text(if (vm.importing) "Cancel" else "Pause") }
+            TextButton(onClick = { vm.cancelDownload() }, enabled = !vm.pausing) { Text(if (vm.importing) "Cancel" else "Pause") }
         }
         LinearProgressIndicator({ vm.percent / 100f }, Modifier.fillMaxWidth())
     }

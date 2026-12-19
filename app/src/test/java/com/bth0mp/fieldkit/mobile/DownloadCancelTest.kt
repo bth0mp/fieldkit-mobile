@@ -1,0 +1,50 @@
+package com.bth0mp.fieldkit.mobile
+
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URL
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DownloadCancelTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun cancelEndsAStalledConnectionAtOnce() {
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val received = CompletableDeferred<Unit>()
+        Thread {
+            try {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (reader.readLine()?.isNotEmpty() == true) Unit
+                    received.complete(Unit)
+                    Thread.sleep(60_000)
+                }
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true; start() }
+        try {
+            val model = catalog.first { it.file.endsWith(".litertlm") }.copy(size = 1000L, sha = "0".repeat(64))
+            val root = folder.root
+            runBlocking {
+                val download = launch(Dispatchers.IO) {
+                    model.fetch(root, URL("http://127.0.0.1:${server.localPort}/model.litertlm")) {}
+                }
+                withTimeout(10_000) { received.await() }
+                download.cancel()
+                withTimeout(5_000) { download.join() }
+                assertTrue(download.isCancelled)
+            }
+            assertFalse(model.partial(root).exists())
+            assertFalse(model.location(root).exists())
+        } finally { server.close() }
+    }
+
+    @Test fun pausingStatusShowsUntilTheTransferStops() {
+        assertEquals("Pausing…", transferStatus(40, pausing = true))
+        assertEquals("40%", transferStatus(40, pausing = false))
+        assertEquals("Verifying", transferStatus(100, pausing = false))
+    }
+}
