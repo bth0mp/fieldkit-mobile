@@ -40,6 +40,26 @@ class PassageStopTest {
         assertNull(stop("Fire?", "Step 1: gather dry wood for the fire.", "Step 3: light the fire from below."))
     }
 
+    // From the independent review: after a connecting word, the action before it and the unit after the number say what is measured.
+    @Test fun theSameActionAndUnitWithAnotherValueStillStops() {
+        assertEquals(conflictStop, stop("boil", "Boil for 1 minute.", "Boil for 10 minutes."))
+        assertEquals(conflictStop, stop("boil", "Boil the water for 1 minute.", "Boil the water for 10 minutes."))
+        assertEquals(conflictStop, stop("store", "Store it below 5 °C.", "Store it below 25 °C."))
+        assertEquals(conflictStop, stop("wait", "Wait for 2 days.", "Wait for 1 day."))
+        assertNull(stop("boil", "Boil for 1 minute.", "Boil for 1 minute at sea level."))
+        assertNull(stop("soak", "Soak the beans for 8 hours.", "Soak the rice for 10 hours."))
+        assertNull(stop("store", "Store it below 5 °C.", "Heat it above 60 °C."))
+        assertNull(stop("soak", "Soak for 8 hours.", "Soak for 10 minutes in hot water."))
+        val review = numberedSources(listOf(passage("A", "Boil for 1 minute."), passage("B", "Boil for 10 minutes."))).snapshot("boil", "").review()
+        assertEquals(listOf("boil for … minute: [1] 1 · [2] 10"), review.conflicts)
+    }
+
+    @Test fun aQuestionAboutWhenToDoSomethingIsNotAQuestionAboutTheClock() {
+        assertNull(stop("When do I close the gas valve?", "Close the gas valve before you leave the cabin."))
+        assertNull(stop("When can we open the vent?", "Open the vent once the stove is lit."))
+        assertEquals(clockStop, stop("When does the valve shop close?", "The valve shop is next to the north gate."))
+    }
+
     @Test fun differentNumbersAfterTheSameNameStillStop() {
         assertEquals(conflictStop, stop("gate", "North gate 7.", "North gate 9."))
         assertEquals(conflictStop, stop("dose", "Dose: 2 tablets.", "Dose: 4 tablets."))
