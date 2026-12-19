@@ -66,9 +66,9 @@ internal fun NoteTransferAction(model: NotebookModel) {
                         Text("There is no password recovery. Cloud-backed file providers may sync the encrypted file.", color = Quiet)
                     }
                     if (step is NoteTransferStep.Export || step is NoteTransferStep.Unlock) {
-                        if (exporting) Text("Use a long, unique passphrase (up to ${NoteTransfer.MAX_PASSWORD} characters).")
-                        TransferPassword(password, "Password")
-                        if (exporting) TransferPassword(confirmation, "Confirm password")
+                        if (exporting) Text("Use a unique passphrase of $PASSPHRASE_MIN to $PASSPHRASE_MAX characters.")
+                        TransferPassword(password, "Password", if (exporting) PASSPHRASE_MAX else NoteTransfer.MAX_PASSWORD)
+                        if (exporting) TransferPassword(confirmation, "Confirm password", PASSPHRASE_MAX)
                         if (mismatch) Text("Passwords do not match.", color = MaterialTheme.colorScheme.error)
                     }
                     if (pickerError) Text("No file picker available on this phone.")
@@ -85,7 +85,7 @@ internal fun NoteTransferAction(model: NotebookModel) {
                     }
                 }) { Text(if (exporting) "Choose destination" else "Choose file") }
                 is NoteTransferStep.Export, is NoteTransferStep.Unlock -> TextButton(
-                    enabled = password.text.isNotBlank() && (!exporting || confirmation.text.isNotEmpty() && !mismatch),
+                    enabled = password.text.isNotBlank() && (!exporting || passphraseLengthOk(password.text.length) && confirmation.text.isNotEmpty() && !mismatch),
                     onClick = { model.submitPassword(password.takeChars(), confirmation.takeChars()) }
                 ) { Text(if (exporting) "Encrypt" else "Decrypt for review") }
                 is NoteTransferStep.Review -> TextButton(onClick = model::saveReviewedNote) { Text("Save as new note") }
@@ -104,11 +104,11 @@ private fun TextFieldState.takeChars(): CharArray {
 }
 
 @Composable
-private fun TransferPassword(state: TextFieldState, label: String) {
+private fun TransferPassword(state: TextFieldState, label: String, max: Int) {
     Text(label)
     BasicSecureTextField(
         state = state,
-        inputTransformation = InputTransformation.maxLength(NoteTransfer.MAX_PASSWORD),
+        inputTransformation = InputTransformation.maxLength(max),
         textObfuscationMode = TextObfuscationMode.Hidden,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalContentColor.current),
         modifier = Modifier.fillMaxWidth().border(1.dp, Quiet, MaterialTheme.shapes.small)

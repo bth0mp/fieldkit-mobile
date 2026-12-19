@@ -19,10 +19,13 @@ internal object NoteTransfer {
     private fun valid(password: CharArray) =
         password.size in 1..MAX_PASSWORD && password.any { !it.isWhitespace() }
 
-    fun confirmed(password: CharArray, repeat: CharArray) = valid(password) && password.contentEquals(repeat)
+    // Export follows the vault's passphrase rule. Import still opens files made with shorter ones.
+    private fun exportable(password: CharArray) = passphraseLengthOk(password.size) && valid(password)
+
+    fun confirmed(password: CharArray, repeat: CharArray) = exportable(password) && password.contentEquals(repeat)
 
     fun encrypt(body: String, password: CharArray): ByteArray {
-        require(canSave(body))
+        require(canSave(body) && exportable(password))
         val header = ByteArray(HEADER).also { SecureRandom().nextBytes(it) }
         prefix.copyInto(header)
         val cipher = cipher(Cipher.ENCRYPT_MODE, header, password)

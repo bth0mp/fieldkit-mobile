@@ -252,7 +252,7 @@ private fun PortablePanel(ui: VaultUi, resolver: ContentResolver, uri: Uri) {
         item { TextButton({ ui.home() }, enabled = !ui.busy) { Text("Cancel and return to vault") } }
         item {
             Text(if (export) "Portable backup" else "Preview backup", style = MaterialTheme.typography.titleLarge)
-            Text("Only the exact passphrase opens this backup, even on another device. No recovery if forgotten. Use a trusted keyboard and a unique long phrase (12–128 characters).")
+            Text("Only the exact passphrase opens this backup, even on another device. No recovery if forgotten. Use a trusted keyboard and a unique long phrase (${PASSPHRASE_MIN}–${PASSPHRASE_MAX} characters).")
         }
         if (export) {
             item { Text(if (ui.records.isEmpty()) "No private copies to export." else "Select the copies to include:") }
@@ -271,7 +271,7 @@ private fun PortablePanel(ui: VaultUi, resolver: ContentResolver, uri: Uri) {
         item { SecretField("Passphrase", password, !ui.busy) { password = it } }
         if (export) item { SecretField("Repeat passphrase", repeat, !ui.busy) { repeat = it } }
         item {
-            val allowed = !ui.busy && password.length in 12..128 && password.isNotBlank() &&
+            val allowed = !ui.busy && passphraseLengthOk(password.length) && password.isNotBlank() &&
                 Charsets.UTF_8.newEncoder().canEncode(password) && (!export || (password == repeat && chosen.isNotEmpty()))
             Button({
                 val secret = password.toCharArray()
@@ -298,7 +298,7 @@ private fun PortablePanel(ui: VaultUi, resolver: ContentResolver, uri: Uri) {
 
 @Composable
 private fun SecretField(label: String, value: String, enabled: Boolean, change: (String) -> Unit) {
-    OutlinedTextField(value, { if (it.length <= 128) change(it) }, Modifier.fillMaxWidth(),
+    OutlinedTextField(value, { if (it.length <= PASSPHRASE_MAX) change(it) }, Modifier.fillMaxWidth(),
         enabled = enabled, singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         visualTransformation = PasswordVisualTransformation())

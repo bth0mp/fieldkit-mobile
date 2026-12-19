@@ -2,7 +2,13 @@ package com.bth0mp.fieldkit.mobile
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 class NoteTransferTest {
     private val password get() = "synthetic test passphrase 🔐".toCharArray()
@@ -53,5 +59,33 @@ class NoteTransferTest {
             assertFalse(NoteTransfer.confirmed(bad, bad))
             assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encrypt("test", bad) }
         }
+    }
+
+    @Test fun exportNeedsTwelveToOneHundredTwentyEightCharacters() {
+        fun phrase(length: Int) = CharArray(length) { 'p' }
+        for (length in listOf(1, 11, 129)) {
+            assertFalse(NoteTransfer.confirmed(phrase(length), phrase(length)))
+            assertThrows(IllegalArgumentException::class.java) { NoteTransfer.encrypt("synthetic note", phrase(length)) }
+        }
+        for (length in listOf(12, 128)) {
+            assertTrue(NoteTransfer.confirmed(phrase(length), phrase(length)))
+        }
+    }
+
+    @Test fun importStillOpensFilesMadeWithShorterPassphrases() {
+        val bytes = legacyFile("synthetic note", "abc".toCharArray())
+        assertEquals("synthetic note", NoteTransfer.decrypt(bytes.inputStream(), "abc".toCharArray()))
+    }
+
+    // The same version 1 layout as NoteTransfer.encrypt, written without the export length rule.
+    private fun legacyFile(body: String, passphrase: CharArray): ByteArray {
+        val header = ByteArray(33).also { SecureRandom().nextBytes(it) }
+        byteArrayOf(70, 75, 78, 84, 1).copyInto(header)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(passphrase, header.copyOfRange(5, 21), 600_000, 256)).encoded
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, header, 21, 12))
+        cipher.updateAAD(header)
+        return header + cipher.doFinal(body.encodeToByteArray())
     }
 }
