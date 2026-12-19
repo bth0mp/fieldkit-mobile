@@ -41,6 +41,11 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     var persisting by mutableStateOf(false)
     val busy get() = task != null
 
+    init {
+        // A copy left by a process that ended is removed when the session starts. No draft exists yet.
+        scope.launch(Dispatchers.IO) { scanIO.withLock { cleanScanSources(app.scanSourceFolder(), null) } }
+    }
+
     suspend fun refresh() {
         try {
             var broken = false
@@ -64,7 +69,13 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
             catch (_: LinkageError) { message = "English OCR unavailable on this device. Enter text manually." }
             catch (e: ScanRefusal) { message = e.message ?: failure }
             catch (_: Exception) { message = failure }
-            finally { task = null; committing = false }
+            finally {
+                // Every task ends here, after a success, a failure or a cancel. Only the current draft's copy stays.
+                val keep = draft?.source?.file
+                withContext(NonCancellable + Dispatchers.IO) { scanIO.withLock { cleanScanSources(app.scanSourceFolder(), keep) } }
+                task = null
+                committing = false
+            }
         }
         task?.start()
     }
@@ -81,7 +92,6 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
             cameraFolder.deleteRecursively()
             inputFolder.deleteRecursively()
             File(app.cacheDir, "scan-input").deleteRecursively()
-            if (needRestore) File(app.cacheDir, "scan-source").deleteRecursively()
             val restored = if (needRestore) runCatching { store.restore()?.loadImage() } else null
             val list = PdfShelf(File(app.noBackupFilesDir, "pdf-v1")).books()
             Triple(restored, list, engine.problem() to engine.english.validEnglish())

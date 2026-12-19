@@ -17,6 +17,15 @@ internal class ScanDraft(val page: ScanPage, val bitmap: Bitmap, val png: ByteAr
 // The photo copy, kept until the draft is replaced, saved or discarded, so a crop can read the original again.
 internal class ScanSource(val file: File, val rawWidth: Int, val rawHeight: Int, val exif: Int)
 
+internal fun Context.scanSourceFolder() = File(cacheDir, "scan-source")
+
+internal fun scanSourceGarbage(listing: List<File>, keep: File?): List<File> = listing.filter { it != keep }
+
+// Removes every copy in the folder except the one the current draft still uses.
+internal fun cleanScanSources(folder: File, keep: File?) {
+    scanSourceGarbage(folder.listFiles()?.toList().orEmpty(), keep).forEach { it.delete() }
+}
+
 internal fun Bitmap.scanDraft(page: ScanPage, source: ScanSource? = null): ScanDraft {
     require(width == page.width && height == page.height)
     val output = ByteArrayOutputStream()
@@ -101,7 +110,7 @@ private fun Bitmap.orient(exif: Int): Bitmap {
 
 internal suspend fun Context.scanPhoto(uri: Uri): ScanDraft {
     require(uri.scheme == "content")
-    val dir = File(cacheDir, "scan-source")
+    val dir = scanSourceFolder()
     check(dir.isDirectory || dir.mkdirs())
     val copy = File(dir, "${UUID.randomUUID()}.img")
     try {
