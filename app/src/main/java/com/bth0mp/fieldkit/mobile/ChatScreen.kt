@@ -77,15 +77,16 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     val list = key(vm.thread.id) { rememberLazyListState() }
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var controls by remember { mutableStateOf(false) }
+    var controls by rememberSaveable { mutableStateOf(false) }
     var showMic by remember(vm.thread.id) { mutableStateOf(false) }
     var imageMenu by remember { mutableStateOf(false) }
-    var photo by remember(vm.thread.id) { mutableStateOf(false) }
-    if (photo) PhotoDialog(vm) { photo = false }
+    var photo by rememberSaveable(vm.thread.id) { mutableStateOf(false) }
+    if (photo) vm.photoQuestion?.let { held -> PhotoDialog(vm, held) { photo = false } }
     // Interrupted generation belongs to the chat's partial-answer prompt, not a second mic dialog.
     if (showMic && vm.stopped != null) LaunchedEffect(vm.stopped) { showMic = false }
     else if (showMic) DictationDialog(vm) { showMic = false }
-    if (controls) ReplyControls(vm) { controls = false }
+    val settings = vm.replyEdit
+    if (controls && settings != null) ReplyControls(vm, settings) { controls = false; vm.replyEdit = null }
     val work = vm.work
     var starting by remember(work) { mutableStateOf(false) }
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
@@ -108,12 +109,17 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
     ) {
         Heading(if (vm.temporary) "Temporary" else "Chats") {
-            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
+            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) {
+                vm.replyEdit = vm.replyEdit ?: ReplyEdit(vm.active, vm.options, vm.activePreset)
+                controls = true
+            }
             if (!vm.temporary) Box {
                 Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
                 DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
                     DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
-                        imageMenu = false; focus.clearFocus(); photo = true
+                        imageMenu = false; focus.clearFocus()
+                        vm.photoQuestion = vm.photoQuestion ?: PhotoQuestion()
+                        photo = true
                     })
                     DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
                 }
@@ -347,6 +353,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatSheets(vm: ChatModel, books: LibraryModel) {
+    LaunchedEffect(vm.recent) { if (!vm.recent) vm.organizeEdit = null }
     if (!vm.temporary) vm.stopped?.let { StopChoice(vm, it) }
     if (!vm.temporary && !vm.reviewing && vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
@@ -368,15 +375,14 @@ private fun DiscardChatWork(title: String, action: String, cancel: () -> Unit, d
 
 @Composable
 private fun History(vm: ChatModel, books: LibraryModel) {
-    var editing by remember { mutableStateOf<ThreadLog?>(null) }
     var project by remember { mutableStateOf<String?>(null) }
     val projects = remember(vm.history) { vm.history.projects() }
     val selected = project?.takeIf { it in projects }
     val logs = remember(vm.history, selected) { vm.history.inProject(selected).pinnedFirst() }
-    editing?.let { log ->
-        OrganizeChat(vm, log, projects, { editing = null }) { folder ->
+    vm.organizeEdit?.let { edit ->
+        OrganizeChat(vm, edit, projects, { vm.organizeEdit = null }) { folder ->
             if (selected != null) project = folder.ifEmpty { null }
-            editing = null
+            vm.organizeEdit = null
         }
     }
     val work = vm.work
@@ -419,7 +425,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(log.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Action(Mark.Compose, "Organize chat", !vm.organizing) { editing = log }
+                    Action(Mark.Compose, "Organize chat", !vm.organizing) { vm.organizeEdit = OrganizeEdit(log) }
                     Action(Mark.Close, "Delete chat", !vm.organizing) { remove = log }
                 }
             } }

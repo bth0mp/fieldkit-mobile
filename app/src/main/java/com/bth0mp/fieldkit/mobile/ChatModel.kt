@@ -518,6 +518,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Unsaved text of open dialogs. Held here, never in saved state, so a rotation keeps what was typed.
+    internal var replyEdit by mutableStateOf<ReplyEdit?>(null)
+    internal var organizeEdit by mutableStateOf<OrganizeEdit?>(null)
+    internal var photoQuestion by mutableStateOf<PhotoQuestion?>(null)
+
     internal var organizing by mutableStateOf(false)
         private set
 

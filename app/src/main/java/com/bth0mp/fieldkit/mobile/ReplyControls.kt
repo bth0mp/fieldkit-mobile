@@ -10,6 +10,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
+// Unsaved settings and project text. ChatModel holds it, so a rotation keeps what was typed.
+internal class ReplyEdit(val model: LocalModel?, options: ReplyOptions, preset: ModelPreset?) {
+    var draft by mutableStateOf(options)
+    var preset by mutableStateOf(preset)
+    var project by mutableStateOf<String?>(null)
+    var instruction by mutableStateOf("")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T : Enum<T>> Choices(label: String, entries: List<T>, active: T, change: (T) -> Unit) {
@@ -23,21 +31,21 @@ private fun <T : Enum<T>> Choices(label: String, entries: List<T>, active: T, ch
 }
 
 @Composable
-private fun ProjectSettings(vm: ChatModel) {
+private fun ProjectSettings(vm: ChatModel, edit: ReplyEdit) {
     val saved = vm.rules.entries
     val names = vm.rules.choices(vm.history.projects()).sortedBy { it != vm.thread.project }
     if (names.isEmpty()) return
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by edit::project
     Text("Project instructions", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
     Text("Saved separately. An instruction replaces the default for chats with that exact project name, even if the name is reused.",
         color = Quiet, fontSize = 14.sp)
     names.forEach { name ->
-        TextButton({ editing = name }, enabled = !vm.busy && !vm.organizing) {
+        TextButton({ editing = name; edit.instruction = saved[name].orEmpty() }, enabled = !vm.busy && !vm.organizing) {
             Text(if (name in saved) "Edit · $name" else "Add · $name")
         }
     }
     editing?.let { name ->
-        var text by remember(name) { mutableStateOf(saved[name].orEmpty()) }
+        var text by edit::instruction
         val enabled = !vm.busy && !vm.organizing && name in names
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(name) },
             text = {
@@ -59,10 +67,10 @@ private fun ProjectSettings(vm: ChatModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
-    val model = remember { vm.active }
-    var preset by remember { mutableStateOf(vm.activePreset) }
-    var draft by remember { mutableStateOf(vm.options) }
+internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
+    val model = edit.model
+    var preset by edit::preset
+    var draft by edit::draft
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp)) {
             Text("Reply settings", style = MaterialTheme.typography.headlineSmall)
@@ -126,7 +134,7 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 Button({ if (vm.configure(draft, model, preset)) close() },
                     enabled = model == vm.active && !vm.busy && draft.instructions.length <= 500) { Text("Save settings") }
             }
-            ProjectSettings(vm)
+            ProjectSettings(vm, edit)
         }
     }
 }

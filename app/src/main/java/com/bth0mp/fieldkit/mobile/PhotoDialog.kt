@@ -78,21 +78,35 @@ internal fun Bitmap.rgb(): ByteArray {
     }
 }
 
+// The photo and question as typed. ChatModel holds it so a rotation keeps them. Close clears them.
+internal class PhotoQuestion {
+    var question by mutableStateOf("")
+    var answer by mutableStateOf("")
+    var preview by mutableStateOf<Bitmap?>(null)
+
+    fun clear() {
+        question = ""
+        answer = ""
+        preview = null
+    }
+}
+
 @Composable
-internal fun PhotoDialog(vm: ChatModel, dismiss: () -> Unit) {
+internal fun PhotoDialog(vm: ChatModel, held: PhotoQuestion, dismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var preview by remember { mutableStateOf<Bitmap?>(null) }
-    var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("") }
+    var preview by held::preview
+    var question by held::question
+    var answer by held::answer
     var message by remember { mutableStateOf("") }
     var task by remember { mutableStateOf<Job?>(null) }
-    fun close() { task?.cancel(); dismiss() }
+    fun close() { task?.cancel(); held.clear(); dismiss() }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && task != null) close()
+            // A pause stops a running question but keeps the typed text for the next open.
+            if (event == Lifecycle.Event.ON_PAUSE && task != null) { task?.cancel(); dismiss() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); task?.cancel() }

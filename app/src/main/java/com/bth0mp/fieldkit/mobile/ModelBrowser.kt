@@ -363,7 +363,7 @@ private fun VisionCard(vm: ChatModel, ranking: Ranking) {
     val plan = vm.capacity.plan(visionFiles, saved)
     val started = visionFiles.any { vm.present(it) || vm.capacity.savedBytes(it) > 0 }
     val fit = vm.photoFit
-    var ask by remember { mutableStateOf(false) }
+    var ask by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
     val action = when {
@@ -381,12 +381,12 @@ private fun VisionCard(vm: ChatModel, ranking: Ranking) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$size · ${fit.status}" + if (ready) " · Installed" else "", Modifier.weight(1f),
             fontSize = 13.sp, color = if (fit.allowed) Quiet else MaterialTheme.colorScheme.error)
-        TextButton({ if (ready) ask = true else confirm = true },
+        TextButton({ if (ready) { vm.photoQuestion = vm.photoQuestion ?: PhotoQuestion(); ask = true } else confirm = true },
             enabled = vm.engineIdle && (if (ready) fit.allowed else plan.ready)) { Text(action) }
         if (started) Action(Mark.Close, "Remove SmolVLM files", vm.engineIdle) { remove = true }
     }
     HorizontalDivider(color = Rule)
-    if (ask) PhotoDialog(vm) { ask = false }
+    if (ask) vm.photoQuestion?.let { held -> PhotoDialog(vm, held) { ask = false } }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("$action SmolVLM?") },
         text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             RepoLink(visionModel.repo, visionModel.repo)

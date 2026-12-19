@@ -53,4 +53,16 @@ class SelectionReviewTest {
         assertFalse(gate.running)
         assertEquals("ok", gate.runExclusive { "ok" })
     }
+
+    @Test fun aRotationKeepsTheSelectionButARestoreAfterProcessDeathDoesNot() {
+        assertTrue(keepsSelection(restored = false, held = false))
+        assertTrue(keepsSelection(restored = true, held = true))
+        assertFalse(keepsSelection(restored = true, held = false))
+    }
+
+    @Test fun aStopEndsTheSessionUnlessTheActivityIsRotating() {
+        assertTrue(endsOnStop(finishing = false, changingConfigurations = false))
+        assertFalse(endsOnStop(finishing = false, changingConfigurations = true))
+        assertFalse(endsOnStop(finishing = true, changingConfigurations = false))
+    }
 }
