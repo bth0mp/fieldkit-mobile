@@ -450,6 +450,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
         }
     }
     Text("Chat history", style = MaterialTheme.typography.headlineSmall)
+    ChatShelfNotes(vm)
     if (vm.history.isEmpty()) {
         Text("Conversations appear here after the first reply.", Modifier.padding(vertical = 18.dp), color = Quiet)
     } else {

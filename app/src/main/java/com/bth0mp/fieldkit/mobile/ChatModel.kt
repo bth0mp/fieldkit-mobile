@@ -405,6 +405,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var history by mutableStateOf<List<ThreadLog>>(emptyList())
         private set
+    // Saved chat files that cannot be read. They stay on disk until the owner removes one.
+    internal var damagedChats by mutableStateOf<List<File>>(emptyList())
+        private set
+    internal var chatsFailed by mutableStateOf(false)
+        private set
     var thread by mutableStateOf(ThreadLog())
         private set
     var draft by mutableStateOf("")
@@ -439,26 +444,49 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             catch (_: Exception) { error = "Couldn’t load the gallery." }
             finally { imageWorking = false }
         }
+        loadChats()
+    }
+
+    // Saved chats are read in the background. A file that cannot be read is listed apart and never moved.
+    internal fun loadChats() {
         viewModelScope.launch {
-            val previous = withContext(Dispatchers.IO) {
-                logs.listFiles().orEmpty().filter { it.extension == "json" }.sortedByDescending { it.lastModified() }.mapNotNull { f ->
-                    runCatching {
-                        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
-                        ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
-                            val row = rows.getJSONObject(i)
-                            Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
-                                reference = row.optString("r"), excerpt = row.optString("excerpt"), details = row.optString("details"),
-                                sourceCount = row.optInt("sourceCount", 1).coerceIn(1, 3), links = decodeLinks(row.optString("linksV1")),
-                                partial = row.optBoolean("partial", false), evidenceScope = row.optString("evidenceScope"),
-                                partialSearch = row.optBoolean("partialSearch", false), passagesOnly = row.optBoolean("passagesOnly", false))
-                        }, rows.optJSONObject(0)?.optString("title").orEmpty(),
-                            rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
-                            rows.optJSONObject(0)?.optString("project").orEmpty())
-                    }.getOrNull()
-                }
-            }
-            history = (history + previous).distinctBy { it.id }
+            try {
+                val read = withContext(Dispatchers.IO) { shelfRead(chatFiles()) { readChat(it) } }
+                history = (history + read.chats).distinctBy { it.id }
+                damagedChats = read.damaged
+                chatsFailed = read.failed
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { chatsFailed = true }
         }
+    }
+
+    // Newest first. A folder that exists but cannot be listed is an error, not an empty history.
+    private fun chatFiles(): List<File> {
+        if (!logs.exists()) return emptyList()
+        val listed = logs.listFiles() ?: throw java.io.IOException("Chat folder cannot be listed.")
+        return listed.filter { it.extension == "json" }.sortedByDescending { it.lastModified() }
+    }
+
+    private fun readChat(f: File): ThreadLog = try {
+        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
+        ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
+                reference = row.optString("r"), excerpt = row.optString("excerpt"), details = row.optString("details"),
+                sourceCount = row.optInt("sourceCount", 1).coerceIn(1, 3), links = decodeLinks(row.optString("linksV1")),
+                partial = row.optBoolean("partial", false), evidenceScope = row.optString("evidenceScope"),
+                partialSearch = row.optBoolean("partialSearch", false), passagesOnly = row.optBoolean("passagesOnly", false))
+        }, rows.optJSONObject(0)?.optString("title").orEmpty(),
+            rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
+            rows.optJSONObject(0)?.optString("project").orEmpty())
+    } catch (e: org.json.JSONException) { throw IllegalArgumentException("Not a saved chat.", e) }
+
+    // Only after the owner confirms. Deletes the one file, nothing else.
+    internal fun removeDamagedChat(file: File) {
+        if (file !in damagedChats) return
+        AtomicFile(file).delete()
+        if (file.exists()) { error = "Could not remove this chat file."; return }
+        damagedChats = damagedChats - file
     }
 
     internal var historyJump by mutableStateOf<Int?>(null)
