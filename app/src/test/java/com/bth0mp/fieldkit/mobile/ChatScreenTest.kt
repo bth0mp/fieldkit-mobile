@@ -10,4 +10,11 @@ class ChatScreenTest {
         assertEquals(4, composerLines(compact = false, keyboardOrLargeType = true))
         assertEquals(4, composerLines(compact = true, keyboardOrLargeType = true))
     }
+
+    @Test fun aReplyIsAnnouncedOnceWhenItFinishesAndNotWhileItStreamsOrStops() {
+        assertFalse(replyReady(started = null, now = 4, stopped = false))
+        assertFalse(replyReady(started = 3, now = 3, stopped = false))
+        assertTrue(replyReady(started = 3, now = 4, stopped = false))
+        assertFalse(replyReady(started = 3, now = 4, stopped = true))
+    }
 }

@@ -72,6 +72,26 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
+// A reply is ready when its run added a turn and no stop is waiting for a choice.
+internal fun replyReady(started: Int?, now: Int, stopped: Boolean): Boolean = started != null && now > started && !stopped
+
+// One polite announcement when a reply finishes. Streamed words are never announced.
+@Composable
+internal fun ReplyReadyNote(vm: ChatModel) {
+    var started by remember { mutableStateOf<Int?>(null) }
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(vm.busy, vm.thread.turns.size, vm.stopped) {
+        if (vm.busy) {
+            started = started ?: vm.thread.turns.size
+            note = ""
+        } else if (replyReady(started, vm.thread.turns.size, vm.stopped != null)) {
+            started = null
+            note = "Reply ready."
+        }
+    }
+    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Text(note, color = Color.Transparent) }
+}
+
 // Lines the message field may grow to. The keyboard or large type gets four.
 internal fun composerLines(compact: Boolean, keyboardOrLargeType: Boolean): Int =
     if (keyboardOrLargeType) 4 else if (compact) 1 else 3
@@ -79,6 +99,7 @@ internal fun composerLines(compact: Boolean, keyboardOrLargeType: Boolean): Int 
 @Composable
 fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
     SecureWhileTemporary(vm.temporary)
+    ReplyReadyNote(vm)
     val list = key(vm.thread.id) { rememberLazyListState() }
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
