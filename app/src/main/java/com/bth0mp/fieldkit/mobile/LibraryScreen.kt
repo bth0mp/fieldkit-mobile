@@ -189,6 +189,12 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
     }
     if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    vm.copying?.let { copy ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(importProgressText(copy.copied, copy.total), Modifier.weight(1f), color = Quiet, fontSize = 13.sp)
+            TextButton(vm::cancelImport) { Text("Cancel") }
+        }
+    }
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) }, confirmButton = {
         TextButton(onClick = { vm.error = null }) { Text("OK") }
     }) }

@@ -2,6 +2,7 @@ package com.bth0mp.fieldkit.mobile
 
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.concurrent.CancellationException
@@ -76,6 +77,41 @@ internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
 }
 
 private fun File.outputStreamForSync() = java.io.FileOutputStream(this, true).use { it.fd.sync() }
+
+// Names left by an import that was stopped. Finished .zim, .txt and .md files never match.
+internal fun leftoverImports(names: List<String>) = names.filter { it.startsWith("guide-") && it.endsWith(".part") }
+
+// Start-up only. A folder that cannot be read or cleaned is left as it is.
+internal fun removeLeftoverImports(root: File) {
+    leftoverImports(root.list().orEmpty().toList()).forEach { name -> File(root, name).takeIf { it.isFile }?.delete() }
+}
+
+internal fun sizeText(bytes: Long) = when {
+    bytes >= 1_000_000_000L -> "%.1f GB".format(java.util.Locale.ROOT, bytes / 1e9)
+    bytes >= 1_000_000L -> "%.1f MB".format(java.util.Locale.ROOT, bytes / 1e6)
+    else -> "${bytes / 1000} KB"
+}
+
+internal fun importProgressText(copied: Long, total: Long?) =
+    "Copying · ${sizeText(copied)}" + (total?.takeIf { it > 0 }?.let { " of ${sizeText(it)}" } ?: "")
+
+// checkActive runs before each read, so a cancel stops the copy within one buffer.
+internal fun copyImport(input: InputStream, output: OutputStream, limit: Long, checkActive: () -> Unit,
+                        progress: (Long) -> Unit) {
+    val buffer = ByteArray(131072)
+    var count = 0L
+    var reported = 0L
+    while (true) {
+        checkActive()
+        val n = input.read(buffer)
+        if (n < 0) break
+        count += n
+        require(count <= limit)
+        output.write(buffer, 0, n)
+        if (count - reported >= 1_048_576L) { reported = count; progress(count) }
+    }
+    progress(count)
+}
 
 // Keep only validated snapshots, not URI grants. Preview never writes to the library.
 internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -> String, open: (T) -> InputStream): GuidePack {

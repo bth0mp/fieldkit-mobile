@@ -16,6 +16,8 @@ import java.io.File
 
 data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null)
 
+internal data class CopyProgress(val copied: Long, val total: Long?)
+
 internal suspend fun <T> finishIndex(readStatus: () -> T, done: (T) -> Unit) {
     // Protect the return to the UI dispatcher too, not just the filesystem read.
     withContext(NonCancellable) {
@@ -132,7 +134,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal var folders by mutableStateOf(emptyList<ZimFolder>())
         private set
 
-    init { if (trees.all.isNotEmpty()) refreshFolders() }
+    init { removeLeftoverImports(root); if (trees.all.isNotEmpty()) refreshFolders() }
 
     private fun updateChildren(tree: Uri, visible: Set<String>, truncated: Boolean = false) {
         val key = tree.toString()
@@ -301,27 +303,52 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
-        val name = displayName(uri)
-        publishGuide(root, name) { tmp ->
-            val zim = name.endsWith(".zim", true)
-            val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
-            requireNotNull(resolver.openInputStream(uri)).use { input ->
-                tmp.outputStream().use { output ->
-                    val buf = ByteArray(131072)
-                    var count = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        count += n; require(count <= limit)
-                        output.write(buf, 0, n)
+    internal var copying by mutableStateOf<CopyProgress?>(null)
+        private set
+    // A flag, not a job cancel: only the copy stops, within one buffer. Leaving the screen does not stop it, as before.
+    @Volatile private var importCancelled = false
+
+    fun cancelImport() { importCancelled = true }
+
+    fun addFile(uri: Uri) {
+        if (busy) return
+        busy = true; error = null; importCancelled = false
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO + NonCancellable) {
+                    val name = displayName(uri)
+                    val total = sizeOf(uri)
+                    publishGuide(root, name) { tmp ->
+                        val zim = name.endsWith(".zim", true)
+                        val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
+                        copying = CopyProgress(0, total)
+                        requireNotNull(resolver.openInputStream(uri)).use { input ->
+                            tmp.outputStream().use { output ->
+                                copyImport(input, output, limit, { if (importCancelled) throw CancellationException() }) { copied ->
+                                    copying = CopyProgress(copied, total)
+                                }
+                            }
+                        }
+                        copying = null
+                        if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
                     }
+                    listFiles()
                 }
-            }
-            if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
+                files = updated; query = ""
+            } catch (e: CancellationException) {
+                error = "Import cancelled."
+                throw e
+            } catch (_: Exception) {
+                error = "Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy."
+            } finally { busy = false; copying = null }
         }
-        listFiles()
-    }) { files = it; query = "" }
+    }
+
+    private fun sizeOf(uri: Uri): Long? = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }.getOrNull()?.takeIf { it >= 0 }
 
     fun remove(file: File) = load("Could not remove this copy.", {
         require(file in files)
