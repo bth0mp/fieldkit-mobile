@@ -42,11 +42,12 @@ internal fun roomFor(current: Int, incoming: Int) = incoming in 1..(NOTE_LIMIT -
 internal fun stopWritesDraft(note: Note?, body: String?, saved: EditorDraft?) =
     saved == null && body != null && body != note?.text.orEmpty() && canSave(body)
 
-// The database and its journal files move aside together. Nothing is deleted.
-internal fun setAsideNotebook(database: File): List<File> = listOf("", "-wal", "-shm", "-journal")
-    .map { File(database.path + it) }
-    .filter { it.exists() }
-    .map { it.setAside() }
+// The database and its journal files move aside under one suffix. The journal files move first and the
+// database last, so no journal is left beside a missing database. The list starts with the database. Nothing is deleted.
+internal fun setAsideNotebook(database: File, move: (File, File) -> Unit = ::moveFile): List<File> {
+    val listed = listOf("", "-wal", "-shm", "-journal").map { File(database.path + it) }.filter { it.exists() }
+    return setAsideSet(listed.asReversed(), move).asReversed()
+}
 
 // Android's default handler deletes a corrupt file. This one only closes the handle and keeps every file.
 private object KeepDamaged : DatabaseErrorHandler {

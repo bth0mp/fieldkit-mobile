@@ -122,6 +122,49 @@ class NotebookTest {
         assertTrue(setAsideNotebook(database).isEmpty())
     }
 
+    @Test fun journalFilesMoveFirstAndTheDatabaseLastAndOneSuffixIsUsedForTheSet() {
+        val database = folder.newFile("notebook.db").apply { writeText("damaged") }
+        for (name in listOf("notebook.db-wal", "notebook.db-shm", "notebook.db-journal")) folder.newFile(name).writeText(name)
+        val moves = mutableListOf<String>()
+        val kept = setAsideNotebook(database) { from, to -> moves += from.name; moveFile(from, to) }
+        assertEquals(listOf("notebook.db-journal", "notebook.db-shm", "notebook.db-wal", "notebook.db"), moves)
+        assertEquals(listOf("notebook.db.damaged", "notebook.db-wal.damaged", "notebook.db-shm.damaged",
+            "notebook.db-journal.damaged"), kept.map { it.name })
+        assertEquals("damaged", kept[0].readText())
+        assertEquals("notebook.db-journal", kept[3].readText())
+        assertFalse(database.exists())
+    }
+
+    @Test fun aTakenNameMovesTheWholeSetToTheNextSuffixAndOverwritesNothing() {
+        val database = folder.newFile("notebook.db").apply { writeText("damaged") }
+        folder.newFile("notebook.db-journal").writeText("journal")
+        folder.newFile("notebook.db-journal.damaged").writeText("earlier")
+        val kept = setAsideNotebook(database)
+        assertEquals(listOf("notebook.db.damaged-1", "notebook.db-journal.damaged-1"), kept.map { it.name })
+        assertEquals("damaged", kept[0].readText())
+        assertEquals("journal", kept[1].readText())
+        assertEquals("earlier", File(folder.root, "notebook.db-journal.damaged").readText())
+        assertFalse(File(folder.root, "notebook.db.damaged").exists())
+    }
+
+    @Test fun aMoveThatFailsHalfWayGoesBackAndNothingNewIsMade() {
+        val database = folder.newFile("notebook.db").apply { writeText("damaged") }
+        folder.newFile("notebook.db-wal").writeText("wal")
+        folder.newFile("notebook.db-shm").writeText("shm")
+        folder.newFile("notebook.db-journal").writeText("journal")
+        val before = folder.root.listFiles()!!.map { it.name }.sorted()
+        assertThrows(java.io.IOException::class.java) {
+            setAsideNotebook(database) { from, to ->
+                if (from.name == "notebook.db-shm") throw java.io.IOException("disk full")
+                moveFile(from, to)
+            }
+        }
+        assertEquals(before, folder.root.listFiles()!!.map { it.name }.sorted())
+        assertEquals("damaged", database.readText())
+        assertEquals("journal", File(folder.root, "notebook.db-journal").readText())
+        assertEquals("wal", File(folder.root, "notebook.db-wal").readText())
+    }
+
     @Test fun stoppingTheAppWritesOnlyAChangedSavableEditAndNeverReplacesASavedDraft() {
         val saved = Note(5, "valve\nstep")
         val draft = EditorDraft(5, 0, "valve\nstep\nnew")
