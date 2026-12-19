@@ -72,6 +72,9 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
+// The Reply settings sheet is drawn only when it is open and its holder exists.
+internal fun showsReplySettings(open: Boolean, holder: Any?): Boolean = open && holder != null
+
 // A reply is ready when its run added a turn and no stop is waiting for a choice.
 internal fun replyReady(started: Int?, now: Int, stopped: Boolean): Boolean = started != null && now > started && !stopped
 
@@ -112,7 +115,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
     if (showMic && vm.stopped != null) LaunchedEffect(vm.stopped) { showMic = false }
     else if (showMic) DictationDialog(vm) { showMic = false }
     val settings = vm.replyEdit
-    if (controls && settings != null) ReplyControls(vm, settings) { controls = false; vm.replyEdit = null }
+    // The only way to open the sheet. It creates the holder that the sheet needs.
+    fun openSettings() { vm.replyEdit = vm.replyEdit ?: ReplyEdit(vm.active, vm.options, vm.activePreset); controls = true }
+    if (settings != null && showsReplySettings(controls, settings)) ReplyControls(vm, settings) { controls = false; vm.replyEdit = null }
     val work = vm.work
     var starting by remember(work) { mutableStateOf(false) }
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
@@ -135,10 +140,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
     ) {
         Heading(if (vm.temporary) "Temporary" else "Chats") {
-            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) {
-                vm.replyEdit = vm.replyEdit ?: ReplyEdit(vm.active, vm.options, vm.activePreset)
-                controls = true
-            }
+            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { openSettings() }
             if (!vm.temporary) Box {
                 Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
                 DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
@@ -174,7 +176,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         }
         if (project.isNotBlank()) {
             val mode = if (project in vm.rules.entries) "Project instruction active" else "Using defaults"
-            TextButton({ controls = true }, enabled = !vm.busy && !vm.organizing) {
+            TextButton({ openSettings() }, enabled = !vm.busy && !vm.organizing) {
                 Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
