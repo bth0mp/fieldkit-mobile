@@ -871,6 +871,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     internal var savingReply by mutableStateOf(false)
         private set
+    // A finished reply whose chat could not be saved. Held until Save again succeeds or Discard.
+    internal var unsaved by mutableStateOf<UnsavedReply?>(null)
+        private set
 
     fun stop() {
         val request = generation ?: return
@@ -889,6 +892,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         pending = ""
         streaming = ""
         savingReply = false
+        unsaved = null
     }
 
     private suspend fun publish(updated: ThreadLog) {
@@ -921,6 +925,35 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 error = "Couldn’t save the partial answer. Check storage and try again."
             } finally { savingReply = false }
         }
+    }
+
+    // Save again runs the same publish, with the same checks, as the first attempt.
+    internal fun saveUnsaved(choice: UnsavedReply) {
+        if (choice !== unsaved) return
+        val log = choice.beginSave() ?: return
+        savingReply = true
+        viewModelScope.launch {
+            var saved = false
+            try {
+                publish(log)
+                choice.saved()
+                clearReply()
+                saved = true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+            finally {
+                // Any save that did not finish returns the choice to Open, so Save again or Discard stays possible.
+                if (!saved) { choice.failedAgain(); savingReply = false }
+            }
+        }
+    }
+
+    // Discard puts the question and its passage back in the message field, as a failed save always did.
+    internal fun discardUnsaved(choice: UnsavedReply) {
+        if (choice !== unsaved || !choice.discard()) return
+        draft = choice.draft
+        source = choice.source
+        clearReply()
     }
 
     // Home creates an independent history entry. Never displace an unsent chat.
@@ -1075,6 +1108,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         pending = question; draft = ""; source = ref; streaming = ""
         job = viewModelScope.launch {
             var published = false
+            var keeping = false
             try {
                 if (ref != null && project.isNotEmpty() && !withContext(Dispatchers.IO) {
                         ProjectSources(root, project).load().allows(ref)
@@ -1142,7 +1176,16 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     publish(updated)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    error = "This chat could not be saved on your phone. Draft restored."
+                    if (current.temporary) {
+                        error = "This chat could not be saved on your phone. Draft restored."
+                        return@launch
+                    }
+                    // Keep the finished reply for Save again or Discard. busy stays on until then.
+                    keeping = true
+                    savingReply = false
+                    val turn = updated.turns.last()
+                    unsaved = UnsavedReply(originalDraft, ref, turn, updated)
+                    streaming = turn.answer
                     return@launch
                 }
                 published = true
@@ -1165,7 +1208,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (partial != null) {
                     streaming = partial.answer
                     stopped = request
-                } else {
+                } else if (!keeping) {
                     if (!published) {
                         // Recover the exact draft but never reattach an excluded passage.
                         draft = request.draft

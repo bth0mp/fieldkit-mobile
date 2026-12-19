@@ -395,6 +395,7 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 fun ChatSheets(vm: ChatModel, books: LibraryModel) {
     LaunchedEffect(vm.recent) { if (!vm.recent) vm.organizeEdit = null }
     if (!vm.temporary) vm.stopped?.let { StopChoice(vm, it) }
+    if (!vm.temporary) vm.unsaved?.let { UnsavedReplyChoice(vm, it) }
     if (!vm.temporary && !vm.reviewing && vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
