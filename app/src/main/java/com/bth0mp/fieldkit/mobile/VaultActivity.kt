@@ -28,7 +28,11 @@ import java.nio.file.Files
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun VaultSettingsLink() {
@@ -217,12 +221,23 @@ class VaultActivity : ComponentActivity() {
     @Composable
     private fun LockedSettings() {
         var typed by remember { mutableStateOf("") }
+        var erasing by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        // File deletes and the Keystore call run off the main thread. The state changes stay on it.
         fun erase() {
-            message = try {
-                eraseVault(File(noBackupFilesDir, "private-v1")) { deleteVaultKey() }
-                typed = ""
-                "Vault erased. It starts empty the next time you use it."
-            } catch (_: Exception) { "Vault could not be erased. Check storage and try again." }
+            if (erasing) return
+            erasing = true
+            val root = File(noBackupFilesDir, "private-v1")
+            scope.launch {
+                message = try {
+                    withContext(Dispatchers.IO) { eraseVault(root) { deleteVaultKey() } }
+                    typed = ""
+                    "Vault erased. It starts empty the next time you use it."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { "Vault could not be erased. Check storage and try again." }
+                finally { erasing = false }
+            }
         }
         fun back() {
             message = ""
@@ -260,7 +275,7 @@ class VaultActivity : ComponentActivity() {
                         Text("Type $ERASE_WORD to remove the vault copies and their key. Backups and notes stay.", color = Quiet)
                         OutlinedTextField(typed, { typed = it.take(16) }, Modifier.fillMaxWidth(), singleLine = true,
                             label = { Text("Type $ERASE_WORD") })
-                        Button(::erase, enabled = eraseConfirmed(typed)) { Text("Erase vault and start again") }
+                        Button(::erase, enabled = eraseConfirmed(typed) && !erasing) { Text("Erase vault and start again") }
                         if (!supported) Text("Requires Android 11 or later and a device PIN, pattern or password.")
                         else if (request != null) {
                             Text(request!!.action.label)
