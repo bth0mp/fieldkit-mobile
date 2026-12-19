@@ -342,12 +342,19 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     // A flag, not a job cancel: only the copy stops, within one buffer. Leaving the screen does not stop it, as before.
     @Volatile private var importCancelled = false
+    private var importing = false
 
     fun cancelImport() { importCancelled = true }
 
+    // Copy progress is Compose state. The copy runs on Dispatchers.IO, so each change goes to the main thread.
+    private fun showCopy(progress: CopyProgress?) { viewModelScope.launch(Dispatchers.Main.immediate) { copying = progress } }
+
     fun addFile(uri: Uri) {
-        if (busy) return
-        busy = true; error = null; importCancelled = false
+        if (busy) {
+            busyImportText(importing)?.let { error = it }
+            return
+        }
+        busy = true; importing = true; error = null; importCancelled = false
         viewModelScope.launch {
             try {
                 val updated = withContext(Dispatchers.IO + NonCancellable) {
@@ -357,15 +364,20 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     publishGuide(root, name) { tmp ->
                         val zim = name.endsWith(".zim", true)
                         val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
-                        copying = CopyProgress(0, total)
-                        requireNotNull(resolver.openInputStream(uri)).use { input ->
-                            tmp.outputStream().use { output ->
-                                copyImport(input, output, limit, { if (importCancelled) throw CancellationException() }) { copied ->
-                                    copying = CopyProgress(copied, total)
-                                }
+                        // Only a step whose text changes is sent, so a large copy does not post every megabyte.
+                        var shown = ""
+                        val report = { copied: Long ->
+                            importProgressText(copied, total).let { text ->
+                                if (text != shown) { shown = text; showCopy(CopyProgress(copied, total)) }
                             }
                         }
-                        copying = null
+                        report(0)
+                        requireNotNull(resolver.openInputStream(uri)).use { input ->
+                            tmp.outputStream().use { output ->
+                                copyImport(input, output, limit, { if (importCancelled) throw CancellationException() }, report)
+                            }
+                        }
+                        showCopy(null)
                         if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
                     }
                     listFiles()
@@ -378,7 +390,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 error = e.reason
             } catch (_: Exception) {
                 error = "Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy."
-            } finally { busy = false; copying = null }
+            } finally { busy = false; importing = false; copying = null }
         }
     }
 

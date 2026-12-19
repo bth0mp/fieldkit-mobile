@@ -114,6 +114,9 @@ internal fun sizeText(bytes: Long) = when {
 internal fun importProgressText(copied: Long, total: Long?) =
     "Copying · ${sizeText(copied)}" + (total?.takeIf { it > 0 }?.let { " of ${sizeText(it)}" } ?: "")
 
+// Shown when a second import is asked for while one runs. Null when no import is running.
+internal fun busyImportText(importing: Boolean): String? = if (importing) "An import is already running." else null
+
 // checkActive runs before each read, so a cancel stops the copy within one buffer.
 internal fun copyImport(input: InputStream, output: OutputStream, limit: Long, checkActive: () -> Unit,
                         progress: (Long) -> Unit) {
