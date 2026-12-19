@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import kotlinx.coroutines.*
 
 internal object LocalPhoto : ActivityResultContracts.OpenDocument() {
@@ -44,8 +45,7 @@ internal suspend fun Context.preview(uri: Uri): Bitmap {
     require(options.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
     options.inSampleSize = photoSample(options.outWidth, options.outHeight)
     options.inJustDecodeBounds = false
-    val orientation = ExifInterface(ByteArrayInputStream(data, 0, n))
-        .getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+    val orientation = photoOrientation { ExifInterface(ByteArrayInputStream(data, 0, n)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
     currentCoroutineContext().ensureActive()
     val original = requireNotNull(BitmapFactory.decodeByteArray(data, 0, n, options))
     val (width, height) = photoSize(original.width, original.height)
@@ -64,6 +64,9 @@ internal suspend fun Context.preview(uri: Uri): Bitmap {
         Canvas(it).apply { drawColor(Color.WHITE); drawBitmap(oriented, 0f, 0f, null) }
     }
 }
+
+// Some platform versions cannot read WebP or PNG metadata. That counts as no rotation, as in the scan path.
+internal fun photoOrientation(read: () -> Int): Int = try { read() } catch (_: IOException) { 1 }
 
 internal fun Bitmap.rgb(): ByteArray {
     require(width in 1..512 && height in 1..512)
@@ -121,6 +124,7 @@ internal fun PhotoDialog(vm: ChatModel, held: PhotoQuestion, dismiss: () -> Unit
                     preview = withContext(Dispatchers.IO) { context.preview(uri) }
                     message = ""
                 } catch (e: CancellationException) { throw e }
+                catch (_: OutOfMemoryError) { message = "Not enough memory. Try a smaller photo." }
                 catch (_: Exception) { message = "Can’t read that photo. Try a smaller local JPEG, PNG or WebP." }
                 finally { task = null }
             }
@@ -138,6 +142,7 @@ internal fun PhotoDialog(vm: ChatModel, held: PhotoQuestion, dismiss: () -> Unit
                 message = ""
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { message = "Vision isn’t available on this phone." }
+            catch (_: OutOfMemoryError) { message = "Not enough memory. Close other apps and try again." }
             catch (_: Exception) { message = "Couldn’t answer. Check free RAM or reinstall SmolVLM under Models → Image." }
             finally { task = null }
         }
