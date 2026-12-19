@@ -9,6 +9,12 @@ class ChatPrivacyTest {
         assertFalse(captureBlocked(temporary = false))
     }
 
+    @Test fun aTemporaryChatClaimsTheScreenFlagOnlyWhenNoOtherScreenSetIt() {
+        assertTrue(claimsCapture(temporary = true, alreadySecure = false))
+        assertFalse(claimsCapture(temporary = true, alreadySecure = true))
+        assertFalse(claimsCapture(temporary = false, alreadySecure = false))
+    }
+
     @Test fun copiedAnswersAreMarkedSensitiveFromAndroid13Only() {
         assertFalse(sensitiveClip(sdk = 32))
         assertTrue(sensitiveClip(sdk = 33))

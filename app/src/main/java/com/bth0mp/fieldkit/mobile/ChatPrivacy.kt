@@ -24,17 +24,21 @@ internal fun ThreadLog.switchPrivacy(work: ChatWork, busy: Boolean, prior: Threa
 // Temporary chats ask Android to block screenshots and recording while they are on screen.
 internal fun captureBlocked(temporary: Boolean): Boolean = temporary
 
+// The chat sets the flag, and clears it later, only when no other screen has set it already.
+internal fun claimsCapture(temporary: Boolean, alreadySecure: Boolean): Boolean = captureBlocked(temporary) && !alreadySecure
+
 // Android 13 and later preview copied text. A sensitive clip is hidden in that preview.
 @ChecksSdkIntAtLeast(parameter = 0, api = 33)
 internal fun sensitiveClip(sdk: Int): Boolean = sdk >= 33
 
-// Sets the window flag while a temporary chat is on screen. Leaving the chat clears it.
+// Sets the window flag while a temporary chat is on screen. Leaving the chat clears it, if this chat set it.
 @Composable
 internal fun SecureWhileTemporary(temporary: Boolean) {
     val window = LocalContext.current.activity()?.window ?: return
     DisposableEffect(temporary) {
-        if (captureBlocked(temporary)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val claimed = claimsCapture(temporary, (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
+        if (claimed) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (claimed) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 
