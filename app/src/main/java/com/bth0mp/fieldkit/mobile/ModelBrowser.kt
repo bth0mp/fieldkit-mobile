@@ -278,12 +278,6 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         text = { Text("Your saved chats will stay on this phone. The compiled cache for this model is removed with it.") },
         confirmButton = { TextButton(onClick = { vm.uninstall(model); remove = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
-    vm.meteredAsk?.let { ask ->
-        AlertDialog(onDismissRequest = vm::cancelMetered, title = { Text("Mobile data") },
-            text = { Text("This connection is metered, so it may cost money. ${meteredSizeLabel(ask.bytes)} still to download.") },
-            confirmButton = { TextButton(onClick = vm::allowMetered) { Text("Download anyway") } },
-            dismissButton = { TextButton(onClick = vm::cancelMetered) { Text("Cancel") } })
-    }
 }
 
 @Composable

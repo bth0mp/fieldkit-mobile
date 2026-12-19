@@ -389,8 +389,19 @@ fun ChatSheets(vm: ChatModel, books: LibraryModel) {
             History(vm, books)
         }
     }
+    MeteredQuestion(vm)
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) },
         confirmButton = { TextButton(onClick = { vm.error = null }) { Text("OK") } }) }
+}
+
+// Downloads start from Models, Offline setup, Home and the first question. One answer covers the batch.
+@Composable
+private fun MeteredQuestion(vm: ChatModel) {
+    val ask = vm.meteredAsk ?: return
+    AlertDialog(onDismissRequest = vm::cancelMetered, title = { Text("Mobile data") },
+        text = { Text("This connection is metered, so it may cost money. ${meteredSizeLabel(ask.bytes)} still to download.") },
+        confirmButton = { TextButton(onClick = vm::allowMetered) { Text("Download anyway") } },
+        dismissButton = { TextButton(onClick = vm::cancelMetered) { Text("Cancel") } })
 }
 
 @Composable
