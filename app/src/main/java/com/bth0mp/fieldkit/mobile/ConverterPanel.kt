@@ -17,8 +17,10 @@ import androidx.compose.ui.window.Dialog
 internal fun Converter() {
     var conversion by remember { mutableStateOf(Conversion()) }
     var picker by remember { mutableStateOf<UnitPicker?>(null) }
-    val answer = conversion.answer
-    val invalid = conversion.input.isNotEmpty() && answer == null && !isIncomplete(conversion.input)
+    val separator = remember { java.text.DecimalFormatSymbols.getInstance().decimalSeparator }
+    val reading = readDecimal(conversion.input, separator)
+    val answer = reading?.let { conversion.from.convert(it, conversion.to) }
+    val invalid = conversion.input.isNotEmpty() && answer == null && !isIncomplete(reading.orEmpty())
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("${conversion.from.group} · Choose From to change category", color = Quiet)
@@ -34,9 +36,10 @@ internal fun Converter() {
             label = { Text("Value in ${conversion.from.symbol}") },
             supportingText = {
                 if (conversion.input.length > VALUE_LIMIT) Text("Too long. Replace with at most $VALUE_LIMIT characters.")
-                else if (invalid) Text("Use digits, an optional sign and a decimal point. No commas or exponents.")
+                else if (invalid) Text(if (separator == ',') "Use digits with one decimal comma or point." else "Use digits with one decimal point.")
             })
         if (answer != null) {
+            understood(conversion.input, separator)?.let { Text("Read as $it ${conversion.from.symbol}", color = Quiet) }
             Text("$answer ${conversion.to.symbol}", style = MaterialTheme.typography.headlineSmall, color = Violet)
             Text("Approximate · up to 18 significant digits", color = Quiet)
         }

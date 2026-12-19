@@ -12,6 +12,18 @@ private val decimal = Regex("[+-]?[0-9]*[.]?[0-9]*")
 internal fun isIncomplete(input: String) = input in setOf("-", "+", ".", "-.", "+.")
 private val precision = MathContext(18, RoundingMode.HALF_UP)
 
+// The text as read. A comma is the decimal mark only when the phone's decimal separator is a comma.
+// Null for two marks, or for a comma on a phone whose separator is a point.
+internal fun readDecimal(input: String, separator: Char): String? {
+    val marks = input.count { it == '.' || it == ',' }
+    if (marks > 1 || separator != ',' && ',' in input) return null
+    return input.replace(',', '.')
+}
+
+// The value as understood, in the phone's own separator, so a misread shows next to the answer.
+internal fun understood(input: String, separator: Char): String? =
+    readDecimal(input, separator)?.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()?.replace('.', separator)
+
 internal enum class UnitGroup { Length, Mass, Volume, Pressure, Temperature }
 
 // Factors map to km, kg, L, Pa or °F. Apply the Celsius offset before dividing.
