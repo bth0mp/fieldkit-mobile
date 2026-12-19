@@ -156,6 +156,20 @@ class DraftRecoveryTest {
         assertEquals("newer", store.read()!!.texts[HomeMode.Chat])
     }
 
+    @Test fun newCopyIsWrittenAndSyncedBeforeItReplacesTheOldOne() {
+        val first = DraftFile(file).save(null, mapOf(HomeMode.Chat to "first"))
+        val before = file.readBytes()
+        var syncs = 0
+        DraftFile(file) { stream ->
+            syncs++
+            assertArrayEquals(before, file.readBytes())
+            assertTrue(stream.channel.size() > 0)
+            stream.fd.sync()
+        }.save(first, mapOf(HomeMode.Chat to "second"))
+        assertEquals(1, syncs)
+        assertEquals("second", DraftFile(file).read()!!.texts[HomeMode.Chat])
+    }
+
     private suspend fun DraftRecovery.settle() = kotlinx.coroutines.withTimeout(5000) {
         while (saving) kotlinx.coroutines.delay(10)
     }

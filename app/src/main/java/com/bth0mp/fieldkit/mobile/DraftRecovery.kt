@@ -5,6 +5,7 @@ import kotlinx.coroutines.*
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -15,7 +16,7 @@ internal data class DraftCopy(val version: UUID, val texts: Map<HomeMode, String
 private fun HomeMode.accepts(text: String) = text.length <= limit && canSave(text)
 
 // File presence is the opt-in. Never let a late writer recreate a disabled copy.
-internal class DraftFile(private val file: File) {
+internal class DraftFile(private val file: File, private val sync: (FileOutputStream) -> Unit = { it.fd.sync() }) {
     private companion object { val lock = Any() }
     private val temp = File(file.parentFile, "${file.name}.tmp")
 
@@ -43,11 +44,14 @@ internal class DraftFile(private val file: File) {
         require(texts.all { (mode, text) -> mode.accepts(text) })
         val next = DraftCopy(UUID.randomUUID(), texts.toMap())
         try {
-            DataOutputStream(temp.outputStream().buffered()).use { out ->
+            temp.outputStream().use { stream ->
+                val out = DataOutputStream(stream.buffered())
                 out.writeLong(next.version.mostSignificantBits)
                 out.writeLong(next.version.leastSignificantBits)
                 out.writeInt(texts.size)
                 texts.forEach { (mode, text) -> out.writeUTF(mode.name); out.writeUTF(text) }
+                out.flush()
+                sync(stream)
             }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             next
