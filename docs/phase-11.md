@@ -1,6 +1,6 @@
 # Find the right passage
 
-Library and combined archive search use ordered FTS4 phrases, then check literal whole words against the original. Next results advances by article ID and file, not hit count. Up to four postings per archive per page, 32 files, 60 hits, 12 titles per archive; use Titles only for more titles. Gaps identify unchecked text, including missing indexes and queries outside 1–32 words of at most 128 characters each. Cancel stops the page; Retry rechecks it. The session retains the last 16 navigation steps, not a result database.
+Library and combined archive search use ordered FTS4 phrases, then check literal whole words against the original. Next results advances by article ID and file, not hit count. Up to twelve postings per archive per page, 32 files, 60 hits, 12 titles per archive; use Titles only for more titles. Within a page, title matches come first, then the articles that contain the phrase most often, with the number of matches shown. Across pages the order is still the archive's. Gaps identify unchecked text, including missing indexes and queries outside 1–32 words of at most 128 characters each. Cancel stops the page; Retry rechecks it. The session retains the last 16 navigation steps, not a result database.
 
 Find in text searches the entire open text before slicing, with up to 1,000 non-overlapping highlights. Pages prefer whitespace within 950 UTF-16 units; long tokens can wrap. Saved citations still use absolute offsets and verified original text.
 

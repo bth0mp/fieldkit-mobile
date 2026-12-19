@@ -9,7 +9,8 @@ internal class ShelfSource(val name: String, val text: (() -> String)? = null, v
 internal class ShelfHit(val source: ShelfSource, val label: String, val preview: String? = null, val read: () -> Passage) {
     val book get() = source.name
 }
-internal const val PHRASE_BATCH = 4
+// Articles read per archive for one page of results. Each one is opened and checked against the original.
+internal const val PHRASE_BATCH = 12
 internal data class PhrasePage(val articles: List<Archive.Article>, val after: Int?, val skipped: Int)
 internal fun phrasePage(rows: List<Pair<Int, Archive.Article>>, skipped: Int) = PhrasePage(
     rows.take(PHRASE_BATCH).map { it.second },
@@ -26,11 +27,11 @@ internal class ShelfResult(val hits: List<ShelfHit>, val unavailable: List<Strin
 }
 
 // The index folds plurals, but a literal search must still match the complete words.
-internal fun articleOffset(body: String, term: String): Int {
+internal fun articleOffset(body: String, term: String, from: Int = 0): Int {
     if (term.isEmpty()) return -1
     val left = Character.isLetterOrDigit(term.codePointAt(0))
     val right = Character.isLetterOrDigit(term.codePointBefore(term.length))
-    var at = body.indexOf(term, ignoreCase = true)
+    var at = body.indexOf(term, from, ignoreCase = true)
     while (at >= 0) {
         val end = at + term.length
         if ((!left || at == 0 || !Character.isLetterOrDigit(body.codePointBefore(at))) &&
@@ -38,6 +39,17 @@ internal fun articleOffset(body: String, term: String): Int {
         at = body.indexOf(term, at + 1, ignoreCase = true)
     }
     return -1
+}
+
+// Whole-word matches that do not overlap.
+internal fun articleMatches(body: String, term: String): Int {
+    var count = 0
+    var at = articleOffset(body, term)
+    while (at >= 0) {
+        count++
+        at = articleOffset(body, term, at + term.length)
+    }
+    return count
 }
 
 internal fun guideMatch(document: Passage, term: String, source: ShelfSource, whole: Boolean = false): ShelfHit? {
@@ -123,6 +135,8 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
                 continue
             }
             if (page.skipped > 0) gaps.add("$file · ${page.skipped} articles skipped during indexing")
+            // The index returns articles in archive order. Within the page, the ones that say it most come first.
+            val found = mutableListOf<Pair<Int, ShelfHit>>()
             for (item in page.articles) {
                 checkActive()
                 if (item in titles) continue
@@ -130,13 +144,15 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
                 val body = try { requireNotNull(archive.readCitation(item, edition, checkActive)) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { gaps.add("$file · unreadable: ${item.name}"); continue }
-                val preview = guideMatch(Passage(title, body), term, source, whole = true)?.label ?: continue
-                hits.add(ShelfHit(source, item.name, preview) {
+                val excerpt = guideMatch(Passage(title, body), term, source, whole = true)?.label ?: continue
+                val count = articleMatches(body, term)
+                found.add(count to ShelfHit(source, item.name, if (count > 1) "$count matches · $excerpt" else excerpt) {
                     val fresh = requireNotNull(archive.readCitation(item, edition) {})
                     val document = source.document(title, fresh, archive, item)
                     requireNotNull(guideMatch(document, term, source, whole = true)).read()
                 })
             }
+            found.sortedByDescending { it.first }.mapTo(hits) { it.second }
             if (page.after != null) {
                 check(page.after > after)
                 next = ShelfCursor(i, page.after, edition, titles)
