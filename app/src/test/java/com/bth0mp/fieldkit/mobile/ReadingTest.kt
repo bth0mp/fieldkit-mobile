@@ -176,11 +176,35 @@ class ReadingTest {
         assertTrue("searches checked: $checked", checked > 10_000)
     }
 
+    // The search reports its own steps. At least one per character must arrive: a count of zero means the
+    // italic search no longer reports its work, and the upper bound would then prove nothing.
     @Test fun aLongLineOfUnmatchedStarsIsFormattedInLinearWork() {
         val raw = "*a ".repeat(10_923).take(32_768)
         val steps = FormatSteps()
         assertEquals(raw, responseText(raw, steps).text)
-        assertTrue("steps ${steps.count}", steps.count < 100_000)
+        assertTrue("steps ${steps.count}", steps.count in raw.length..100_000)
+    }
+
+    // The clock as well, because the step count comes from the search itself. A line of unmatched stars must
+    // not take much longer than plain text of the same length. The earlier search read every later star again
+    // for each star: about 60 million steps for this line.
+    @Test fun aLongLineOfUnmatchedStarsTakesAboutAsLongAsPlainText() {
+        val stars = "*a ".repeat(10_923).take(32_768)
+        val plain = "ba ".repeat(10_923).take(32_768)
+        repeat(20) { responseText(stars); responseText(plain) }
+        var starTime = Long.MAX_VALUE
+        var plainTime = Long.MAX_VALUE
+        repeat(25) {
+            var began = System.nanoTime()
+            responseText(plain)
+            plainTime = minOf(plainTime, System.nanoTime() - began)
+            began = System.nanoTime()
+            responseText(stars)
+            starTime = minOf(starTime, System.nanoTime() - began)
+        }
+        val measured = "line of unmatched stars ${starTime / 1000} µs, plain text ${plainTime / 1000} µs"
+        println("ReadingTest: $measured")
+        assertTrue(measured, starTime < plainTime * 10 + 5_000_000)
     }
 
     @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {
