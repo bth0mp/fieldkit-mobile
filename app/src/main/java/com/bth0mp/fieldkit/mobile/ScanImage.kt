@@ -21,6 +21,11 @@ internal class ScanSource(val file: File, val rawWidth: Int, val rawHeight: Int,
 
 internal fun Context.scanSourceFolder() = File(cacheDir, "scan-source")
 
+// What a camera capture, a picked PDF or a page transfer leaves in the cache when the process ends before its step
+// does. A capture is a full-size photo and can hold location data.
+internal fun scanLeftovers(cache: File): List<File> = listOf("scan-camera", "scan-pdf", "scan-input").map { File(cache, it) }
+internal fun cleanScanLeftovers(cache: File) { scanLeftovers(cache).forEach { it.deleteRecursively() } }
+
 internal fun scanSourceGarbage(listing: List<File>, keep: File?): List<File> = listing.filter { it != keep }
 
 // Removes every copy in the folder except the one the current draft still uses.

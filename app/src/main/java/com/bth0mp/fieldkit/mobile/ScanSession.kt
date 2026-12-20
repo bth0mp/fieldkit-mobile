@@ -41,9 +41,10 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     var persisting by mutableStateOf(false)
     val busy get() = task != null
 
-    init {
-        // A copy left by a process that ended is removed when the session starts. No draft exists yet.
-        scope.launch(Dispatchers.IO) { scanIO.withLock { cleanScanSources(app.scanSourceFolder(), null) } }
+    // Photo copies and inputs left by a process that ended are removed when the session starts, which is when the
+    // app starts. No draft exists yet.
+    private val startup = scope.launch(Dispatchers.IO) {
+        scanIO.withLock { cleanScanSources(app.scanSourceFolder(), null); cleanScanLeftovers(app.cacheDir) }
     }
 
     suspend fun refresh() {
@@ -89,9 +90,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         val needRestore = draft == null
         runTask("Cannot restore the draft or read private storage. Retry before replacing it.", work = {
             // A process may have gone away between picking an input and finishing its copy.
-            cameraFolder.deleteRecursively()
-            inputFolder.deleteRecursively()
-            File(app.cacheDir, "scan-input").deleteRecursively()
+            cleanScanLeftovers(app.cacheDir)
             val restored = if (needRestore) runCatching { store.restore()?.loadImage() } else null
             val list = PdfShelf(File(app.noBackupFilesDir, "pdf-v1")).books()
             Triple(restored, list, engine.problem() to engine.english.validEnglish())
@@ -154,6 +153,8 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
 
     suspend fun prepareCamera(): Uri = withContext(Dispatchers.IO) {
+        // The start-up cleanup removes this folder. It must be over before the capture file is made.
+        startup.join()
         check(cameraFolder.deleteRecursively() && cameraFolder.mkdirs())
         val file = File.createTempFile("capture-", ".jpg", cameraFolder)
         FileProvider.getUriForFile(app, "${app.packageName}.scan", file)
