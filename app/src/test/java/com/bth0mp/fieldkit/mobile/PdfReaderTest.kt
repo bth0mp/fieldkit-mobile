@@ -102,4 +102,15 @@ class PdfReaderTest {
         assertEquals(PdfAfterFailure.FitAgain, pdfAfterFailure(true))
         assertEquals(PdfAfterFailure.Unavailable, pdfAfterFailure(false))
     }
+
+    // The page count comes with the first page that renders. A book whose first page fails has none.
+    @Test fun nextStaysAvailableOnAFailedPageWhenTheBookLengthIsNotKnown() {
+        assertTrue(pdfNextEnabled(number = 1, pages = 0, failed = true))
+        assertTrue(pdfNextEnabled(number = 2, pages = 0, failed = true))
+        assertFalse("still loading: wait for the count", pdfNextEnabled(number = 1, pages = 0, failed = false))
+        assertTrue(pdfNextEnabled(number = 3, pages = 10, failed = false))
+        assertTrue(pdfNextEnabled(number = 3, pages = 10, failed = true))
+        assertFalse(pdfNextEnabled(number = 10, pages = 10, failed = false))
+        assertFalse("the last page failed: there is no next page", pdfNextEnabled(number = 10, pages = 10, failed = true))
+    }
 }

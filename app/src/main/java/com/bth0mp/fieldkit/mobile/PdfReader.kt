@@ -36,6 +36,10 @@ internal const val PDF_ZOOM_EDGE = SCAN_EDGE
 
 internal fun pdfEdge(enlarged: Boolean) = if (enlarged) PDF_ZOOM_EDGE else PDF_EDGE
 
+// Next needs the page count, which arrives with the first page that renders. On a failed page of a book whose
+// length is still unknown it stays available, so a damaged first page does not block the pages after it.
+internal fun pdfNextEnabled(number: Int, pages: Int, failed: Boolean): Boolean = if (pages > 0) number < pages else failed
+
 internal enum class PdfAfterFailure { FitAgain, Unavailable }
 
 // A failed zoom falls back to Fit once. A failed Fit render stays failed, so this cannot loop.
@@ -244,7 +248,7 @@ private fun ColumnScope.PdfPages(state: PdfReaderState, book: PdfBook, compariso
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ number-- }, enabled = number > 1) { Text("Previous") }
                 Text("$number / ${if (pages > 0) pages else "…"}")
-                TextButton({ number++ }, enabled = number < pages) { Text("Next") }
+                TextButton({ number++ }, enabled = pdfNextEnabled(number, pages, failed)) { Text("Next") }
             }
             if (failed) {
                 Text("Page unavailable. Check memory and try again, or use another reader for protected or damaged documents.")
