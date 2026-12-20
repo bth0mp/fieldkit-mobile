@@ -20,7 +20,7 @@ class ProjectMemoryDamageTest {
             assertTrue(runCatching { ProjectMemory.removeDamaged(root, File(dir, fingerprint("A"))) }.isFailure)
             ProjectMemory.removeDamaged(root, junk)
             assertTrue(ProjectMemory.scan(root).damaged.isEmpty())
-            assertEquals(listOf(red), ProjectMemory(root, "A").load(0))
+            assertEquals(listOf(red), ProjectMemory(root, "A").load())
         } finally { root.deleteRecursively() }
     }
 
@@ -37,7 +37,7 @@ class ProjectMemoryDamageTest {
             assertEquals(listOf(cut), scan.damaged)
             ProjectMemory.removeDamaged(root, cut)
             assertEquals(listOf("A"), ProjectMemory.scan(root).projects)
-            assertTrue(ProjectMemory(root, "B").load(0).isEmpty())
+            assertTrue(ProjectMemory(root, "B").load().isEmpty())
         } finally { root.deleteRecursively() }
     }
 }

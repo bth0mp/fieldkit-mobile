@@ -37,7 +37,7 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(project) {
         try {
-            if (project.isNotEmpty()) facts = withContext(Dispatchers.IO) { ProjectMemory(root, project).load(System.currentTimeMillis()) }
+            if (project.isNotEmpty()) facts = withContext(Dispatchers.IO) { ProjectMemory(root, project).load() }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
         finally { loading = false }
@@ -61,7 +61,7 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
             try {
                 val fresh = withContext(Dispatchers.IO) {
                     if (project.isNotEmpty()) review.source?.let { check(ProjectSources(root, project).load().allows(it)) }
-                    if (selected.facts.isEmpty()) emptyList() else ProjectMemory(root, project).load(System.currentTimeMillis())
+                    if (selected.facts.isEmpty()) emptyList() else ProjectMemory(root, project).load()
                 }
                 ensureActive()
                 if (vm.reviewChoice !== selected || vm.work != work || vm.active != model) return@launch

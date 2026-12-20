@@ -39,7 +39,7 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(this) {
             if (loaded == null) try {
-                loaded = withContext(Dispatchers.IO) { ProjectMemory(root, project).load(System.currentTimeMillis()) }
+                loaded = withContext(Dispatchers.IO) { ProjectMemory(root, project).load() }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { notice = "Couldn’t open memory. Close and try again." }
         }
@@ -82,6 +82,8 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
             runCatching { ProjectFact(it.text, it.source, it.expiry, it.previous != null) }.getOrNull()
         }
         val others = active.filterNot { it == editor?.previous }
+        // The file holds at most FACT_LIMIT facts. Expired ones stay on it until they are forgotten.
+        val full = saved.count { it != editor?.previous } >= FACT_LIMIT
         AlertDialog(onDismissRequest = ::back, title = { Text(when {
             selecting -> "Select text"
             editor != null -> if (editor.previous == null) "Remember in this project?" else "Edit fact?"
@@ -116,10 +118,11 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
                             if (candidate.conflicts(others)) Text("Possible conflict. Other facts won’t be overwritten.", color = Violet)
                             if (others.any { it.text == candidate.text }) Text("Already saved. Edit that fact instead.")
                         }
-                        if (others.size >= FACT_LIMIT) Text("Memory full. Forget a fact first.")
+                        if (full) Text(if (saved.size > active.size) "Memory full. Forget a fact first. Expired facts count too."
+                            else "Memory full. Forget a fact first.")
                     }
                     loaded != null -> {
-                        Text("${active.size}/$FACT_LIMIT active · exact project name, even if reused. Expired entries are not used. They stay listed for 30 days, or until you forget them or save a change.")
+                        Text("${saved.size}/$FACT_LIMIT saved · exact project name, even if reused. Expired entries are not used. They stay listed, and count toward the limit, until you forget them.")
                         Text(RETENTION, color = Quiet)
                         OutlinedTextField(query, { query = it.take(160) }, singleLine = true, label = { Text("Search active facts") })
                         val matches = if (query.isBlank()) saved else saved.matching(query, now)
@@ -146,10 +149,14 @@ internal class MemoryPanel(val project: String, val selection: String? = null) {
                 remove != null -> Button({ save(saved - remove) }, enabled = !working) { Text("Forget") }
                 editor != null -> Button({
                     val time = System.currentTimeMillis()
-                    if (candidate != null && candidate.active(time) && editor.previous?.active(time) != false)
-                        save(others.filter { it.active(time) } + candidate)
-                    else notice = "This fact expired. Check the expiry or cancel."
-                }, enabled = !working && candidate != null && others.size < FACT_LIMIT && others.none { it.text == candidate.text }) {
+                    val next = candidate?.let { factsAfterSave(saved, editor.previous, it) }
+                    when {
+                        candidate == null || !candidate.active(time) || editor.previous?.active(time) == false ->
+                            notice = "This fact expired. Check the expiry or cancel."
+                        next == null -> notice = "Memory full. Forget a fact first."
+                        else -> save(next)
+                    }
+                }, enabled = !working && candidate != null && !full && others.none { it.text == candidate.text }) {
                     Text(if (editor.previous == null) "Remember" else "Save changes")
                 }
                 else -> TextButton(close) { Text("Done") }

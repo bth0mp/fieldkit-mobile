@@ -7,8 +7,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 internal const val FACT_LIMIT = 32
-// An expired fact stays on file this long, so a clock that was wrong for a while cannot delete it.
-internal const val EXPIRED_KEEP_MS = 30L * 86_400_000L
 internal data class ProjectFact(val text: String, val source: String = "", val expires: Long = 0,
                                 val changed: Boolean = false) {
     init {
@@ -17,10 +15,8 @@ internal data class ProjectFact(val text: String, val source: String = "", val e
         source.encodeToByteArray(throwOnInvalidSequence = true)
     }
 
+    // Decides what is offered and sent, never what is deleted: the phone's clock can be wrong.
     fun active(now: Long) = expires == 0L || expires > now
-
-    // Only a fact with an expiry, expired EXPIRED_KEEP_MS or more before now, is removed on load.
-    fun removableAt(now: Long) = expires != 0L && now - expires >= EXPIRED_KEEP_MS
 
     // A comparison hint, never a decision about which version is true.
     private val subject = text.lowercase().substringBefore(':').substringBefore('=')
@@ -40,6 +36,12 @@ internal fun List<ProjectFact>.matching(query: String, now: Long) = filter {
     it.active(now) && (it.text.contains(query, true) || it.source.contains(query, true))
 }
 
+// What a save writes: every fact on file except the one being edited, then the new wording. Expired facts are
+// kept, because a save must not delete what the user did not choose to forget. Null when there is no room or
+// the same fact is already on file.
+internal fun factsAfterSave(saved: List<ProjectFact>, previous: ProjectFact?, candidate: ProjectFact): List<ProjectFact>? =
+    (saved.filter { it != previous } + candidate).takeIf { it.size <= FACT_LIMIT && it.distinct().size == it.size }
+
 // The exact name is also checked inside the file. No second index of fact text.
 internal class ProjectMemory(root: File, private val project: String) {
     init {
@@ -49,14 +51,10 @@ internal class ProjectMemory(root: File, private val project: String) {
     private val dir = File(root, "project-memory-v1")
     private val file = File(dir, fingerprint(project))
 
-    // Returns the facts still on file. Callers offer and send only the active ones.
-    // A fact expired 30 days or more ago is removed from the file here. If that rewrite fails, the file
-    // is unchanged and every fact on file is returned.
-    fun load(now: Long, checkActive: () -> Unit = {}): List<ProjectFact> = synchronized(lock) {
-        val all = readAll()
-        val kept = all.filterNot { it.removableAt(now) }
-        if (kept.size != all.size && runCatching { replace(all, kept, checkActive) }.isFailure) all else kept
-    }
+    // Returns every fact on file and removes nothing. What counts as expired depends on the phone's clock.
+    // A clock that was wrong when a fact was saved, or is wrong now, must not delete it, so only Forget
+    // removes a fact. Callers offer and send the active ones only.
+    fun load(): List<ProjectFact> = synchronized(lock) { readAll() }
 
     private fun readAll(): List<ProjectFact> {
         if (!file.exists()) return emptyList()
