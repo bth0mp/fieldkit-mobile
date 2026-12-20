@@ -215,7 +215,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
     }
     if (!vm.busy) vm.source?.let { packet ->
         var preview by remember(packet) { mutableStateOf(false) }
-        if (preview) SourceDialog(packet.snapshot(vm.draft, vm.thread.project), books, notes) { preview = false }
+        if (preview) SourceDialog(packet.snapshot(vm.draft, vm.thread.project), books, notes,
+            notesApply = vm.thread.project.isEmpty()) { preview = false }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Mark.Book, Violet, 18)
             TextButton({ preview = true }, Modifier.weight(1f)) {
@@ -290,7 +291,9 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: Ch
                 Text("Sources · ${turn.reference}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading && !temporary && !vm.reviewing) SourceDialog(turn, books, notes, vm, index) { reading = false }
+        if (reading && !temporary && !vm.reviewing) {
+            SourceDialog(turn, books, notes, notesApply = vm.thread.project.isEmpty(), vm, index) { reading = false }
+        }
         ChatText(temporary, Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
         if (turn.passagesOnly) {
             Text(passageLabel(true), color = Violet, modifier = Modifier.semantics { heading() })

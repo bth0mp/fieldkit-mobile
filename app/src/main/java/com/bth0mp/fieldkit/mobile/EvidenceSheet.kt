@@ -41,7 +41,7 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
         val preview = remember(selected, question) { selected?.snapshot(question, "") }
         var original by remember(selected) { mutableIntStateOf(-1) }
         if (preview != null && original >= 0) {
-            SourceDialog(preview, books, notes, initial = original) { original = -1 }
+            SourceDialog(preview, books, notes, notesApply = selection == null, initial = original) { original = -1 }
         } else AlertDialog(onDismissRequest = close, containerColor = Panel,
             title = { Text(if (selection == null) "Ask library" else "Ask project files") },
             text = {
@@ -64,7 +64,8 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                         Checkbox(includeNotes, onCheckedChange = null)
                         Text("Include my notes", Modifier.padding(start = 10.dp))
                     }
-                    else noteSourcesNotice(notes, true)?.let { Text(it, color = Quiet) }
+                    // Ask project files searches the selected files only, so it says nothing about notes.
+                    noteSourcesNotice(notes, selection == null)?.let { Text(it, color = Quiet) }
                     when {
                         found == null -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -253,6 +253,21 @@ class NotebookTest {
         assertEquals(listOf("note:5"), localSources(listOf(Note(5, "valve")), true).map { it.identity })
     }
 
+    // A project chat and Ask project files search the project's own files, never notes, so they do not show the
+    // line. Every screen has to say whether notes apply to it: a call that always asks for the line shows it in
+    // a project as well.
+    @Test fun everyScreenSaysWhetherNotesApplyBeforeItAsksForTheLine() {
+        val call = Regex("""noteSourcesNotice\(""")
+        val always = Regex("""noteSourcesNotice\([^()]*,\s*(?:\w+\s*=\s*)?(?:true|false)\s*\)""")
+        val screens = java.io.File("src/main/java/com/bth0mp/fieldkit/mobile").listFiles().orEmpty()
+            .filter { it.extension == "kt" && it.name != "NotebookModel.kt" }
+        val calls = screens.flatMap { file ->
+            file.readLines().filter(call::containsMatchIn).map { "${file.name}: ${it.trim()}" }
+        }
+        assertEquals("screens that can show the line: $calls", 4, calls.map { it.substringBefore(':') }.distinct().size)
+        assertEquals(emptyList<String>(), calls.filter(always::containsMatchIn))
+    }
+
     // With the notebook closed a linked note cannot be shown, so its link must not be removable unseen.
     @Test fun linkingAndUnlinkingANoteNeedTheNotebook() {
         assertFalse(canChangeNoteLink(ready = true, notes = null, linked = true, count = 3))

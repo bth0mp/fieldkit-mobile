@@ -20,9 +20,11 @@ import kotlinx.coroutines.sync.withLock
 // Closing the reader cancels delivery, but a provider or decompressor could still be busy.
 internal val originalRead = Mutex()
 
+// `notesApply` is false where notes are never among the sources: in a project chat and in Ask project files.
+// The line about a closed notebook is then left out.
 @Composable
-internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: ChatModel? = null,
-                          index: Int = -1, initial: Int = -1, close: () -> Unit) {
+internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>?, notesApply: Boolean,
+                          vm: ChatModel? = null, index: Int = -1, initial: Int = -1, close: () -> Unit) {
     val citations = remember(turn) { turn.citations() }
     var selected by remember(turn) { mutableIntStateOf(initial) }
     var reuse by remember(turn) { mutableStateOf(false) }
@@ -81,7 +83,7 @@ internal fun SourceDialog(turn: Turn, books: LibraryModel, notes: List<Note>?, v
             } else key(citation, books.files, books.linked, notes) {
                 val sources = remember { books.sources() + localSources(notes, true) }
                 Column {
-                    noteSourcesNotice(notes, true)?.let { Text(it, color = Quiet) }
+                    noteSourcesNotice(notes, notesApply)?.let { Text(it, color = Quiet) }
                     ScanOriginal(citation) {
                         val canSave = vm != null && !vm.busy && !vm.organizing && vm.thread in vm.history &&
                             turn.evidenceScope == fingerprint(vm.thread.project)
