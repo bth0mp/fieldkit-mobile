@@ -831,7 +831,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal var leftDownload by mutableStateOf<LeftDownload?>(null)
         private set
 
-    // The app left the screen. Downloads run only in the visible app; an import keeps running.
+    // The app left the screen. Downloads run only in the visible app. An import keeps running, and so does a chat
+    // reply: stopping it would throw away an answer the user asked for and is waiting on. No service holds
+    // either, so Android may end them with the app. docs/phase-13.md says so.
     internal fun pauseForLeaving() {
         keepUnsent()
         if (importing) return
