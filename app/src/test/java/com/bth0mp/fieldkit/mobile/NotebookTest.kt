@@ -236,6 +236,14 @@ class NotebookTest {
         assertNull(DraftOwner().reloaded(kept, null).resumed(kept).own)
     }
 
+    // While the notebook is closed a saved draft cannot be compared with its note, so it is not offered for review.
+    @Test fun aSavedDraftIsNotOfferedForReviewWhileTheNotebookIsClosed() {
+        val draft = EditorDraft(5, 0, "valve one")
+        assertNull(reviewableDraft(null, draft))
+        assertEquals(draft, reviewableDraft(emptyList(), draft))
+        assertNull(reviewableDraft(emptyList(), null))
+    }
+
     // Which draft is automatic is remembered across a restart by a fingerprint, never by the text.
     @Test fun theMarkOfAnAutomaticDraftDoesNotHoldItsText() {
         val draft = EditorDraft(5, 2, "the gate code is 4471")

@@ -28,6 +28,10 @@ internal data class DraftOwner(val auto: EditorDraft? = null, val own: EditorDra
     fun editorClosed() = copy(own = null)
 }
 
+// The draft Notes offers for review. None while the notebook is closed: without the notes the draft cannot be
+// compared with its original, and the review would say "Original changed or missing" for a note that is fine.
+internal fun reviewableDraft(notes: List<Note>?, checkpoint: EditorDraft?): EditorDraft? = checkpoint.takeIf { notes != null }
+
 internal fun keepEditorDraft(note: Note?, body: String?, write: (EditorDraft) -> Boolean): EditorDraft? {
     if (body == null || body == note?.text || !canSave(body)) return null
     return EditorDraft(note?.id, note?.revision ?: 0, body).takeIf(write)

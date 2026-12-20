@@ -106,8 +106,11 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
         model.kept?.let { name ->
             item { Text("Damaged file kept as $name in the app's private database folder.", color = Violet) }
         }
-        model.checkpoint?.let { saved ->
+        reviewableDraft(model.notes, model.checkpoint)?.let { saved ->
             item { DraftReview(model, notes, saved) }
+        }
+        if (!open && model.checkpoint != null) item {
+            Text("This notebook holds a saved draft. It can be reviewed when the notebook opens.", color = Quiet)
         }
         if (!open) item { NotebookProblemPanel(model) }
         else if (notes.isEmpty()) {
