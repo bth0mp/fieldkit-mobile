@@ -61,9 +61,11 @@ class ReplyLoopTest {
         assertEquals(six.trim(), kept(six.repeat(3)))
     }
 
+    // Only the fourth copy is cut. The first three stay: the steps between them differ and are worth keeping.
     @Test fun aSentenceSaidForTheFourthTimeIsALoopWhenTwoInFiveSentencesAreRepeats() {
         val text = "Boil the water first. Then filter it. Boil the water first. Let it cool. Boil the water first. Store it. Boil the water first. "
         assertEquals(text.trim().removeSuffix("Boil the water first.").trim(), kept(text))
+        assertEquals(3, Regex("Boil the water first").findAll(checkNotNull(kept(text))).count())
         assertNull(repeatStart(text.replace("Store it. Boil the water first. ", "Store it. ")))
         assertNull(repeatStart("Stir well. Add salt. Stir well. Add flour. Stir well. Add water. Stir well. "))
     }

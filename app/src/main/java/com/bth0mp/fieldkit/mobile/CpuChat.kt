@@ -136,10 +136,11 @@ private fun said(text: String): List<Said> {
     }
 }
 
-// Where a reply started repeating itself, or null. Everything before that place is worth keeping.
-//   - the same sentence or line three times in a row (six times for a single word)
-//   - a group of up to six sentences or lines three times in a row
-//   - a sentence of three or more words for the fourth time, when two in five sentences so far are repeats
+// Where to cut a reply that repeats itself, or null. Everything before that place is kept.
+//   - the same sentence or line three times in a row (six times for a single word): kept up to the first copy
+//   - a group of up to six sentences or lines three times in a row: kept up to the first copy of the group
+//   - a sentence of three or more words for the fourth time, when two in five sentences so far are repeats:
+//     only that fourth copy is cut. The first three stay, because the sentences between them can differ
 //   - the last 72 characters for the third time (kept up to the sentence before their second copy)
 // Bullets and list numbers are ignored, so "4. Bear spray" repeats "3. Bear spray". Lines that only share a
 // pattern ("Item 1", "Item 2") are different lines. An unfinished last sentence does not count.
