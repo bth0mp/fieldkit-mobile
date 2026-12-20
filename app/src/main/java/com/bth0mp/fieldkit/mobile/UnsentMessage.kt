@@ -13,7 +13,9 @@ private const val MESSAGE_LIMIT = 1500
 internal fun unsentFile(drafts: File) = File(drafts.parentFile, "${drafts.name}.message")
 
 // What Chats would lose with the app's process: the text in the message field, or a sent question that has
-// no reply yet. A temporary chat gives nothing, so its text never reaches storage.
+// no reply yet. A temporary chat gives nothing, so its text never reaches storage. The field cannot be edited
+// while a reply runs, so both are set only for a moment, when a stopped or failed reply puts its question back
+// in the field. The field wins then: it holds that same question.
 internal fun unsentText(temporary: Boolean, draft: String, pending: String) =
     if (temporary) "" else draft.ifBlank { pending }
 
