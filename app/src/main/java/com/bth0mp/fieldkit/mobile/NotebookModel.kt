@@ -200,6 +200,10 @@ private class Store(app: Application) : SQLiteOpenHelper(app, NOTEBOOK_FILE, nul
         it.executeUpdateDelete() == 1
     }
 
+    // One transaction around several writes: all of them are kept, or none. The writes inside open their own
+    // transactions, which nest in this one.
+    fun <T> inOneStep(work: () -> T): T = writableDatabase.transaction { work() }
+
     // One transaction: every note is added or none is.
     fun addAll(bodies: List<String>): List<Note> = writableDatabase.transaction {
         bodies.map { body -> Note(insertOrThrow("notes", null, ContentValues().apply { put("body", body) }), body) }
@@ -435,8 +439,9 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     private fun update(note: Note, body: String, auto: EditorDraft? = null) {
         if (body == note.text || !canSave(body)) return
         change({
-            val saved = note.revise(body) { _, _, text -> store.replace(note, text) }
-            saved to (saved != null && auto != null && store.writeCheckpoint(auto, null))
+            saveWithDraft({ work -> store.inOneStep(work) },
+                { note.revise(body) { _, _, text -> store.replace(note, text) } },
+                auto?.let { own -> { store.writeCheckpoint(own, null) } })
         }) { (saved, removed) ->
             if (saved == null) {
                 error = "Note changed or missing. Nothing saved. Copy any draft before reopening the app."
@@ -458,7 +463,10 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // The file lists its newest note first. Insert backwards so that order survives the import.
-        change({ store.addAll(bodies.asReversed()).let { it to (auto != null && store.writeCheckpoint(auto, null)) } }) { (added, removed) ->
+        change({
+            saveWithDraft({ work -> store.inOneStep(work) }, { store.addAll(bodies.asReversed()) },
+                auto?.let { own -> { store.writeCheckpoint(own, null) } })
+        }) { (added, removed) ->
             notes = added.asReversed() + current
             query = ""
             pinnedOnly = false

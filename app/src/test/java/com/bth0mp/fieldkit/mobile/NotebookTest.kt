@@ -263,6 +263,30 @@ class NotebookTest {
         assertFalse(canChangeNoteLink(ready = false, notes = emptyList(), linked = true, count = 3))
     }
 
+    // Saving a note and removing the draft the app wrote for that edit are one step: both happen or neither does.
+    // A removal that fails after the note was saved would leave the editor open, and the next Save would add the
+    // note a second time.
+    @Test fun aNoteWriteAndItsDraftRemovalAreOneStep() {
+        val log = mutableListOf<String>()
+        val atomically: (() -> Pair<String?, Boolean>) -> Pair<String?, Boolean> = { work ->
+            log += "begin"
+            try { work().also { log += "commit" } } catch (e: IllegalStateException) { log += "rollback"; throw e }
+        }
+        assertEquals("note" to true, saveWithDraft(atomically, { log += "write"; "note" }) { log += "drop"; true })
+        assertEquals(listOf("begin", "write", "drop", "commit"), log)
+        log.clear()
+        assertThrows(IllegalStateException::class.java) {
+            saveWithDraft(atomically, { log += "write"; "note" }) { log += "drop"; error("disk full") }
+        }
+        assertEquals("the write is undone together with the failed removal", listOf("begin", "write", "drop", "rollback"), log)
+        log.clear()
+        assertEquals(null to false, saveWithDraft(atomically, { log += "write"; null }) { log += "drop"; true })
+        assertEquals("nothing was saved, so the draft stays", listOf("begin", "write", "commit"), log)
+        log.clear()
+        assertEquals("note" to false, saveWithDraft(atomically, { log += "write"; "note" }, null))
+        assertEquals(listOf("begin", "write", "commit"), log)
+    }
+
     // Which draft is automatic is remembered across a restart by a fingerprint, never by the text.
     @Test fun theMarkOfAnAutomaticDraftDoesNotHoldItsText() {
         val draft = EditorDraft(5, 2, "the gate code is 4471")
