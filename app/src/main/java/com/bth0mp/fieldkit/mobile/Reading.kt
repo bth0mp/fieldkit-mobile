@@ -75,29 +75,34 @@ private fun listMarkerEnd(line: String): Int {
 internal class FormatSteps { var count = 0 }
 
 // The stars that can close an italic span on one line, in order. A star inside a complete code span is not one.
-private class ItalicClosers(private val line: String, private val steps: FormatSteps) {
-    private val stars = ArrayList<Int>()
-    private var next = 0
+// Code spans are paired from the italic's opening star onwards, as the renderer pairs them from there. A
+// backtick before the opener may have been shown as bold text, so pairing from the start of the line would be
+// wrong. A star is outside every complete code span when as many backticks stand before it as before the
+// opener, counted as even or odd, or when no backtick follows it. Hence one list for each case.
+internal class ItalicClosers(private val line: String, private val steps: FormatSteps) {
+    // odd[i]: an odd number of backticks stand before position i.
+    private val odd = BooleanArray(line.length + 1)
+    private val stars = arrayOf(ArrayList<Int>(), ArrayList<Int>())
+    private val next = IntArray(2)
 
     init {
         steps.count += line.length
-        val code = BooleanArray(line.length)
-        var open = line.indexOf('`')
-        while (open >= 0) {
-            val close = line.indexOf('`', open + 1)
-            if (close < 0) break
-            code.fill(true, open, close + 1)
-            open = line.indexOf('`', close + 1)
-        }
-        for (j in 1 until line.length) {
-            if (line[j] == '*' && !code[j] && line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') stars.add(j)
+        val lastTick = line.lastIndexOf('`')
+        for (j in line.indices) {
+            odd[j + 1] = odd[j] != (line[j] == '`')
+            if (j > 0 && line[j] == '*' && line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') {
+                if (j > lastTick || !odd[j]) stars[0].add(j)
+                if (j > lastTick || odd[j]) stars[1].add(j)
+            }
         }
     }
 
-    // Searches on one line start further on each time, so the pointer only moves forward.
+    // Searches on one line start further on each time, so each pointer only moves forward.
     fun from(start: Int): Int {
-        while (next < stars.size && stars[next] < start) { next++; steps.count++ }
-        return if (next < stars.size) stars[next] else -1
+        val side = if (odd[start]) 1 else 0
+        val list = stars[side]
+        while (next[side] < list.size && list[next[side]] < start) { next[side]++; steps.count++ }
+        return if (next[side] < list.size) list[next[side]] else -1
     }
 }
 

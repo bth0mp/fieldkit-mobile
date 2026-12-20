@@ -136,6 +136,46 @@ class ReadingTest {
         assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 0 && it.end == 9 })
     }
 
+    // A backtick inside a bold span is shown as bold text. It opens no code span, so it must not hide the
+    // star that closes a later italic span on the same line.
+    @Test fun aBacktickInsideBoldDoesNotHideALaterItalicCloser() {
+        val styled = responseText("**a `b** *c* d`")
+        assertEquals("a `b c d`", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 5 && it.end == 6 })
+    }
+
+    // After such a bold span, a real code span inside the italic text still keeps its star.
+    @Test fun codeSpansArePairedFromTheItalicOpenerOnwards() {
+        val styled = responseText("**a `b** *x `p*q` y*")
+        assertEquals("a `b x `p*q` y", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 5 && it.end == 14 })
+    }
+
+    // The search keeps two lists and reads a line once. This compares it with the plain rule it stands for:
+    // pair the backticks from the opener onwards and take the first star outside every pair.
+    @Test fun theItalicCloserSearchMatchesPairingBackticksFromTheOpener() {
+        fun plain(line: String, start: Int): Int {
+            var inCode = false
+            for (j in start until line.length) {
+                if (line[j] == '`') inCode = if (inCode) false else line.indexOf('`', j + 1) >= 0
+                else if (!inCode && line[j] == '*' && line[j - 1] != ' ' && line[j - 1] != '*' &&
+                    line.getOrNull(j + 1) != '*') return j
+            }
+            return -1
+        }
+        val random = java.util.Random(7)
+        var checked = 0
+        repeat(3_000) {
+            val line = String(CharArray(1 + random.nextInt(24)) { "*`a "[random.nextInt(4)] })
+            val closers = ItalicClosers(line, FormatSteps())
+            for (start in 1 until line.length) if (random.nextBoolean()) {
+                assertEquals("\"$line\" from $start", plain(line, start), closers.from(start))
+                checked++
+            }
+        }
+        assertTrue("searches checked: $checked", checked > 10_000)
+    }
+
     @Test fun aLongLineOfUnmatchedStarsIsFormattedInLinearWork() {
         val raw = "*a ".repeat(10_923).take(32_768)
         val steps = FormatSteps()
