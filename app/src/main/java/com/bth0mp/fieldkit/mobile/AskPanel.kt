@@ -25,10 +25,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     val full = (notes.notes?.size ?: 0) >= 100
     val hint = when {
         home.input.length > mode.limit -> "Limit: ${mode.limit} characters"
-        mode == HomeMode.Chat && chat.busy -> "Reply in progress"
-        mode == HomeMode.Chat && chat.rendering -> "Creating an image"
-        mode == HomeMode.Chat && chat.importing -> "Import in progress"
-        mode == HomeMode.Chat && chat.downloading != null && chat.downloading !in catalog -> "Download in progress"
+        mode == HomeMode.Chat -> homeQuestionWait(chat.busy, chat.rendering, chat.active != null, chat.importing,
+            chat.downloading != null && chat.downloading !in catalog)
         mode == HomeMode.Library && books.busy -> "Opening a file…"
         mode == HomeMode.Image && chat.rendering -> "Creating an image"
         mode == HomeMode.Note && notes.busy -> "Updating notes…"

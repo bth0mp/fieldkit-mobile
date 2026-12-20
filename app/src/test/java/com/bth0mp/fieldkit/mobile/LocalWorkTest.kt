@@ -35,6 +35,26 @@ class LocalWorkTest {
         }
     }
 
+    // Home → Chat. With a chat model installed the question goes to it at once, whatever is being fetched.
+    @Test fun aDownloadOrImportDoesNotHoldUpAHomeQuestionWhenAModelIsInstalled() {
+        assertNull(homeQuestionWait(reply = false, image = false, hasModel = true, importing = true, otherDownload = false))
+        assertNull(homeQuestionWait(reply = false, image = false, hasModel = true, importing = false, otherDownload = true))
+        assertEquals("Reply in progress",
+            homeQuestionWait(reply = true, image = false, hasModel = true, importing = true, otherDownload = false))
+        assertEquals("Creating an image",
+            homeQuestionWait(reply = false, image = true, hasModel = true, importing = false, otherDownload = true))
+    }
+
+    // Without a model Home can wait for a catalog download and send when it is done. It cannot wait for an
+    // import, or for a file from outside the catalog.
+    @Test fun withoutAModelAHomeQuestionWaitsOnlyForACatalogDownload() {
+        assertEquals("Import in progress",
+            homeQuestionWait(reply = false, image = false, hasModel = false, importing = true, otherDownload = false))
+        assertEquals("Download in progress",
+            homeQuestionWait(reply = false, image = false, hasModel = false, importing = false, otherDownload = true))
+        assertNull(homeQuestionWait(reply = false, image = false, hasModel = false, importing = false, otherDownload = false))
+    }
+
     // The reply has its own Stop button where Send was, so no second line is needed.
     @Test fun aRunningReplyBlocksWithoutAnExtraLine() {
         val replying = LocalWork(reply = true)

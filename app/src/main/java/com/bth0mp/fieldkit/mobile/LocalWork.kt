@@ -20,3 +20,16 @@ internal data class LocalWork(val reply: Boolean = false, val image: Boolean = f
         else -> null
     }
 }
+
+// Why Home cannot send a question right now, or null. A reply or an image uses the engine. A download or an
+// import holds a question up only while no chat model is installed: Home can then wait for a catalog download
+// and send when it is done, but not for an import or for a file from outside the catalog.
+internal fun homeQuestionWait(reply: Boolean, image: Boolean, hasModel: Boolean, importing: Boolean,
+                              otherDownload: Boolean): String? = when {
+    reply -> "Reply in progress"
+    image -> "Creating an image"
+    hasModel -> null
+    importing -> "Import in progress"
+    otherDownload -> "Download in progress"
+    else -> null
+}
