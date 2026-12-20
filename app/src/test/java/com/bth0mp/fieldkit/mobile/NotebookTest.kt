@@ -253,19 +253,61 @@ class NotebookTest {
         assertEquals(listOf("note:5"), localSources(listOf(Note(5, "valve")), true).map { it.identity })
     }
 
-    // A project chat and Ask project files search the project's own files, never notes, so they do not show the
-    // line. Every screen has to say whether notes apply to it: a call that always asks for the line shows it in
-    // a project as well.
-    @Test fun everyScreenSaysWhetherNotesApplyBeforeItAsksForTheLine() {
-        val call = Regex("""noteSourcesNotice\(""")
-        val always = Regex("""noteSourcesNotice\([^()]*,\s*(?:\w+\s*=\s*)?(?:true|false)\s*\)""")
-        val screens = java.io.File("src/main/java/com/bth0mp/fieldkit/mobile").listFiles().orEmpty()
-            .filter { it.extension == "kt" && it.name != "NotebookModel.kt" }
-        val calls = screens.flatMap { file ->
-            file.readLines().filter(call::containsMatchIn).map { "${file.name}: ${it.trim()}" }
+    // Compose isn't rendered on the JVM. Check the complete list of direct calls in main sources, not
+    // just the screens we already know. New calls and changed argument lists require an explicit review.
+    // The current arguments contain identifiers, operators and nested calls, not string literals.
+    private fun sourceCalls(name: String): Map<String, List<String>> {
+        val root = File("src/main")
+        val call = Regex("""\b(fun\s+)?${Regex.escape(name)}\s*\(""")
+        val comments = Regex("""(?m)^[ \t]*//.*|/\*[\s\S]*?\*/""")
+        val found = mutableMapOf<String, List<String>>()
+        for (file in root.walkTopDown().onFail { _, error -> throw error }.filter { it.extension == "kt" }) {
+            val text = file.readText()
+            if (name !in text) continue
+            val code = text.replace(comments, " ")
+            val arguments = mutableListOf<String>()
+            for (match in call.findAll(code)) {
+                if (match.groups[1] != null) continue // Only the function declaration.
+                val start = match.range.last + 1
+                var end = start
+                var depth = 1
+                while (end < code.length && depth > 0) {
+                    when (code[end++]) {
+                        '(' -> depth++
+                        ')' -> depth--
+                    }
+                }
+                check(depth == 0) { "Unclosed $name in $file" }
+                arguments += code.substring(start, end - 1).filterNot(Char::isWhitespace)
+            }
+            if (arguments.isNotEmpty()) found[file.relativeTo(root).invariantSeparatorsPath] = arguments.sorted()
         }
-        assertEquals("screens that can show the line: $calls", 4, calls.map { it.substringBefore(':') }.distinct().size)
-        assertEquals(emptyList<String>(), calls.filter(always::containsMatchIn))
+        return found
+    }
+
+    private val mobile = "java/com/bth0mp/fieldkit/mobile"
+
+    @Test fun everyScreenSaysWhetherNotesApplyBeforeItAsksForTheLine() {
+        val expected = mapOf(
+            "$mobile/ChatScreen.kt" to listOf("notes,turn.excerpt.isNotEmpty()&&vm.thread.project.isEmpty()"),
+            "$mobile/EvidenceReview.kt" to listOf("notes,log.project.isEmpty()"),
+            "$mobile/EvidenceSheet.kt" to listOf("notes,selection==null"),
+            "$mobile/SourceDialog.kt" to listOf("notes,notesApply")
+        )
+        assertEquals(expected, sourceCalls("noteSourcesNotice"))
+    }
+
+    @Test fun sourceDialogUsesTheProjectScopeOfTheScreenThatOpenedIt() {
+        val expected = mapOf(
+            "$mobile/ChatScreen.kt" to listOf(
+                "packet.snapshot(vm.draft,vm.thread.project),books,notes,notesApply=vm.thread.project.isEmpty()",
+                "turn,books,notes,notesApply=vm.thread.project.isEmpty(),vm,index"
+            ).sorted(),
+            "$mobile/EvidenceSheet.kt" to listOf(
+                "preview,books,notes,notesApply=selection==null,initial=original"
+            )
+        )
+        assertEquals(expected, sourceCalls("SourceDialog"))
     }
 
     // With the notebook closed a linked note cannot be shown, so its link must not be removable unseen.
