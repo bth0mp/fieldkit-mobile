@@ -149,7 +149,7 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>?, source:
                         val linked = id in place.notes
                         val note = byId[id]
                         Text("#$id · ${note?.text?.take(500) ?: "Note unavailable"}", maxLines = 5)
-                        TextButton(enabled = ready && (linked || place.notes.size < 100), onClick = {
+                        TextButton(enabled = canChangeNoteLink(ready, notes, linked, place.notes.size), onClick = {
                             val ids = if (linked) place.notes - id else place.notes + id
                             model.save(book.update(selected, place.copy(notes = ids)))
                         }) { Text(if (linked) "Unlink note #$id" else "Link note #$id") }

@@ -86,9 +86,9 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>?, cha
                 if (chat.temporary) {
                     // No saved-state checkpoint for temporary text, including the IME field.
                     CompositionLocalProvider(androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null) {
-                        Chats(chat, books, notes.orEmpty(), { go(Page.Images) }, compact) { go(Page.Library) }
+                        Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
                     }
-                } else Chats(chat, books, notes.orEmpty(), { go(Page.Images) }, compact) { go(Page.Library) }
+                } else Chats(chat, books, notes, { go(Page.Images) }, compact) { go(Page.Library) }
             }
         }
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })

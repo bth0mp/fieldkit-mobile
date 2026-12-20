@@ -61,8 +61,9 @@ internal fun Turn.sourceNotice(): String? {
 internal data class Evidence(val matches: List<Passage>, val unavailable: Int, val limited: Boolean,
                              val suggestions: List<Passage> = emptyList())
 
-internal fun localSources(notes: List<Note>, includeNotes: Boolean) = buildList {
-    if (includeNotes) for (note in notes) add(ShelfSource("Note ${note.id}", text = { note.text }, identity = "note:${note.id}"))
+// Null notes: the notebook is closed. No note sources then, and the caller says so with noteSourcesNotice.
+internal fun localSources(notes: List<Note>?, includeNotes: Boolean) = buildList {
+    if (includeNotes) for (note in notes.orEmpty()) add(ShelfSource("Note ${note.id}", text = { note.text }, identity = "note:${note.id}"))
 }
 
 private data class Candidate(val passage: Passage, val score: Int, val complete: Boolean, val named: Boolean, val held: Int)

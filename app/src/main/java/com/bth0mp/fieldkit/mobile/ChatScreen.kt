@@ -106,7 +106,7 @@ internal fun composerLines(compact: Boolean, keyboardOrLargeType: Boolean): Int 
     if (keyboardOrLargeType) 4 else if (compact) 1 else 3
 
 @Composable
-fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
+fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, images: () -> Unit, compact: Boolean, library: () -> Unit) {
     SecureWhileTemporary(vm.temporary)
     ReplyReadyNote(vm)
     val list = key(vm.thread.id) { rememberLazyListState() }
@@ -279,7 +279,7 @@ private fun ChatText(temporary: Boolean, modifier: Modifier = Modifier, content:
 }
 
 @Composable
-private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: ChatModel, index: Int = -1,
+private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: ChatModel, index: Int = -1,
                      generating: Boolean = false, actions: @Composable () -> Unit = {}) {
     val appearance = vm.appearance
     val temporary = vm.temporary
@@ -343,7 +343,7 @@ private fun SpeechControls(): (String) -> Unit {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit,
-                        books: LibraryModel, notes: List<Note>) {
+                        books: LibraryModel, notes: List<Note>?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
@@ -379,7 +379,8 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             title = { Text(if (retry) "Retry in new chat?" else "Edit in new chat?") },
             text = { Text("Destination: ${vm.thread.project.ifEmpty { "No project" }}. " +
                 "Keep the original chat and copy earlier turns. Only eligible saved passages are attached." +
-                if (retry) " Review context before sending to ${vm.active?.name}." else " Review the question before sending it.") },
+                (if (retry) " Review context before sending to ${vm.active?.name}." else " Review the question before sending it.") +
+                (noteSourcesNotice(notes, turn.excerpt.isNotEmpty() && vm.thread.project.isEmpty())?.let { " $it" } ?: "")) },
             confirmButton = { TextButton({
                 prompt = null
                 if (vm.thread.turns.getOrNull(index) === turn) {

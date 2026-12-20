@@ -244,6 +244,25 @@ class NotebookTest {
         assertNull(reviewableDraft(emptyList(), null))
     }
 
+    // Sources from notes are left out while the notebook is closed. A screen that would use them says so.
+    @Test fun screensThatUseNoteSourcesSayWhenTheNotebookIsClosed() {
+        assertEquals("Notes unavailable. Sources from notes are left out until the notebook opens.", noteSourcesNotice(null, true))
+        assertNull("a project does not use notes", noteSourcesNotice(null, false))
+        assertNull(noteSourcesNotice(emptyList(), true))
+        assertTrue(localSources(null, true).isEmpty())
+        assertEquals(listOf("note:5"), localSources(listOf(Note(5, "valve")), true).map { it.identity })
+    }
+
+    // With the notebook closed a linked note cannot be shown, so its link must not be removable unseen.
+    @Test fun linkingAndUnlinkingANoteNeedTheNotebook() {
+        assertFalse(canChangeNoteLink(ready = true, notes = null, linked = true, count = 3))
+        assertFalse(canChangeNoteLink(ready = true, notes = null, linked = false, count = 3))
+        assertTrue(canChangeNoteLink(ready = true, notes = emptyList(), linked = true, count = 3))
+        assertFalse(canChangeNoteLink(ready = true, notes = emptyList(), linked = false, count = 100))
+        assertTrue(canChangeNoteLink(ready = true, notes = emptyList(), linked = true, count = 100))
+        assertFalse(canChangeNoteLink(ready = false, notes = emptyList(), linked = true, count = 3))
+    }
+
     // Which draft is automatic is remembered across a restart by a fingerprint, never by the text.
     @Test fun theMarkOfAnAutomaticDraftDoesNotHoldItsText() {
         val draft = EditorDraft(5, 2, "the gate code is 4471")

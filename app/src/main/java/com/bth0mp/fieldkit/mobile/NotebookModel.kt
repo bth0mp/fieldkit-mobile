@@ -60,6 +60,16 @@ internal fun notesHint(notes: List<Note>?): String? = when {
     else -> null
 }
 
+// Chats, Ask library and the source dialogs use notes as sources. While the notebook is closed those sources are
+// left out, and the screen says so. `wanted` is false where notes are not used anyway, as in a project.
+internal fun noteSourcesNotice(notes: List<Note>?, wanted: Boolean): String? =
+    if (wanted && notes == null) "$NOTES_UNAVAILABLE. Sources from notes are left out until the notebook opens." else null
+
+// Maps: a place links up to 100 notes. With the notebook closed a linked note cannot be shown, so neither Link
+// nor Unlink acts.
+internal fun canChangeNoteLink(ready: Boolean, notes: List<Note>?, linked: Boolean, count: Int) =
+    ready && notes != null && (linked || count < 100)
+
 // On stop, an unsaved change is written only while draft recovery is on: drafts stay in memory otherwise.
 // It is written over no draft, or over the draft the app itself wrote for this edit. A draft the user kept
 // is never replaced, and an unchanged note is never written.
