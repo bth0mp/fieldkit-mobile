@@ -62,20 +62,31 @@ class UnsentMessageTest {
     // place yet. The erase has to wait for it, or the message is written after the erase, with recovery off.
     @Test fun turnOffAndEraseWaitsForAKeepThatIsHalfDone() {
         val saved = recoveryOn()
-        val halfDone = java.util.concurrent.CountDownLatch(1)
-        val erased = java.util.concurrent.CountDownLatch(1)
+        val drafts = DraftFile(switch)
+        val erased = java.util.concurrent.FutureTask { drafts.erase(saved) }
+        val timeout = java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+        val erase = Thread(erased, "erase drafts").apply { isDaemon = true }
+        var waitedForKeep = false
         val keeping = UnsentMessage(switch) { stream ->
             stream.fd.sync()
-            halfDone.countDown()
-            // Time for an erase that nothing holds back. An erase that waits for this keep runs after it.
-            erased.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            erase.start()
+            // Wait for contention in erase itself. A slow start, a blocked file operation or a timeout
+            // is not evidence that the writer and the eraser share the recovery lock.
+            val start = System.nanoTime()
+            while (!erased.isDone && System.nanoTime() - start < timeout) {
+                if (erase.state == Thread.State.BLOCKED) {
+                    val frame = erase.stackTrace.firstOrNull()
+                    if (frame?.className == DraftFile::class.java.name && frame.methodName == "erase") {
+                        waitedForKeep = Thread.holdsLock(recoveryFiles)
+                        break
+                    }
+                }
+                erase.join(10)
+            }
         }
-        val keep = Thread { keeping.keep("Where is the north gate?") }.apply { start() }
-        assertTrue(halfDone.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        val erase = Thread { DraftFile(switch).erase(saved); erased.countDown() }.apply { start() }
-        keep.join(10_000)
-        erase.join(10_000)
-        assertFalse(keep.isAlive || erase.isAlive)
+        keeping.keep("Where is the north gate?")
+        erased.get(10, java.util.concurrent.TimeUnit.SECONDS) // Propagate errors on the erase thread.
+        assertTrue("erase never waited for the keep on the recovery lock", waitedForKeep)
         assertFalse(switch.exists())
         assertFalse("the message was written after Turn off and erase", copy.exists())
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
