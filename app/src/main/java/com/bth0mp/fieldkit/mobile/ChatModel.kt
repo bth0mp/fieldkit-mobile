@@ -56,8 +56,10 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal val engineIdle get() = !selectionGate.running && localIdle()
     // Also no download or import: for starting a transfer, removing a model and the speed test.
     internal val transferIdle get() = engineIdle && downloading == null
-    // True while this app works on something the user is waiting for. The screen stays on meanwhile.
-    internal val working get() = local.any
+    // True while this app works on something the user is waiting for. The screen stays on meanwhile. A reply
+    // that waits in a dialog for the user's choice (stopped, or not saved) is not work.
+    internal val working get() = local.withoutWaitingReply(replyWaits).any
+    private val replyWaits get() = !canStop && !savingReply && (stopped != null || unsaved != null)
     // Why Send is off although a message is ready, when nothing else on screen says so.
     internal val sendWait get() = local.wait ?: "Writing help is running in another window.".takeIf { selectionGate.running }
 

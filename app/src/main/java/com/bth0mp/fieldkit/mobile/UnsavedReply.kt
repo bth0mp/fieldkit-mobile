@@ -49,6 +49,15 @@ internal class UnsavedReply(val draft: String, val source: Passage?, val reply: 
     }
 }
 
+// The label of the button that stands where Send was while the chat is busy. Only "Stop" can be tapped.
+internal fun replyButtonLabel(canStop: Boolean, saving: Boolean, stopped: Boolean, unsaved: Boolean) = when {
+    canStop -> "Stop"
+    saving -> "Saving…"
+    stopped -> "Reply stopped"
+    unsaved -> "Reply not saved"
+    else -> "Stopping…"
+}
+
 // Same layout as the stop choice. Escape does nothing: the owner must choose one of the two buttons.
 @Composable
 internal fun UnsavedReplyChoice(vm: ChatModel, choice: UnsavedReply) {

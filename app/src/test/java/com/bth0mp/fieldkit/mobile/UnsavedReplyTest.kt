@@ -74,4 +74,13 @@ class UnsavedReplyTest {
         assertFalse(open.failedAgain())
         assertNull(open.reason)
     }
+
+    // The button that stands where Send was. A reply that waits in the Reply not saved dialog is not stopping.
+    @Test fun theButtonUnderAnUnsavedReplySaysNotSaved() {
+        assertEquals("Reply not saved", replyButtonLabel(canStop = false, saving = false, stopped = false, unsaved = true))
+        assertEquals("Saving…", replyButtonLabel(canStop = false, saving = true, stopped = false, unsaved = true))
+        assertEquals("Stop", replyButtonLabel(canStop = true, saving = false, stopped = false, unsaved = false))
+        assertEquals("Reply stopped", replyButtonLabel(canStop = false, saving = false, stopped = true, unsaved = false))
+        assertEquals("Stopping…", replyButtonLabel(canStop = false, saving = false, stopped = false, unsaved = false))
+    }
 }

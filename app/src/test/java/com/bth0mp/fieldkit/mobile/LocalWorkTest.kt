@@ -55,6 +55,14 @@ class LocalWorkTest {
         assertNull(homeQuestionWait(reply = false, image = false, hasModel = false, importing = false, otherDownload = false))
     }
 
+    // A stopped reply, or a finished one that could not be saved, waits in a dialog for the user's choice.
+    // Nothing runs then, so it must not keep the screen on. Other work still does.
+    @Test fun aReplyThatWaitsForAChoiceIsNotWork() {
+        assertFalse(LocalWork(reply = true).withoutWaitingReply(waiting = true).any)
+        assertTrue(LocalWork(reply = true).withoutWaitingReply(waiting = false).any)
+        assertTrue(LocalWork(reply = true, transfer = true).withoutWaitingReply(waiting = true).any)
+    }
+
     // The reply has its own Stop button where Send was, so no second line is needed.
     @Test fun aRunningReplyBlocksWithoutAnExtraLine() {
         val replying = LocalWork(reply = true)

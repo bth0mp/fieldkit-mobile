@@ -228,12 +228,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
         Button(onClick = vm::stop, enabled = vm.canStop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Glyph(Mark.Stop, size = 20)
             Spacer(Modifier.width(8.dp))
-            Text(when {
-                vm.canStop -> "Stop"
-                vm.savingReply -> "Saving…"
-                vm.stopped != null -> "Reply stopped"
-                else -> "Stopping…"
-            })
+            Text(replyButtonLabel(vm.canStop, vm.savingReply, vm.stopped != null, vm.unsaved != null))
         }
         return
     }

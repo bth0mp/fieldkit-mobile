@@ -21,6 +21,10 @@ internal data class LocalWork(val reply: Boolean = false, val image: Boolean = f
     }
 }
 
+// A reply that waits for the user's choice (stopped, or finished but not saved) is not work: nothing runs, so
+// the screen may time out as usual. Everything else that is running still counts.
+internal fun LocalWork.withoutWaitingReply(waiting: Boolean) = if (waiting) copy(reply = false) else this
+
 // Why Home cannot send a question right now, or null. A reply or an image uses the engine. A download or an
 // import holds a question up only while no chat model is installed: Home can then wait for a catalog download
 // and send when it is done, but not for an import or for a file from outside the catalog.
