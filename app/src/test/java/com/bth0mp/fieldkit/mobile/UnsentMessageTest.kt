@@ -58,6 +58,21 @@ class UnsentMessageTest {
         assertFalse(copy.exists())
     }
 
+    // The host JDK can identify a contended monitor. Android's compile classpath omits java.lang.management,
+    // so look up only the public JDK interfaces here, in the JVM test, not in app code.
+    private fun waitingForRecoveryLock(erase: Thread): Boolean {
+        val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val info = Class.forName("java.lang.management.ThreadMXBean")
+            .getMethod("getThreadInfo", java.lang.Long.TYPE, Integer.TYPE).invoke(bean, erase.id, 1) ?: return false
+        val frame = (info.javaClass.getMethod("getStackTrace").invoke(info) as Array<*>).firstOrNull() as? StackTraceElement
+        val monitor = recoveryFiles.javaClass.name + "@" + Integer.toHexString(System.identityHashCode(recoveryFiles))
+        return frame?.className == DraftFile::class.java.name && frame.methodName == "erase" &&
+            info.javaClass.getMethod("getThreadState").invoke(info) == Thread.State.BLOCKED &&
+            info.javaClass.getMethod("getLockName").invoke(info) == monitor &&
+            info.javaClass.getMethod("getLockOwnerId").invoke(info) == Thread.currentThread().id &&
+            Thread.holdsLock(recoveryFiles)
+    }
+
     // Turn off and erase while a keep is half done: the keep has seen the switch and has not moved its file into
     // place yet. The erase has to wait for it, or the message is written after the erase, with recovery off.
     @Test fun turnOffAndEraseWaitsForAKeepThatIsHalfDone() {
@@ -70,21 +85,23 @@ class UnsentMessageTest {
         val keeping = UnsentMessage(switch) { stream ->
             stream.fd.sync()
             erase.start()
-            // Wait for contention in erase itself. A slow start, a blocked file operation or a timeout
-            // is not evidence that the writer and the eraser share the recovery lock.
+            // The timeout only bounds a failure. Require a snapshot of erase actually waiting for this keep.
             val start = System.nanoTime()
             while (!erased.isDone && System.nanoTime() - start < timeout) {
-                if (erase.state == Thread.State.BLOCKED) {
-                    val frame = erase.stackTrace.firstOrNull()
-                    if (frame?.className == DraftFile::class.java.name && frame.methodName == "erase") {
-                        waitedForKeep = Thread.holdsLock(recoveryFiles)
-                        break
-                    }
+                if (erase.state == Thread.State.BLOCKED && waitingForRecoveryLock(erase)) {
+                    waitedForKeep = true
+                    break
                 }
                 erase.join(10)
             }
         }
-        keeping.keep("Where is the north gate?")
+        try {
+            keeping.keep("Where is the north gate?")
+        } finally {
+            erase.join(10_000)
+            assertFalse("erase did not finish", erase.isAlive)
+        }
+        assertTrue("keep never started erase", erased.isDone)
         erased.get(10, java.util.concurrent.TimeUnit.SECONDS) // Propagate errors on the erase thread.
         assertTrue("erase never waited for the keep on the recovery lock", waitedForKeep)
         assertFalse(switch.exists())
