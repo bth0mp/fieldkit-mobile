@@ -419,7 +419,15 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var thread by mutableStateOf(ThreadLog())
         private set
-    var draft by mutableStateOf("")
+    // The message field. Emptying it also removes the copy that draft recovery keeps for a restart.
+    private var draftText by mutableStateOf("")
+    var draft: String
+        get() = draftText
+        set(value) {
+            val emptied = emptiesMessage(draftText, value)
+            draftText = value
+            if (emptied) keepUnsent()
+        }
     var source by mutableStateOf<Passage?>(null)
     var pending by mutableStateOf("")
         private set

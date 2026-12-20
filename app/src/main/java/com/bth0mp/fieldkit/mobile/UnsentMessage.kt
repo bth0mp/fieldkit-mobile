@@ -17,6 +17,10 @@ internal fun unsentFile(drafts: File) = File(drafts.parentFile, "${drafts.name}.
 internal fun unsentText(temporary: Boolean, draft: String, pending: String) =
     if (temporary) "" else draft.ifBlank { pending }
 
+// True when a change empties the message field. The copy kept for a restart is then removed at once, not at
+// the next leave: text the user deleted must not come back if Android ends the app in between.
+internal fun emptiesMessage(before: String, after: String) = before.isNotBlank() && after.isBlank()
+
 // Kept only while Home draft recovery is on. That feature's file is the switch, as it is for the Home drafts.
 // Private app storage, not encrypted by Fieldkit. Text only, never an attachment.
 internal class UnsentMessage(private val switch: File) {

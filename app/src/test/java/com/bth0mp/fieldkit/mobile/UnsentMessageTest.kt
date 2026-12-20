@@ -77,6 +77,17 @@ class UnsentMessageTest {
         assertNull(unsent().take())
     }
 
+    // The copy is written when the app is left. Emptying the field removes it at once: text the user deleted
+    // must not come back if Android ends the app before the next leave.
+    @Test fun emptyingTheFieldRemovesTheCopyAtOnceAndTypingWaitsForTheNextLeave() {
+        assertTrue(emptiesMessage("Where is the north gate?", ""))
+        assertTrue(emptiesMessage("a", " \n"))
+        assertFalse(emptiesMessage("", "a"))
+        assertFalse(emptiesMessage("a", "ab"))
+        assertFalse(emptiesMessage("", ""))
+        assertFalse(emptiesMessage(" ", ""))
+    }
+
     // A temporary chat is never written to storage: its text is not even passed on.
     @Test fun theTextToKeepIsTheFieldOrTheQuestionWithoutAReplyAndNeverATemporaryChat() {
         assertEquals("typing", unsentText(temporary = false, draft = "typing", pending = ""))
