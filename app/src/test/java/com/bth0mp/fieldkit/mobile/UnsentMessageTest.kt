@@ -58,6 +58,29 @@ class UnsentMessageTest {
         assertFalse(copy.exists())
     }
 
+    // Turn off and erase while a keep is half done: the keep has seen the switch and has not moved its file into
+    // place yet. The erase has to wait for it, or the message is written after the erase, with recovery off.
+    @Test fun turnOffAndEraseWaitsForAKeepThatIsHalfDone() {
+        val saved = recoveryOn()
+        val halfDone = java.util.concurrent.CountDownLatch(1)
+        val erased = java.util.concurrent.CountDownLatch(1)
+        val keeping = UnsentMessage(switch) { stream ->
+            stream.fd.sync()
+            halfDone.countDown()
+            // Time for an erase that nothing holds back. An erase that waits for this keep runs after it.
+            erased.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        val keep = Thread { keeping.keep("Where is the north gate?") }.apply { start() }
+        assertTrue(halfDone.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val erase = Thread { DraftFile(switch).erase(saved); erased.countDown() }.apply { start() }
+        keep.join(10_000)
+        erase.join(10_000)
+        assertFalse(keep.isAlive || erase.isAlive)
+        assertFalse(switch.exists())
+        assertFalse("the message was written after Turn off and erase", copy.exists())
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
     @Test fun textOverTheLimitLeavesTheLastGoodCopy() {
         recoveryOn()
         unsent().keep("short")

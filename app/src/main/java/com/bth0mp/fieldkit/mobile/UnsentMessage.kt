@@ -25,14 +25,15 @@ internal fun emptiesMessage(before: String, after: String) = before.isNotBlank()
 
 // Kept only while Home draft recovery is on. That feature's file is the switch, as it is for the Home drafts.
 // Private app storage, not encrypted by Fieldkit. Text only, never an attachment.
-internal class UnsentMessage(private val switch: File) {
-    private companion object { val lock = Any() }
+// Under the same lock as the Home drafts file (recoveryFiles), so the look at the switch and the write that
+// follows it cannot have Turn off and erase in between.
+internal class UnsentMessage(private val switch: File, private val sync: (FileOutputStream) -> Unit = { it.fd.sync() }) {
     private val file = unsentFile(switch)
     private val temp = File(file.parentFile, "${file.name}.tmp")
 
     // Writes the text, or removes the copy when there is nothing to keep or recovery is off.
     // Text over the limit leaves the last good copy alone, as Home recovery does.
-    fun keep(text: String): Unit = synchronized(lock) {
+    fun keep(text: String): Unit = synchronized(recoveryFiles) {
         Files.deleteIfExists(temp.toPath())
         if (!switch.exists() || text.isBlank()) {
             Files.deleteIfExists(file.toPath())
@@ -44,14 +45,14 @@ internal class UnsentMessage(private val switch: File) {
         try {
             FileOutputStream(temp).use { stream ->
                 stream.write(bytes)
-                stream.fd.sync()
+                sync(stream)
             }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         } finally { temp.delete() }
     }
 
     // The text to put back at start-up, or null. A copy found while recovery is off is removed, never handed back.
-    fun take(): String? = synchronized(lock) {
+    fun take(): String? = synchronized(recoveryFiles) {
         Files.deleteIfExists(temp.toPath())
         if (!switch.exists()) {
             Files.deleteIfExists(file.toPath())

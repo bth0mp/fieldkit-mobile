@@ -15,12 +15,16 @@ internal data class DraftCopy(val version: UUID, val texts: Map<HomeMode, String
 
 private fun HomeMode.accepts(text: String) = text.length <= limit && canSave(text)
 
+// One lock for the Home drafts file and for what is kept under its switch, the Chats message (UnsentMessage.kt).
+// Turn off and erase then never overlaps a write of either. A write that is half done finishes first and is
+// erased with the rest, and a write that comes later finds the switch gone.
+internal val recoveryFiles = Any()
+
 // File presence is the opt-in. Never let a late writer recreate a disabled copy.
 internal class DraftFile(private val file: File, private val sync: (FileOutputStream) -> Unit = { it.fd.sync() }) {
-    private companion object { val lock = Any() }
     private val temp = File(file.parentFile, "${file.name}.tmp")
 
-    fun read(): DraftCopy? = synchronized(lock) {
+    fun read(): DraftCopy? = synchronized(recoveryFiles) {
         Files.deleteIfExists(temp.toPath())
         if (Files.notExists(file.toPath())) return null
         DataInputStream(file.inputStream().buffered()).use { input ->
@@ -39,7 +43,7 @@ internal class DraftFile(private val file: File, private val sync: (FileOutputSt
         }
     }
 
-    fun save(expected: DraftCopy?, texts: Map<HomeMode, String>): DraftCopy = synchronized(lock) {
+    fun save(expected: DraftCopy?, texts: Map<HomeMode, String>): DraftCopy = synchronized(recoveryFiles) {
         check(read() == expected)
         require(texts.all { (mode, text) -> mode.accepts(text) })
         val next = DraftCopy(UUID.randomUUID(), texts.toMap())
@@ -58,7 +62,7 @@ internal class DraftFile(private val file: File, private val sync: (FileOutputSt
         } finally { temp.delete() }
     }
 
-    fun erase(expected: DraftCopy?) = synchronized(lock) {
+    fun erase(expected: DraftCopy?) = synchronized(recoveryFiles) {
         // A null expectation is only for explicit removal of an unreadable file.
         if (expected == null) check(runCatching { read() }.getOrNull() == null)
         else check(read() == expected)
