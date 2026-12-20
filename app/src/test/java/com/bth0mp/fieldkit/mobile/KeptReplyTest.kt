@@ -129,6 +129,28 @@ class KeptReplyTest {
         assertFalse(checkNotNull(seen).keepLoaded)
     }
 
+    // A speed test or a photo question that cannot start for a reason that has nothing to do with memory (the
+    // file is gone, the model is not a GGUF chat model) leaves the kept model loaded.
+    @Test fun aRefusalThatDoesNotNeedTheMemoryLeavesTheKeptModelLoaded() {
+        val steps = mutableListOf<String>()
+        assertThrows(IllegalStateException::class.java) {
+            releaseKeptFor(ready = false, release = { steps += "release" }) { steps += "fit"; true }
+        }
+        assertEquals(emptyList<String>(), steps)
+    }
+
+    // The fit is judged with the kept model out of memory, so a refusal for memory comes after the release.
+    @Test fun theFitIsJudgedAfterTheKeptModelIsReleased() {
+        val steps = mutableListOf<String>()
+        releaseKeptFor(ready = true, release = { steps += "release" }) { steps += "fit"; true }
+        assertEquals(listOf("release", "fit"), steps)
+        steps.clear()
+        assertThrows(IllegalStateException::class.java) {
+            releaseKeptFor(ready = true, release = { steps += "release" }) { steps += "fit"; false }
+        }
+        assertEquals(listOf("release", "fit"), steps)
+    }
+
     // Off unless the user turned it on, and never for a temporary chat. In both cases the engine is not even asked.
     @Test fun nothingStaysLoadedUnlessAskedForAndNeverForATemporaryChat() {
         val model = ggufChat.minBy { it.size }

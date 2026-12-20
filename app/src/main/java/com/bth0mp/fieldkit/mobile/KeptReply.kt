@@ -49,6 +49,16 @@ internal class IdleRelease(private val idle: Long, private val free: () -> Unit)
 // screen, and before anything else that needs the memory.
 internal val keptReply = IdleRelease(120_000) { keptModel.released(); NativeCpu.release() }
 
+// Before a speed test or a photo question. Whether it fits can only be judged with the kept model out of
+// memory, so the release comes before that check, and a refusal for memory has already released the kept
+// model. What can be refused without the memory (`ready`: the files are there, the model is of the right kind)
+// is checked first, so such a refusal leaves the kept model loaded.
+internal fun releaseKeptFor(ready: Boolean, release: () -> Unit, fits: () -> Boolean) {
+    check(ready)
+    release()
+    check(fits())
+}
+
 // Changes when the file does. The engine compares it to know whether what it kept still belongs to the file.
 internal fun File.keepStamp() = length() * 31 + lastModified()
 

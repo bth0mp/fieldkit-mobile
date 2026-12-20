@@ -98,9 +98,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
         check(transferIdle)
         // The test starts from nothing: no model of ours is in memory while it runs, or when the fit is judged.
-        keptReply.release()
-        refresh()
-        check(model.canMeasure(present(model), fit(model)))
+        releaseKeptFor(present(model) && model.isGgufChat(), { keptReply.release(); refresh() }) {
+            model.canMeasure(present(model), fit(model))
+        }
         val mode = options.battery
         fun powerState(): String {
             val saving = power.isPowerSaveMode
@@ -131,9 +131,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal suspend fun askPhoto(photo: android.graphics.Bitmap, question: String): String {
         check(engineIdle)
-        keptReply.release()
-        refresh()
-        check(visionReady(savedHashes) && photoFit.allowed)
+        releaseKeptFor(visionReady(savedHashes), { keptReply.release(); refresh() }) { photoFit.allowed }
         answeringPhoto = true
         try {
             val result = withContext(Dispatchers.Default) {
