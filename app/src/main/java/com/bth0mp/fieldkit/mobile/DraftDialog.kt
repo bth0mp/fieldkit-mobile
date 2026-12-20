@@ -15,7 +15,7 @@ internal fun DraftDialog(recovery: DraftRecovery, home: HomeComposer, close: () 
     AlertDialog(onDismissRequest = close, title = { Text("Home draft recovery") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Save current and future Home text on this phone, including searches. Private app storage, not encrypted by Fieldkit. No attachments.")
-            Text("While this is on, Fieldkit also keeps the message you are writing in Chats and a sent question that has no reply yet (never from a temporary chat), and writes an unsaved note edit to the Notes draft when you leave the app. With it off, all of these stay in memory only.", color = Quiet)
+            Text("While this is on, Fieldkit also keeps the message you are writing in Chats and a sent question that has no reply yet (never from a temporary chat), and writes an unsaved note edit to the Notes draft when you leave the app. With it off, all of these stay in memory only. A note draft you keep yourself with Keep draft is separate: it is stored with this on or off.", color = Quiet)
             Text("Saves after a short pause. Clearing or handing off text removes its copy after the next save. Library searches stay until cleared.", color = Quiet)
             if (recovery.busy) Text("Updating…")
             if (recovery.failed) {
