@@ -222,6 +222,7 @@ class ScanPageTest {
         assertEquals(ScanBox(200, 400, 800, 1200), scanRegion(chain(1), 4000, 3000, 4000, 3000, 1))
         assertEquals(ScanBox(400, 2200, 1200, 2800), scanRegion(chain(6), 3000, 4000, 4000, 3000, 6))
         assertEquals(ScanBox(3200, 400, 3800, 1200), scanRegion(chain(2), 4000, 3000, 4000, 3000, 2))
+        assertEquals(ScanBox(2800, 200, 3600, 800), scanRegion(chain(8), 3000, 4000, 4000, 3000, 8))
     }
 
     @Test fun reducedDraftIsReportedOnlyWhenACropLostTheOriginal() {

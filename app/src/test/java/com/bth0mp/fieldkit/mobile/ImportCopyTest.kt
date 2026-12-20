@@ -76,8 +76,8 @@ class ImportCopyTest {
         assertEquals("3.0 GB", sizeText(3_000_000_000L))
     }
 
-    @Test fun aSecondImportWhileOneRunsSaysSo() {
+    @Test fun anImportRefusedWhileOtherWorkRunsAlwaysSaysWhy() {
         assertEquals("An import is already running.", busyImportText(true))
-        assertNull(busyImportText(false))
+        assertEquals("Another task is running. Try again when it ends.", busyImportText(false))
     }
 }

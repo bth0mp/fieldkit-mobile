@@ -351,7 +351,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun addFile(uri: Uri) {
         if (busy) {
-            busyImportText(importing)?.let { error = it }
+            error = busyImportText(importing)
             return
         }
         busy = true; importing = true; error = null; importCancelled = false
