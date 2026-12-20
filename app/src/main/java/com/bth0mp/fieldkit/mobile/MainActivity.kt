@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             chat.pauseForLeaving()
             books.pauseForLeaving()
-            // Unsaved text reaches storage only while Home draft recovery is on.
+            // Unsaved chat and note text reaches storage only while Home draft recovery is on. The scan draft is
+            // separate: Scan or import stores it by design and says so on its screen (docs/phase-16.md).
             model.keepOnStop(books.recovery.enabled)
         }
         super.onStop()
