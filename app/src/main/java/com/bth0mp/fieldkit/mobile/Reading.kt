@@ -75,10 +75,11 @@ private fun listMarkerEnd(line: String): Int {
 internal class FormatSteps { var count = 0 }
 
 // The stars that can close an italic span on one line, in order. A star inside a complete code span is not one.
-// Code spans are paired from the italic's opening star onwards, as the renderer pairs them from there. A
-// backtick before the opener may have been shown as bold text, so pairing from the start of the line would be
-// wrong. A star is outside every complete code span when as many backticks stand before it as before the
-// opener, counted as even or odd, or when no backtick follows it. Hence one list for each case.
+// For this search, backticks are paired from the italic's opening star onwards. Pairing from the start of the
+// line would be wrong: a backtick before the opener may have been shown as bold text and opens nothing. The
+// pairing only decides where the span ends. Inside the span the renderer shows backticks as typed.
+// A star is outside every complete code span when as many backticks stand before it as before the opener,
+// counted as even or odd, or when no backtick follows it. Hence one list for each case.
 internal class ItalicClosers(private val line: String, private val steps: FormatSteps) {
     // odd[i]: an odd number of backticks stand before position i.
     private val odd = BooleanArray(line.length + 1)

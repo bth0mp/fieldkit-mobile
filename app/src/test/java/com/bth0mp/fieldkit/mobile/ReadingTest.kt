@@ -176,35 +176,42 @@ class ReadingTest {
         assertTrue("searches checked: $checked", checked > 10_000)
     }
 
+    // Two long lines in which no italic span can be closed. In the first, no star can close one at all. In the
+    // second, 5,461 stars that could close a span stand before 5,461 stars that open one. The search has to
+    // pass them: once in all while its pointers only move forward, once for every opener if they start over.
+    private val starLines = listOf("*a ".repeat(10_923).take(32_768), "a* ".repeat(5_461) + "*a ".repeat(5_461))
+
     // The search reports its own steps. At least one per character must arrive: a count of zero means the
     // italic search no longer reports its work, and the upper bound would then prove nothing.
     @Test fun aLongLineOfUnmatchedStarsIsFormattedInLinearWork() {
-        val raw = "*a ".repeat(10_923).take(32_768)
-        val steps = FormatSteps()
-        assertEquals(raw, responseText(raw, steps).text)
-        assertTrue("steps ${steps.count}", steps.count in raw.length..100_000)
+        for (raw in starLines) {
+            val steps = FormatSteps()
+            assertEquals(raw, responseText(raw, steps).text)
+            assertTrue("steps ${steps.count} for \"${raw.take(6)}…\"", steps.count in raw.length..100_000)
+        }
     }
 
     // The clock as well, because the step count comes from the search itself. A line of unmatched stars must
     // not take much longer than plain text of the same length. The earlier search read every later star again
-    // for each star: about 60 million steps for this line.
+    // for each star: about 60 million steps for the first line.
     @Test fun aLongLineOfUnmatchedStarsTakesAboutAsLongAsPlainText() {
-        val stars = "*a ".repeat(10_923).take(32_768)
         val plain = "ba ".repeat(10_923).take(32_768)
-        repeat(20) { responseText(stars); responseText(plain) }
-        var starTime = Long.MAX_VALUE
-        var plainTime = Long.MAX_VALUE
-        repeat(25) {
-            var began = System.nanoTime()
-            responseText(plain)
-            plainTime = minOf(plainTime, System.nanoTime() - began)
-            began = System.nanoTime()
-            responseText(stars)
-            starTime = minOf(starTime, System.nanoTime() - began)
+        for (stars in starLines) {
+            repeat(20) { responseText(stars); responseText(plain) }
+            var starTime = Long.MAX_VALUE
+            var plainTime = Long.MAX_VALUE
+            repeat(25) {
+                var began = System.nanoTime()
+                responseText(plain)
+                plainTime = minOf(plainTime, System.nanoTime() - began)
+                began = System.nanoTime()
+                responseText(stars)
+                starTime = minOf(starTime, System.nanoTime() - began)
+            }
+            val measured = "line of unmatched stars \"${stars.take(6)}…\" ${starTime / 1000} µs, plain text ${plainTime / 1000} µs"
+            println("ReadingTest: $measured")
+            assertTrue(measured, starTime < plainTime * 10 + 5_000_000)
         }
-        val measured = "line of unmatched stars ${starTime / 1000} µs, plain text ${plainTime / 1000} µs"
-        println("ReadingTest: $measured")
-        assertTrue(measured, starTime < plainTime * 10 + 5_000_000)
     }
 
     @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {
