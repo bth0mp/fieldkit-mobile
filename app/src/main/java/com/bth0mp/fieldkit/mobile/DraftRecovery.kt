@@ -63,9 +63,10 @@ internal class DraftFile(private val file: File, private val sync: (FileOutputSt
         if (expected == null) check(runCatching { read() }.getOrNull() == null)
         else check(read() == expected)
         Files.deleteIfExists(temp.toPath())
-        Files.deleteIfExists(file.toPath())
-        // The unsent Chats message is kept under the same switch and goes with it.
+        // The unsent Chats message is kept under the same switch and goes with it. It goes first and the Home
+        // file last: when a delete fails, the Home copy is still there, so a retry passes the check above.
         Files.deleteIfExists(unsentFile(file).toPath())
+        Files.deleteIfExists(file.toPath())
     }
 }
 

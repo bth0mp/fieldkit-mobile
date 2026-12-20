@@ -95,6 +95,38 @@ class DraftRecoveryTest {
         assertFalse(file.exists())
     }
 
+    // The unsent Chats message is kept under the same switch, so Turn off and erase removes it too.
+    @Test fun turningOffRemovesTheUnsentMessageToo() = runBlocking {
+        val home = HomeComposer().apply { input = "first" }
+        val session = DraftRecovery(home, DraftFile(file), this)
+        session.enable().join()
+        UnsentMessage(file).keep("not sent yet")
+        assertTrue(unsentFile(file).isFile)
+        session.disable().join()
+        assertFalse(session.enabled)
+        assertFalse(file.exists())
+        assertFalse(unsentFile(file).exists())
+    }
+
+    // The message file goes first and the Home file last. A failure then leaves the copy that a retry checks.
+    @Test fun anEraseThatFailsPartWayCanBeRetried() = runBlocking {
+        val home = HomeComposer().apply { input = "first" }
+        val session = DraftRecovery(home, DraftFile(file), this)
+        session.enable().join()
+        val message = unsentFile(file)
+        assertTrue(message.mkdir())
+        val obstruction = File(message, "obstruction").apply { writeText("busy") }
+        session.disable().join()
+        assertTrue(session.failed)
+        assertTrue("still on: the switch must not say the text is gone", session.enabled)
+        assertTrue("the Home copy is still there for the retry to check", file.exists())
+        assertTrue(obstruction.delete() && message.delete())
+        session.disable().join()
+        assertFalse(session.failed)
+        assertFalse(session.enabled)
+        assertFalse(file.exists())
+    }
+
     @Test fun staleSessionCannotOverwriteOrEraseNewerCopy() = runBlocking {
         val home = HomeComposer()
         val session = DraftRecovery(home, DraftFile(file), this)
