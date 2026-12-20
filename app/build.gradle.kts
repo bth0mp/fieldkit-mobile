@@ -6,9 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
 }
 
-// The version code rises with every commit, so Android refuses to install an older build over a newer one.
-// It is the commit time of what is built, in minutes since 2025. -Pfieldkit.versionCode=N sets it by hand
-// (a copy of the sources without Git history needs that); without either it is 1.
+// A later commit never has a lower version code, so Android refuses to install an older build over a newer one.
+// It is the commit time of what is built, in minutes since 2025: commits made within the same minute share a
+// code. -Pfieldkit.versionCode=N sets it by hand (a copy of the sources without Git history needs that);
+// without either it is 1.
 fun commitVersionCode(): Int {
     (findProperty("fieldkit.versionCode") as String?)?.toIntOrNull()?.let { return it }
     val seconds = runCatching {
