@@ -207,7 +207,8 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
     val valid = canSave(draft)
     fun close() {
         if (model.busy) return
-        if (!changed) model.draft = null else discard = true
+        // Nothing left to keep: the draft the app wrote for this edit at an earlier stop goes with it.
+        if (!changed) model.discardEdits() else discard = true
     }
     BackHandler { close() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -269,11 +270,13 @@ private fun ColumnScope.Editor(model: NotebookModel, draft: String, chat: ChatMo
     if (discard) {
         val saved = model.checkpoint
         // A draft the app wrote for this same edit when it stopped is not "the saved draft" to warn about.
-        val kept = saved.takeUnless(model::isAutomatic)
+        // One it wrote for an earlier edit is: nothing replaces that unseen.
+        val kept = saved.takeUnless(model::isOwn)
         AlertDialog(onDismissRequest = { discard = false }, title = { Text("Leave editor?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Keep one draft in the private, unencrypted notebook. Review it in Notes after restart. Discard edits loses only this session’s changes.")
+                    if (saved != null && kept == null) Text("Discard edits also removes the draft the app saved for this edit when you left the app.", color = Quiet)
                     if (kept != null) {
                         Text("Keeping this draft will replace the saved draft below. This cannot be undone.", color = Violet)
                         Text(kept.body)
@@ -317,7 +320,9 @@ private fun DraftReview(model: NotebookModel, notes: List<Note>, saved: EditorDr
         title = { Text(saved.noteId?.let { "Draft for note $it" } ?: "New note draft") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Opening or saving a note keeps this separate draft until you discard or replace it.", color = Quiet)
+                Text(if (model.isAutomatic(saved)) "The app saved this draft when you left an unfinished edit. Opening or saving " +
+                    "a note keeps it. It is removed once you resume it and then save or discard that edit."
+                    else "Opening or saving a note keeps this separate draft until you discard or replace it.", color = Quiet)
                 if (copy) Text("Original changed or missing. Open as a new note only.", color = Violet)
                 if (edit == null) Text(if (notes.size >= 100) "Notebook full. Make room first." else "Invalid draft.")
                 Text(saved.body)

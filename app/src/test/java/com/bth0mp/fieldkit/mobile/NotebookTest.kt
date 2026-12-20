@@ -205,6 +205,37 @@ class NotebookTest {
         assertNull(autoDraftToDrop(checkpoint = null, auto = auto))
     }
 
+    // An automatic draft found when the app starts belongs to no edit: the user has not seen it yet. Saving,
+    // discarding or leaving another edit, or a fresh edit of the same note, must not remove or replace it.
+    @Test fun anAutomaticDraftFoundAtStartUpIsLeftAloneUntilItIsResumed() {
+        val auto = EditorDraft(5, 0, "valve one")
+        val found = DraftOwner().reloaded(auto, auto.mark())
+        assertEquals(auto, found.auto)
+        assertNull(autoDraftToDrop(auto, found.own))
+        assertFalse(stopWritesDraft(true, Note(7, "pump"), "pump two", auto, found.own))
+        assertFalse(stopWritesDraft(true, Note(5, "valve"), "valve x", auto, found.own))
+    }
+
+    @Test fun aResumedAutomaticDraftFollowsItsEditAgainUntilTheEditorCloses() {
+        val auto = EditorDraft(5, 0, "valve one")
+        val resumed = DraftOwner().reloaded(auto, auto.mark()).resumed(auto)
+        assertEquals(auto, autoDraftToDrop(auto, resumed.own))
+        assertTrue(stopWritesDraft(true, Note(5, "valve"), "valve one two", auto, resumed.own))
+        assertNull(resumed.editorClosed().own)
+        assertEquals("still automatic, so Review saved draft can say so", auto, resumed.editorClosed().auto)
+    }
+
+    @Test fun aDraftWrittenAtAStopBelongsToThatEditAndAKeptDraftToNone() {
+        val auto = EditorDraft(5, 0, "valve one")
+        val open = DraftOwner().writtenAtStop(auto)
+        assertEquals(auto, open.own)
+        assertEquals("Retry in the editor reads the notebook again", auto, open.reloaded(auto, auto.mark()).own)
+        val other = auto.copy(body = "changed on file")
+        assertNull(open.reloaded(other, other.mark()).own)
+        val kept = EditorDraft(5, 0, "kept by hand")
+        assertNull(DraftOwner().reloaded(kept, null).resumed(kept).own)
+    }
+
     // Which draft is automatic is remembered across a restart by a fingerprint, never by the text.
     @Test fun theMarkOfAnAutomaticDraftDoesNotHoldItsText() {
         val draft = EditorDraft(5, 2, "the gate code is 4471")

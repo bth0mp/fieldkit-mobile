@@ -238,6 +238,8 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         set(value) {
             if (value != body) undoEdit = null
             body = value
+            // The editor closed. An automatic draft still on file belongs to no open edit from here on.
+            if (value == null && owner.own != null) owner = owner.editorClosed()
         }
 
     internal fun applyWriting(edit: WritingEdit) {
@@ -270,24 +272,24 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     internal var checkpoint by mutableStateOf<EditorDraft?>(null)
         private set
 
-    // The draft the app wrote by itself when it stopped during an edit. It follows that edit: updated at the next
-    // stop, removed when the edit is saved or discarded. Its mark survives a restart. A kept draft never has one.
+    // Which saved draft the app wrote by itself, and whether it belongs to the edit that is open (see DraftOwner).
+    // The mark of an automatic draft survives a restart. A kept draft never has one. Compose state, because the
+    // Leave editor dialog reads it.
     private val marks = app.getSharedPreferences("notebook", 0)
-    private var autoKept: EditorDraft? = null
-    internal fun isAutomatic(draft: EditorDraft?) = draft != null && draft == autoKept
+    private var owner by mutableStateOf(DraftOwner())
+    internal fun isAutomatic(draft: EditorDraft?) = draft != null && draft == owner.auto
+    internal fun isOwn(draft: EditorDraft?) = draft != null && draft == owner.own
 
-    // After the three properties above: load() fills them.
-    init { load() }
-
-    private fun rememberAuto(draft: EditorDraft?) {
-        autoKept = draft
-        marks.edit().apply { if (draft == null) remove("autoDraft") else putString("autoDraft", draft.mark()) }.apply()
+    private fun rememberAuto(next: DraftOwner) {
+        owner = next
+        val auto = next.auto
+        marks.edit().apply { if (auto == null) remove("autoDraft") else putString("autoDraft", auto.mark()) }.apply()
     }
 
     fun load() = change({ store.read() to store.checkpoint() }, { problem = notebookProblem(it) }) {
         notes = it.first
         checkpoint = it.second
-        autoKept = automaticDraft(it.second, marks.getString("autoDraft", null))
+        owner = owner.reloaded(it.second, marks.getString("autoDraft", null))
         problem = null
     }
 
@@ -304,7 +306,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             opened.onSuccess { (list, saved) ->
                 notes = list
                 checkpoint = saved
-                rememberAuto(null)
+                rememberAuto(DraftOwner())
                 problem = null
             }.onFailure { problem = notebookProblem(it) }
         }
@@ -319,7 +321,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             if (saved == null) error = conflict else {
                 checkpoint = saved
                 // Kept by the user: from now on the app leaves it alone.
-                rememberAuto(null)
+                rememberAuto(DraftOwner())
                 if (draft == text && selected == note) {
                     draft = null
                     selected = null
@@ -335,24 +337,27 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         val note = selected
         val expected = checkpoint
         if (busy || notes == null || transfer != null || previous != null ||
-            !stopWritesDraft(recovery, note, text, expected, autoKept)) return
+            !stopWritesDraft(recovery, note, text, expected, owner.own)) return
         change({ keepEditorDraft(note, text) { store.writeCheckpoint(expected, it) } }) { saved ->
             if (saved == null) error = conflict else {
                 checkpoint = saved
-                rememberAuto(saved)
+                rememberAuto(owner.writtenAtStop(saved))
             }
         }
     }
 
-    // Leave editor → Discard edits. The draft the app wrote for this edit goes too: the user chose to discard it.
+    // Leave editor → Discard edits, and Close on an edit whose text is back to the saved text. The draft the app
+    // wrote for this edit goes too. A draft kept by hand stays, and so does an automatic draft of another edit.
     internal fun discardEdits() {
         if (busy) return
+        // Read before the editor closes: closing ends the ownership.
+        val auto = autoDraftToDrop(checkpoint, owner.own)
         draft = null
-        val auto = autoDraftToDrop(checkpoint, autoKept) ?: return
+        if (auto == null) return
         change({ store.writeCheckpoint(auto, null) }) { removed ->
             if (removed) {
                 checkpoint = null
-                rememberAuto(null)
+                rememberAuto(DraftOwner())
             }
         }
     }
@@ -368,6 +373,8 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
                 notes = current
                 selected = edit.target
                 draft = edit.body
+                // The edit continues from this draft, so an automatic one follows it again.
+                owner = owner.resumed(saved)
             }
         }
     }
@@ -377,7 +384,7 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
         change({ store.writeCheckpoint(saved, null) }) { removed ->
             if (removed) {
                 checkpoint = null
-                rememberAuto(null)
+                rememberAuto(DraftOwner())
             } else error = conflict
         }
     }
@@ -389,14 +396,14 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
     fun save() {
         val body = draft ?: return
         val note = selected
-        val auto = autoDraftToDrop(checkpoint, autoKept)
+        val auto = autoDraftToDrop(checkpoint, owner.own)
         if (note == null) insert(listOf(body), auto) { draft = null } else update(note, body, auto)
     }
 
     private fun dropped(auto: EditorDraft?) {
         if (auto != null && checkpoint == auto) {
             checkpoint = null
-            rememberAuto(null)
+            rememberAuto(DraftOwner())
         }
     }
 
@@ -589,6 +596,9 @@ class NotebookModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    // Last, after every property: nothing that load() reaches is still unset.
+    init { load() }
 
     override fun onCleared() { store.close() }
 }
