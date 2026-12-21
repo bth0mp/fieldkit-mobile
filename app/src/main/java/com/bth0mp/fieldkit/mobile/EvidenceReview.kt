@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -17,7 +18,7 @@ import java.io.File
 internal fun PassageCards(turn: Turn, tray: PassageComparison? = null, open: ((Int) -> Unit)? = null) {
     val citations = remember(turn) { turn.citations() }
     if (turn.partialSearch) Text("Partial search · checked only part of the question or material, or results limited.", color = Violet)
-    Text(turn.reference, color = Violet)
+    Text(turn.reference, color = Violet, style = TopoMeta)
     val review = remember(turn) { turn.review() }
     review.stop?.let { Text(it, color = Violet) }
     if (citations.isEmpty()) {
@@ -36,9 +37,11 @@ internal fun PassageCards(turn: Turn, tray: PassageComparison? = null, open: ((I
             else -> "character ${link.start + 1}"
         }
         val label = "[${i + 1}] $where · ${link.edition.ifEmpty { link.digest }.take(10)}"
-        HorizontalDivider(color = Rule)
-        Text("Verbatim $label", color = Violet)
-        Surface(color = Soft) { SelectionContainer { Text(citation.saved, Modifier.fillMaxWidth().padding(12.dp)) } }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Rule)
+        Text("Verbatim $label", Modifier.padding(bottom = 8.dp), color = Violet, style = TopoMeta)
+        Surface(color = Panel, shape = TopoShape, border = BorderStroke(1.dp, Rule)) {
+            SelectionContainer { Text(citation.saved, Modifier.fillMaxWidth().padding(12.dp)) }
+        }
         if (open != null) OutlinedButton({ open(i) }, Modifier.fillMaxWidth()) { Text("Open original [${i + 1}]") }
         if (tray != null) {
             val title = if (citations.size == 1) turn.reference else turn.reference.lines().getOrNull(i) ?: label

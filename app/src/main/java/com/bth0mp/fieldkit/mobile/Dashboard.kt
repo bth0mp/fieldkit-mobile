@@ -5,13 +5,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.*
@@ -127,19 +128,22 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>?, cha
     val iconsOnly = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
         WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0 ||
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 355
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics { isTraversalGroup = true }) {
+    Row(Modifier.fillMaxWidth().background(Ink).semantics { isTraversalGroup = true }) {
         for (tab in mainTabs) {
             val active = page == tab || (page == Page.Images && tab == Page.Chats) || (page == Page.Notes && tab == Page.Library)
-            val color = if (active) Violet else Quiet
+            val color = if (active) Violet else Color(0xffdcdce4)
             Surface(onClick = { go(tab) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
                 selected = active
                 role = Role.Tab
                 if (iconsOnly) contentDescription = tab.title
             }, color = Ink) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    Glyph(Mark.valueOf(tab.name), color, 24)
-                    if (!iconsOnly) Text(tab.title, color = color, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.fillMaxWidth().height(2.dp).background(if (active) Violet else Ink))
+                    Spacer(Modifier.height(9.dp))
+                    Glyph(Mark.valueOf(tab.name), color, 26)
+                    if (!iconsOnly) Text(tab.title.uppercase(), Modifier.padding(top = 3.dp), color = color,
+                        maxLines = 1, style = TopoLabel, fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -148,13 +152,13 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>?, cha
 
 @Composable
 fun ToolLink(title: String, hint: String, open: () -> Unit) {
-    Surface(onClick = open, color = Panel, shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(onClick = open, color = Panel, shape = TopoShape, border = BorderStroke(1.dp, Rule)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(hint, color = Quiet)
             }
-            Text("›", fontSize = 28.sp, color = Violet)
+            Glyph(Mark.Next, Quiet, 16)
         }
     }
 }

@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun VaultSettingsLink() {
     val context = LocalContext.current
-    ToolLink("Settings", "Privacy · Vault and recovery") {
+    ToolLink("Privacy", "Vault and recovery") {
         context.startActivity(Intent(context, VaultActivity::class.java))
     }
 }
@@ -83,11 +83,11 @@ internal fun savedVaultAction(name: String?): VaultAction? = VaultAction.entries
 // Only the unlock step needs no file, so only it is rebuilt after a recreation. A chosen file is never saved.
 internal fun restoredUnlockAction(name: String?): VaultAction? = savedVaultAction(name)?.takeIf { it == VaultAction.Browse }
 
-private enum class VaultRoute { Settings, Privacy, Locked }
+private enum class VaultRoute { Privacy, Locked }
 
 class VaultActivity : ComponentActivity() {
     private val guard by lazy { getSystemService(KeyguardManager::class.java) }
-    private var route by mutableStateOf(VaultRoute.Settings)
+    private var route by mutableStateOf(VaultRoute.Privacy)
     private var lease by mutableStateOf<VaultLease?>(null)
     private var request by mutableStateOf<VaultRequest?>(null)
     private var message by mutableStateOf("")
@@ -244,7 +244,6 @@ class VaultActivity : ComponentActivity() {
             when {
                 request != null -> request = null
                 route == VaultRoute.Locked -> route = VaultRoute.Privacy
-                route == VaultRoute.Privacy -> route = VaultRoute.Settings
                 else -> finish()
             }
         }
@@ -254,10 +253,6 @@ class VaultActivity : ComponentActivity() {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (route) {
-                    VaultRoute.Settings -> {
-                        Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                        ToolLink("Privacy", "Private copies and recovery") { route = VaultRoute.Privacy }
-                    }
                     VaultRoute.Privacy -> {
                         Text("Privacy", style = MaterialTheme.typography.headlineMedium)
                         ToolLink("Vault and recovery", "Locked · Private preview") { route = VaultRoute.Locked }

@@ -3,7 +3,6 @@ package com.bth0mp.fieldkit.mobile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,7 +33,7 @@ fun ColumnScope.Images(vm: ChatModel, back: () -> Unit, models: () -> Unit) {
     val focus = LocalFocusManager.current
     Heading("Images") { Action(Mark.Close, "Close images", act = back) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Surface(onClick = models, shape = RoundedCornerShape(16.dp), color = Panel) {
+        Surface(onClick = models, shape = TopoShape, color = Panel) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Mark.Photo, Violet)
                 Text(if (vm.pictureReady) pictureModel.name else "Get image model  ·  ${pictureModel.label}", Modifier.weight(1f).padding(start = 10.dp), fontSize = 15.sp)
@@ -54,7 +53,7 @@ fun ColumnScope.Images(vm: ChatModel, back: () -> Unit, models: () -> Unit) {
             supportingText = { Text(if (overflow) "Edit not applied. Limit: ${HomeMode.Image.limit}." else
                 "${vm.description.trim().length} / ${style.room} with this style") },
             isError = overflow || (preview == null && vm.description.isNotBlank()),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule), shape = RoundedCornerShape(18.dp))
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule), shape = TopoShape)
         if (overflow) TextButton({ overflow = false }) { Text("Use unchanged description") }
         Box {
             OutlinedButton({ focus.clearFocus(); menu = true }, enabled = !vm.rendering,
@@ -98,7 +97,7 @@ fun ColumnScope.Images(vm: ChatModel, back: () -> Unit, models: () -> Unit) {
         }
         if (vm.rendering || vm.imageWorking) LinearProgressIndicator(Modifier.fillMaxWidth())
         vm.bitmap?.let { image ->
-            Image(image.asImageBitmap(), "Latest generated image", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)))
+            Image(image.asImageBitmap(), "Latest generated image", Modifier.fillMaxWidth().aspectRatio(1f).clip(TopoShape))
             Button(onClick = { vm.keepLatest(image) }, modifier = Modifier.fillMaxWidth(),
                 enabled = ready && vm.keptLatest == null && vm.kept.size < Gallery.LIMIT) {
                 Text(if (vm.keptLatest == null) "Keep in gallery" else "Kept in gallery")

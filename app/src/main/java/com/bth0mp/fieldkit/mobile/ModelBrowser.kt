@@ -14,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -128,7 +127,7 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
     OutlinedTextField(vm.keywords, vm::editSearch,
         Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
         placeholder = { Text("Search ${tab.name.lowercase()} models", fontSize = 15.sp) },
-        shape = RoundedCornerShape(17.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel),
+        shape = TopoShape, colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }),
         trailingIcon = { Action(Mark.Search, "Search Hugging Face", query.isNotEmpty() && !vm.searching) { find() } })
     if (repo == null) {

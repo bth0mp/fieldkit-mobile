@@ -2,7 +2,6 @@ package com.bth0mp.fieldkit.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -132,7 +131,7 @@ internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
             }
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
-                shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },
+                shape = TopoShape, label = { Text("Default instructions") },
                 placeholder = { Text("Use short steps and metric units.") },
                 isError = draft.instructions.length > 500,
                 supportingText = { Text("${draft.instructions.length} / 500 · Stored locally") })

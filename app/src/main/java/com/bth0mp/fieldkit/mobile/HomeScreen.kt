@@ -3,14 +3,12 @@ package com.bth0mp.fieldkit.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
 @Composable
@@ -41,74 +39,78 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
         }
     }
     var settings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (settings) AppearanceSettings(chat) { settings = false }
+    var appearance by remember { mutableStateOf(false) }
+    val recovery = books.recovery
+    val warning = when {
+        recovery.failed -> "Draft recovery · check storage"
+        recovery.pending.isNotEmpty() -> "Review saved drafts · ${recovery.pending.size}"
+        recovery.enabled && recovery.invalid.isNotEmpty() -> "Draft recovery · some text not saved"
+        else -> null
+    }
+    val status = when {
+        recovery.saving -> "updating…"
+        recovery.failed -> "check storage"
+        recovery.enabled -> "on"
+        else -> "off"
+    }
+    if (appearance) AppearanceSettings(chat) { appearance = false }
+    if (settings && !drafts && !appearance) {
+        AlertDialog(onDismissRequest = { settings = false }, title = { Text("Settings") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VaultSettingsLink()
+                ToolLink("Appearance and battery", "Text, fire animation and battery mode") { appearance = true }
+                ToolLink("Draft recovery", warning ?: "Save drafts on this phone · $status") { drafts = true }
+            }
+        }, confirmButton = { TextButton({ settings = false }) { Text("Done") } })
+    }
     val bannerList = rememberLazyListState()
     val bannerOnScreen by remember { derivedStateOf { bannerList.firstVisibleItemIndex == 0 } }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = bannerList, contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { FireBanner(chat.lightMode || !bannerOnScreen, chat.appearance.reduced) { library(true) } }
-        item { AskPanel(chat, books, notebook, go) }
-        item { VaultSettingsLink() }
-        item {
-            TextButton({ settings = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Glyph(Mark.Tune, Violet, 18)
-                Spacer(Modifier.width(8.dp))
-                Text("Settings · Appearance and battery")
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val layout = homeLayout(maxWidth.value, LocalDensity.current.fontScale)
+        LazyColumn(Modifier.fillMaxSize(), state = bannerList, contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+                FireBanner(chat.lightMode || !bannerOnScreen, chat.appearance.reduced, active?.name,
+                    layout.stackLabels) { library(true) }
             }
-        }
-        item {
-            val recovery = books.recovery
-            TextButton({ drafts = true }, Modifier.fillMaxWidth()) {
-                Text(when {
-                    recovery.failed -> "Draft recovery · check storage"
-                    recovery.pending.isNotEmpty() -> "Review saved drafts · ${recovery.pending.size}"
-                    recovery.enabled && recovery.invalid.isNotEmpty() -> "Draft recovery · some text not saved"
-                    recovery.saving -> "Draft recovery · updating…"
-                    recovery.enabled -> "Draft recovery · on"
-                    else -> "Draft recovery · off"
+            item { AskPanel(chat, books, notebook, go, layout.modesPerRow) }
+            if (warning != null) item {
+                TextButton({ drafts = true }, Modifier.fillMaxWidth()) { Text(warning) }
+            }
+            if (transfer != null) item {
+                TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${transferStatus(chat.percent, chat.pausing)}") }
+            }
+            item {
+                TileRow(layout, {
+                    HomeTile("Chat model", active?.name ?: "Choose model", active == null, ::models)
+                }, {
+                    HomeTile("Image model", if (chat.pictureReady) "SD 1.5 · LCM" else "Get model", !chat.pictureReady) {
+                        if (chat.pictureReady) go(Page.Images) else { chat.showTab(ModelTab.Image); go(Page.Models) }
+                    }
                 })
             }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Models", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-                TextButton(onClick = ::models) { Text("Browse models") }
-            }
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModelTile(Mark.Chats, "Chat", active?.name ?: "Choose model", ::models)
-                ModelTile(Mark.Photo, "Image", if (chat.pictureReady) "SD 1.5 · LCM" else "Get model") {
-                    if (chat.pictureReady) go(Page.Images) else { chat.showTab(ModelTab.Image); go(Page.Models) }
-                }
-            }
-            if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${transferStatus(chat.percent, chat.pausing)}") }
-        }
-        item {
-            Text("On this phone", Modifier.padding(top = 18.dp, bottom = 13.dp), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-            Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Panel)) {
-                Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress"
-                    else count(chatCount(chat.history.size, chat.olderChats.size), "chat")) {
-                    go(Page.Chats); if (!chat.busy) chat.recent = true
-                }
-                Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file")) { library() }
-                Shortcut(Mark.Compose, "Notes", notesCountLabel(notes)) { go(Page.Notes) }
-                Shortcut(Mark.Photo, "Images", when {
-                    chat.rendering -> "Creating…"
-                    chat.bitmap != null -> "Latest image"
-                    else -> "Create image"
-                }, last = true) { go(Page.Images) }
-            }
-        }
-        item {
-            Surface(onClick = { preflight = true }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                shape = RoundedCornerShape(18.dp), color = Panel, border = BorderStroke(1.dp, Rule)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Mark.Search, Violet, 22)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("Offline readiness", fontWeight = FontWeight.SemiBold)
-                        Text("Check your model, library and storage", color = Quiet, fontSize = 13.sp)
+            item {
+                TileRow(layout, {
+                    HomeTile("Chat history", if (chat.busy) "Reply in progress"
+                        else count(chatCount(chat.history.size, chat.olderChats.size), "chat")) {
+                        go(Page.Chats); if (!chat.busy) chat.recent = true
                     }
-                    Glyph(Mark.Next, Quiet, 16)
-                }
+                }, {
+                    HomeTile("Offline library", count(books.files.size + books.linked.size, "file")) { library() }
+                })
             }
+            item {
+                TileRow(layout, {
+                    HomeTile("Notes", notesCountLabel(notes)) { go(Page.Notes) }
+                }, {
+                    HomeTile("Images", when {
+                        chat.rendering -> "Creating…"
+                        chat.bitmap != null -> "Latest image"
+                        else -> "Create image"
+                    }) { go(Page.Images) }
+                })
+            }
+            item { HomeLink("Offline readiness", "Check your model, library and storage") { preflight = true } }
+            item { HomeLink("Settings", "Privacy · Appearance · Draft recovery $status") { settings = true } }
         }
     }
 }
@@ -116,29 +118,40 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
 private fun count(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
 @Composable
-private fun RowScope.ModelTile(icon: Mark, label: String, name: String, open: () -> Unit) {
-    Surface(onClick = open, modifier = Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(16.dp),
-        color = Panel, border = BorderStroke(1.dp, Rule)) {
-        Column(Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Glyph(icon, Violet, 17)
-                Text(label, Modifier.weight(1f).padding(start = 7.dp), color = Quiet, fontSize = 13.sp)
-                Glyph(Mark.Next, Quiet, 14)
-            }
-            Text(name, Modifier.padding(top = 5.dp), fontWeight = FontWeight.Medium, fontSize = 15.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun TileRow(layout: HomeLayout, first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    val modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    if (layout.tilesPerRow == 1) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { first(); second() }
+    } else {
+        Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { first() }
+            Box(Modifier.weight(1f).fillMaxHeight(), propagateMinConstraints = true) { second() }
         }
     }
 }
 
 @Composable
-private fun Shortcut(icon: Mark, title: String, detail: String, last: Boolean = false, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, Violet, 20)
-        Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 15.sp)
-        Text(detail, color = Quiet, fontSize = 13.sp, modifier = Modifier.weight(.95f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        Spacer(Modifier.width(6.dp)); Glyph(Mark.Next, Quiet, 16)
+private fun HomeTile(label: String, detail: String, accent: Boolean = false, open: () -> Unit) {
+    Surface(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp), shape = TopoShape,
+        color = Panel, border = BorderStroke(1.dp, Rule)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label.uppercase(), style = TopoLabel, fontSize = 11.sp, letterSpacing = .8.sp, color = Quiet)
+            Text(detail, Modifier.padding(top = 8.dp), fontWeight = FontWeight.Medium, fontSize = 14.5.sp,
+                lineHeight = 19.sp, color = if (accent) Violet else Color.White)
+        }
     }
-    if (!last) HorizontalDivider(Modifier.padding(start = 46.dp), color = Rule)
+}
+
+@Composable
+private fun HomeLink(title: String, hint: String, open: () -> Unit) {
+    Surface(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = TopoShape,
+        color = Panel, border = BorderStroke(1.dp, Rule)) {
+        Row(Modifier.heightIn(min = 62.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+                Text(hint, color = Quiet, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            Glyph(Mark.Next, Quiet, 16)
+        }
+    }
 }

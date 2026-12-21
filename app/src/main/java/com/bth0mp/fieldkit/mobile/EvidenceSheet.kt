@@ -3,7 +3,6 @@ package com.bth0mp.fieldkit.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -86,7 +85,7 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                             Text("Choose passages to save with this chat. A topic match may just point to another article. Review the exact text below.", color = Quiet)
                             available.forEachIndexed { i, passage ->
                                 val checked = i in picks
-                                Surface(color = if (checked) Soft else Ink, shape = RoundedCornerShape(14.dp)) {
+                                Surface(color = if (checked) Soft else Ink, shape = TopoShape) {
                                     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
                                         picks = if (it) picks + i else picks - i
                                     }.padding(12.dp).heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {

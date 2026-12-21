@@ -8,7 +8,6 @@ import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
@@ -18,7 +17,7 @@ import androidx.compose.ui.unit.*
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel, go: (Page) -> Unit) {
+internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel, go: (Page) -> Unit, modesPerRow: Int) {
     val home = books.home
     val mode = home.mode
     val focus = LocalFocusManager.current
@@ -120,30 +119,34 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
             confirmButton = { TextButton({ conflict = false; submit(true) }) { Text("Replace") } },
             dismissButton = { TextButton({ conflict = false }) { Text("Cancel") } })
     }
-    val compactTabs = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f ||
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
-    Surface(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 7.dp), color = Panel,
-        shape = RoundedCornerShape(21.dp), border = BorderStroke(1.dp, Color(0xff514961))) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            FlowRow(Modifier.fillMaxWidth().selectableGroup(), maxItemsInEachRow = if (compactTabs) 2 else 4) {
-                HomeMode.entries.forEach { tab ->
-                    val selected = mode == tab
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(selected, role = Role.Tab) {
-                        if (!selected) { focus.clearFocus(); home.mode = tab }
-                    }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.fillMaxWidth().background(if (selected) Color(0xff353046) else Color.Transparent,
-                            RoundedCornerShape(13.dp)).padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text(tab.name, color = if (selected) Violet else Quiet, fontSize = 13.sp, lineHeight = 19.sp)
+    Surface(Modifier.fillMaxWidth().padding(bottom = 2.dp), color = Panel,
+        shape = TopoShape, border = BorderStroke(1.dp, AskBorder)) {
+        Column {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                HomeMode.entries.chunked(modesPerRow).forEach { row ->
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        row.forEachIndexed { index, tab ->
+                            if (index != 0) VerticalDivider(color = AskBorder)
+                            val selected = mode == tab
+                            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                                .background(if (selected) Color(0xff353046) else Color.Transparent)
+                                .selectable(selected, role = Role.Tab) {
+                                    if (!selected) { focus.clearFocus(); home.mode = tab }
+                                }, contentAlignment = Alignment.Center) {
+                                Text(tab.name.uppercase(), color = if (selected) Violet else Quiet,
+                                    style = TopoLabel, letterSpacing = .8.sp)
+                            }
                         }
                     }
+                    HorizontalDivider(color = AskBorder)
                 }
             }
             key(mode) {
                 val multiline = mode == HomeMode.Note || mode == HomeMode.Image
-                BasicTextField(home.input, { home.input = it }, Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                BasicTextField(home.input, { home.input = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp)
                     .semantics { contentDescription = mode.prompt },
                     singleLine = !multiline, maxLines = if (multiline) 4 else 1,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 18.sp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 17.sp),
                     cursorBrush = SolidColor(Violet),
                     keyboardOptions = KeyboardOptions(imeAction = when (mode) {
                         HomeMode.Chat -> if (waiting == null) ImeAction.Send else ImeAction.Done
@@ -152,12 +155,12 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                     }), keyboardActions = KeyboardActions(onSend = { submit() }, onSearch = { submit() }),
                     decorationBox = { field ->
                         Box(Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (home.input.isEmpty()) Text(mode.prompt, fontSize = 18.sp, color = Quiet)
+                            if (home.input.isEmpty()) Text(mode.prompt, fontSize = 17.sp, color = Quiet)
                             field()
                         }
                     })
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, bottom = 10.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).padding(end = 8.dp)) {
                     when {
                         hint != null -> Text(hint, fontSize = 13.sp, color = Violet)
@@ -179,7 +182,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                 }
                 val action = if (choose) "Choose model" else mode.action
                 if (waiting == null) FilledIconButton({ submit() }, Modifier.size(48.dp).semantics { contentDescription = action },
-                    enabled = home.ready && hint == null, colors = IconButtonDefaults.filledIconButtonColors(
+                    shape = TopoShape, enabled = home.ready && hint == null, colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = Violet, disabledContainerColor = Violet.copy(alpha = .72f))) {
                     Glyph(when (mode) {
                         HomeMode.Chat -> Mark.Up
@@ -207,12 +210,12 @@ private fun GuideChip(books: LibraryModel, go: (Page) -> Unit) {
             go(Page.Library)
         } else books.home.attach(null)
     }, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(RoundedCornerShape(13.dp)).background(Color(0xff222229)).padding(horizontal = 10.dp, vertical = 6.dp),
+        Row(Modifier.border(1.dp, AskBorder, RoundedCornerShape(3.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Glyph(if (source == null) Mark.Plus else Mark.Close, Violet, 17)
             Spacer(Modifier.width(6.dp))
-            Text(source?.title ?: "Attach a guide", color = Violet, fontSize = 13.sp, lineHeight = 18.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(source?.title ?: "Attach a guide", color = Violet, style = TopoLabel, letterSpacing = 0.sp, lineHeight = 18.sp,
+                maxLines = if (source == null) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
