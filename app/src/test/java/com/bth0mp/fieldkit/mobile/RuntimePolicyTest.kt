@@ -34,26 +34,33 @@ class RuntimePolicyTest {
         assertEquals(3712, budget.maxInput)
         assertTrue(budget.label.contains("estimate", ignoreCase = true))
         assertNull(plan.budget(false).maxInput)
-        assertEquals(Repetition.Off, settings.repetition)
+        assertEquals(Repetition.Mild, settings.repetition)
     }
 
     @Test fun loopGuardIgnoresListsAndOrdinaryRepeats() {
-        assertFalse(stuckOnWord("blue ".repeat(11)))
-        assertTrue(stuckOnWord("Blue " + "blue ".repeat(11)))
-        assertFalse(stuckOnWord("blue\n".repeat(16)))
-        assertFalse(stuckOnWord("- blue ".repeat(16)))
-        assertFalse(stuckOnWord((1..24).joinToString("\n") { "Item $it" }))
-        assertFalse(stuckOnWord("0 ".repeat(20)))
-        assertFalse(stuckOnWord("ha ".repeat(11) + "haha"))
+        assertNull(wordLoopStart("blue ".repeat(11)))
+        assertNotNull(wordLoopStart("Blue " + "blue ".repeat(11)))
+        assertNull(wordLoopStart("blue\n".repeat(16)))
+        assertNull(wordLoopStart("- blue ".repeat(16)))
+        assertNull(wordLoopStart((1..24).joinToString("\n") { "Item $it" }))
+        assertNull(wordLoopStart("0 ".repeat(20)))
+        assertNull(wordLoopStart("ha ".repeat(11) + "haha"))
     }
 
     @Test fun incompleteOutputAndFailuresNeverMasqueradeAsUnchanged() {
-        val reasons = listOf(UnchangedEdit(), IncompleteEdit(128), IllegalStateException(), PowerChanged())
-        assertEquals(4, reasons.map(::writingFailure).distinct().size)
+        val reasons = listOf(UnchangedEdit(), IncompleteEdit(128), IncompleteEdit(128, repeated = true), NotShorter(),
+            IllegalStateException(), PowerChanged())
+        assertEquals(6, reasons.map(::writingFailure).distinct().size)
         for (reply in listOf(Generated("partial", ReplyStop.Length), Generated("bad\uFFFD", ReplyStop.Complete),
             Generated("blue", ReplyStop.Loop))) {
-            assertTrue(runCatching { reply.usable(128, true) }.exceptionOrNull() is IncompleteEdit)
+            val failure = runCatching { reply.usable(128, true) }.exceptionOrNull()
+            assertTrue(failure is IncompleteEdit)
+            // A reply stopped for repeating itself did not run out of room: do not blame the token budget.
+            assertEquals(reply.stop == ReplyStop.Loop, (failure as IncompleteEdit).repeated)
         }
+        assertTrue(writingFailure(IncompleteEdit(128)).contains("128 token"))
+        assertFalse(writingFailure(IncompleteEdit(128, repeated = true)).contains("token"))
+        assertTrue(writingFailure(IncompleteEdit(128, repeated = true)).contains("repeat"))
         assertEquals("partial", Generated("partial", ReplyStop.Length).usable(128, false))
     }
 

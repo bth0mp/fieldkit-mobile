@@ -20,25 +20,43 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
-import kotlin.math.abs
+
+internal const val GPS_WAIT_MS = 90_000L
 
 internal fun mapTimestamp(ms: Long): String = DateFormat.getDateTimeInstance().format(Date(ms))
 
-private fun Location.recent(): Boolean = hasAccuracy() && accuracy.isFinite() && accuracy >= 0 &&
-    freshMapFix(elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime()) &&
-    time > 0 && abs(System.currentTimeMillis() - time) <= 30_000 &&
-    latitude in -90.0..90.0 && longitude in -180.0..180.0
+// Freshness uses the monotonic clock only. The GPS time and the phone's wall clock are never compared,
+// so a phone whose clock is wrong or was set by hand still gets a usable reading.
+internal fun readingUsable(accuracy: Float, fixMs: Long, nowMs: Long, latitude: Double, longitude: Double) =
+    accuracy.isFinite() && accuracy >= 0 && freshMapFix(fixMs, nowMs) &&
+        latitude in -90.0..90.0 && longitude in -180.0..180.0
 
-private fun Location.pointText() = String.format(Locale.US, "%.7f,%.7f", latitude, longitude)
+// Whole seconds left in the wait, rounded up and never below zero.
+internal fun gpsSecondsLeft(startMs: Long, nowMs: Long): Int =
+    (((startMs + GPS_WAIT_MS - nowMs).coerceAtLeast(0L) + 999L) / 1000L).toInt()
+
+// A coarse position is shown with fewer decimals, and is not called a snapshot.
+internal fun coordinateText(latitude: Double, longitude: Double, approximate: Boolean): String =
+    String.format(Locale.US, if (approximate) "%.3f,%.3f" else "%.7f,%.7f", latitude, longitude)
+
+internal fun positionTitle(approximate: Boolean) = if (approximate) "Approximate position" else "Snapshot · not live"
+
+internal fun saveLabel(approximate: Boolean) =
+    if (approximate) "Save approximate position with name" else "Save GPS snapshot with name"
+
+private fun Location.usable(): Boolean = hasAccuracy() && time > 0 &&
+    readingUsable(accuracy, elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime(), latitude, longitude)
 
 @Composable
-internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float) -> Unit) {
+internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float, Boolean) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var requested by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(lifecycle.currentState == Lifecycle.State.RESUMED) }
     var status by remember { mutableStateOf("") }
+    var left by remember { mutableIntStateOf(0) }
     var sample by remember { mutableStateOf<Location?>(null) }
+    var approximate by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[ACCESS_COARSE_LOCATION] == true || result[ACCESS_FINE_LOCATION] == true) requested = true
         else status = "Permission denied. Use manual coordinates."
@@ -67,10 +85,11 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     if (!active || !requested || !resumed) return
-                    if (!location.recent()) {
+                    if (!location.usable()) {
                         status = "Stale or incomplete reading ignored. Waiting for GPS…"
                         return
                     }
+                    approximate = context.checkSelfPermission(ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                     sample = Location(location)
                     requested = false
                     status = ""
@@ -94,8 +113,14 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
             onDispose { lifecycle.removeObserver(observer); stop() }
         }
         LaunchedEffect(Unit) {
-            delay(30_000)
-            if (requested) { requested = false; status = "No fresh GPS reading. Enter manually." }
+            val start = SystemClock.elapsedRealtime()
+            while (requested) {
+                left = gpsSecondsLeft(start, SystemClock.elapsedRealtime())
+                if (left == 0) {
+                    requested = false
+                    status = "No fresh GPS reading. Enter manually."
+                } else delay(1000)
+            }
         }
     }
     OutlinedButton(enabled = enabled || requested, onClick = {
@@ -108,14 +133,13 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
             catch (_: RuntimeException) { status = "Cannot request location. Use manual coordinates." }
         }
     }) { Text(if (requested) "Cancel GPS" else "Get one GPS reading") }
+    if (requested && left > 0) Text("$left s left")
     if (status.isNotEmpty()) Text(status)
     sample?.let { fix ->
-        var fresh by remember(fix) { mutableStateOf(fix.recent()) }
-        LaunchedEffect(fix) { while (fresh) { delay(500); fresh = fix.recent() } }
-        Text("${if (fresh) "Snapshot" else "Stale snapshot"} · not live\n${fix.pointText()} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
-        Button(enabled = enabled && canSave && fresh, onClick = {
-            if (fix.recent()) save(fix.pointText(), fix.time, fix.accuracy) else fresh = false
-        }) { Text("Save GPS snapshot with name") }
+        Text("${positionTitle(approximate)}\n${coordinateText(fix.latitude, fix.longitude, approximate)} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
+        Button(enabled = enabled && canSave, onClick = {
+            save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy, approximate)
+        }) { Text(saveLabel(approximate)) }
         TextButton(onClick = { sample = null }) { Text("Dismiss snapshot") }
     }
 }

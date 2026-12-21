@@ -25,10 +25,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     val full = (notes.notes?.size ?: 0) >= 100
     val hint = when {
         home.input.length > mode.limit -> "Limit: ${mode.limit} characters"
-        mode == HomeMode.Chat && chat.busy -> "Reply in progress"
-        mode == HomeMode.Chat && chat.rendering -> "Creating an image"
-        mode == HomeMode.Chat && chat.importing -> "Import in progress"
-        mode == HomeMode.Chat && chat.downloading != null && chat.downloading !in catalog -> "Download in progress"
+        mode == HomeMode.Chat -> homeQuestionWait(chat.busy, chat.rendering, chat.active != null, chat.importing,
+            chat.downloading != null && chat.downloading !in catalog)
         mode == HomeMode.Library && books.busy -> "Opening a file…"
         mode == HomeMode.Image && chat.rendering -> "Creating an image"
         mode == HomeMode.Note && notes.busy -> "Updating notes…"
@@ -40,7 +38,8 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     var choosing by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf<LocalModel?>(null) }
     val transfer = chat.downloading
-    val choose = mode == HomeMode.Chat && (chat.active == null || transfer != null)
+    // With a model installed, a question goes to it even while another file downloads.
+    val choose = mode == HomeMode.Chat && chat.active == null
     val waiting = home.waitingFor.takeIf { mode == HomeMode.Chat }
     if (choosing) FirstQuestion(home, chat, joining) { choosing = false }
     fun submit(replace: Boolean = false) {
@@ -94,7 +93,7 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
     }
     var lookup by remember { mutableStateOf<String?>(null) }
     lookup?.let { question ->
-        EvidenceSheet(question, books, notes.notes.orEmpty(), chat.active != null, { lookup = null },
+        EvidenceSheet(question, books, notes.notes, chat.active != null, { lookup = null },
             savePassages = { passage ->
                 if (home.mode == HomeMode.Chat && home.input == question && home.attachment == null &&
                     home.waitingFor == null && chat.keepPassages(question, passage)) {

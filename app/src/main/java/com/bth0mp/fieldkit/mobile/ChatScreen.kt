@@ -72,20 +72,58 @@ fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
+// The Reply settings sheet is drawn only when it is open and its holder exists.
+internal fun showsReplySettings(open: Boolean, holder: Any?): Boolean = open && holder != null
+
+// A reply is ready when its run added a turn and no stop is waiting for a choice.
+internal fun replyReady(started: Int?, now: Int, stopped: Boolean): Boolean = started != null && now > started && !stopped
+
+// What the announcement remembers: the chat, and the turn count when its run began.
+internal data class ReplyAnnounce(val chat: String = "", val started: Int? = null)
+internal class AnnounceStep(val state: ReplyAnnounce, val announce: Boolean)
+internal fun announceStep(state: ReplyAnnounce, chat: String, busy: Boolean, turns: Int, stopWaiting: Boolean): AnnounceStep {
+    val run = if (state.chat == chat) state else ReplyAnnounce(chat)
+    if (busy) return AnnounceStep(ReplyAnnounce(chat, run.started ?: turns), false)
+    if (stopWaiting) return AnnounceStep(run, false)
+    return AnnounceStep(ReplyAnnounce(chat), replyReady(run.started, turns, stopped = false))
+}
+
+// One polite announcement when a reply finishes. Streamed words are never announced.
 @Composable
-fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, images: () -> Unit, compact: Boolean, library: () -> Unit) {
+internal fun ReplyReadyNote(vm: ChatModel) {
+    var memory by remember { mutableStateOf(ReplyAnnounce()) }
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(vm.thread.id, vm.busy, vm.thread.turns.size, vm.stopped != null) {
+        val step = announceStep(memory, vm.thread.id, vm.busy, vm.thread.turns.size, vm.stopped != null)
+        memory = step.state
+        if (vm.busy) note = "" else if (step.announce) note = "Reply ready."
+    }
+    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Text(note, color = Color.Transparent) }
+}
+
+// Lines the message field may grow to. The keyboard or large type gets four.
+internal fun composerLines(compact: Boolean, keyboardOrLargeType: Boolean): Int =
+    if (keyboardOrLargeType) 4 else if (compact) 1 else 3
+
+@Composable
+fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, images: () -> Unit, compact: Boolean, library: () -> Unit) {
+    SecureWhileTemporary(vm.temporary)
+    ReplyReadyNote(vm)
     val list = key(vm.thread.id) { rememberLazyListState() }
     val turns = vm.thread.turns
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var controls by remember { mutableStateOf(false) }
+    var controls by rememberSaveable { mutableStateOf(false) }
     var showMic by remember(vm.thread.id) { mutableStateOf(false) }
     var imageMenu by remember { mutableStateOf(false) }
-    var photo by remember(vm.thread.id) { mutableStateOf(false) }
-    if (photo) PhotoDialog(vm) { photo = false }
+    var photo by rememberSaveable(vm.thread.id) { mutableStateOf(false) }
+    if (photo) vm.photoQuestion?.let { held -> PhotoDialog(vm, held) { photo = false } }
     // Interrupted generation belongs to the chat's partial-answer prompt, not a second mic dialog.
     if (showMic && vm.stopped != null) LaunchedEffect(vm.stopped) { showMic = false }
     else if (showMic) DictationDialog(vm) { showMic = false }
-    if (controls) ReplyControls(vm) { controls = false }
+    val settings = vm.replyEdit
+    // The only way to open the sheet. It creates the holder that the sheet needs.
+    fun openSettings() { vm.replyEdit = vm.replyEdit ?: ReplyEdit(vm.active, vm.options, vm.activePreset); controls = true }
+    if (settings != null && showsReplySettings(controls, settings)) ReplyControls(vm, settings) { controls = false; vm.replyEdit = null }
     val work = vm.work
     var starting by remember(work) { mutableStateOf(false) }
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {
@@ -108,12 +146,14 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
     ) {
         Heading(if (vm.temporary) "Temporary" else "Chats") {
-            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { controls = true }
+            if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { openSettings() }
             if (!vm.temporary) Box {
                 Action(Mark.Photo, "Photo questions and image creation", vm.engineIdle) { imageMenu = true }
                 DropdownMenu(expanded = imageMenu, onDismissRequest = { imageMenu = false }) {
                     DropdownMenuItem(text = { Text("Ask about a photo") }, onClick = {
-                        imageMenu = false; focus.clearFocus(); photo = true
+                        imageMenu = false; focus.clearFocus()
+                        vm.photoQuestion = vm.photoQuestion ?: PhotoQuestion()
+                        photo = true
                     })
                     DropdownMenuItem(text = { Text("Create image") }, onClick = { imageMenu = false; images() })
                 }
@@ -128,10 +168,12 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
                 Spacer(Modifier.width(10.dp))
-                Text(when {
-                    vm.importing -> "Importing  ${vm.percent}%"
-                    vm.downloading != null -> "Downloading  ${vm.percent}%"
-                    else -> vm.active?.name ?: "Choose model"
+                // The model that answers. A transfer shows here only when no model is installed yet;
+                // otherwise its progress is in the line above the page.
+                Text(vm.active?.name ?: when {
+                    vm.importing -> "Importing  ${transferStatus(vm.percent, false)}"
+                    vm.downloading != null -> "Downloading  ${transferStatus(vm.percent, vm.pausing)}"
+                    else -> "Choose model"
                 },
                     Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (vm.active != null && !largeType) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
@@ -140,7 +182,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         }
         if (project.isNotBlank()) {
             val mode = if (project in vm.rules.entries) "Project instruction active" else "Using defaults"
-            TextButton({ controls = true }, enabled = !vm.busy && !vm.organizing) {
+            TextButton({ openSettings() }, enabled = !vm.busy && !vm.organizing) {
                 Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -169,11 +211,12 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             }
             item { Spacer(Modifier.height(1.dp)) }
         }
-        ReadingControls(list, vm.thread.id, jump, vm.recent)
+        ReadingControls(list, vm.thread.id, jump, vm.recent, vm.busy)
     }
     if (!vm.busy) vm.source?.let { packet ->
         var preview by remember(packet) { mutableStateOf(false) }
-        if (preview) SourceDialog(packet.snapshot(vm.draft, vm.thread.project), books, notes) { preview = false }
+        if (preview) SourceDialog(packet.snapshot(vm.draft, vm.thread.project), books, notes,
+            notesApply = vm.thread.project.isEmpty()) { preview = false }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Mark.Book, Violet, 18)
             TextButton({ preview = true }, Modifier.weight(1f)) {
@@ -186,17 +229,16 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
         Button(onClick = vm::stop, enabled = vm.canStop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Glyph(Mark.Stop, size = 20)
             Spacer(Modifier.width(8.dp))
-            Text(when {
-                vm.canStop -> "Stop"
-                vm.savingReply -> "Saving…"
-                vm.stopped != null -> "Reply stopped"
-                else -> "Stopping…"
-            })
+            Text(replyButtonLabel(vm.canStop, vm.savingReply, vm.stopped != null, vm.unsaved != null))
         }
         return
     }
     if (vm.rendering && !vm.temporary) TextButton(onClick = images) { Text("Creating image…") }
     if (vm.draft.length > 1500) Text("Limit: 1,500 characters", color = Violet, maxLines = 1)
+    // Send is off while other model work runs. Say which, next to the field, also with the keyboard open.
+    else if (vm.draft.isNotBlank() && !(vm.rendering && !vm.temporary)) vm.sendWait?.let { Text(it, color = Quiet, fontSize = 13.sp) }
+    // Text that draft recovery put back after a restart. It was never sent, or its reply was never saved.
+    if (vm.restored) Text("Restored by draft recovery. Not sent.", color = Quiet, fontSize = 13.sp)
     val tight = compact || typing || largeType
     Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
         modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {
@@ -207,7 +249,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>, ima
             androidx.compose.foundation.text.BasicTextField(vm.draft, { if (!vm.busy && !vm.reviewing && vm.thread.id == work.id) vm.draft = it },
                 Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Chat message" }
                     .padding(vertical = if (tight) 5.dp else 13.dp),
-                maxLines = if (tight) 1 else 3, readOnly = vm.organizing || vm.reviewing,
+                maxLines = composerLines(compact, typing || largeType), readOnly = vm.organizing || vm.reviewing,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                 cursorBrush = SolidColor(Violet), decorationBox = { inner ->
                     Box { if (vm.draft.isEmpty()) Text("Message", Modifier.clearAndSetSemantics {}, color = Quiet, maxLines = 1); inner() }
@@ -233,7 +275,7 @@ private fun ChatText(temporary: Boolean, modifier: Modifier = Modifier, content:
 }
 
 @Composable
-private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: ChatModel, index: Int = -1,
+private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: ChatModel, index: Int = -1,
                      generating: Boolean = false, actions: @Composable () -> Unit = {}) {
     val appearance = vm.appearance
     val temporary = vm.temporary
@@ -249,7 +291,9 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>, vm: Cha
                 Text("Sources · ${turn.reference}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
-        if (reading && !temporary && !vm.reviewing) SourceDialog(turn, books, notes, vm, index) { reading = false }
+        if (reading && !temporary && !vm.reviewing) {
+            SourceDialog(turn, books, notes, notesApply = vm.thread.project.isEmpty(), vm, index) { reading = false }
+        }
         ChatText(temporary, Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
         if (turn.passagesOnly) {
             Text(passageLabel(true), color = Violet, modifier = Modifier.semantics { heading() })
@@ -297,7 +341,7 @@ private fun SpeechControls(): (String) -> Unit {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (String) -> Unit,
-                        books: LibraryModel, notes: List<Note>) {
+                        books: LibraryModel, notes: List<Note>?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var prompt by remember(turn) { mutableStateOf<Boolean?>(null) }
     val ready = !vm.busy && vm.source == null && vm.draft.isEmpty()
@@ -318,8 +362,10 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             }
             Action(Mark.Copy, "Copy answer") {
                 try {
-                    context.getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText(turn.answerLabel, turn.labeledAnswer))
+                    val clip = android.content.ClipData.newPlainText(turn.answerLabel, turn.labeledAnswer)
+                    if (sensitiveClip(android.os.Build.VERSION.SDK_INT)) clip.description.extras =
+                        android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
                 } catch (_: RuntimeException) { vm.error = "Could not copy this answer." }
             }
             Action(Mark.Compose, "Edit in new chat", ready) { prompt = false }
@@ -331,7 +377,8 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
             title = { Text(if (retry) "Retry in new chat?" else "Edit in new chat?") },
             text = { Text("Destination: ${vm.thread.project.ifEmpty { "No project" }}. " +
                 "Keep the original chat and copy earlier turns. Only eligible saved passages are attached." +
-                if (retry) " Review context before sending to ${vm.active?.name}." else " Review the question before sending it.") },
+                (if (retry) " Review context before sending to ${vm.active?.name}." else " Review the question before sending it.") +
+                (noteSourcesNotice(notes, turn.excerpt.isNotEmpty() && vm.thread.project.isEmpty())?.let { " $it" } ?: "")) },
             confirmButton = { TextButton({
                 prompt = null
                 if (vm.thread.turns.getOrNull(index) === turn) {
@@ -347,15 +394,28 @@ private fun TurnButtons(vm: ChatModel, index: Int, turn: Turn, readAnswer: (Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatSheets(vm: ChatModel, books: LibraryModel) {
+    LaunchedEffect(vm.recent) { if (!vm.recent) vm.organizeEdit = null }
     if (!vm.temporary) vm.stopped?.let { StopChoice(vm, it) }
+    if (!vm.temporary) vm.unsaved?.let { UnsavedReplyChoice(vm, it) }
     if (!vm.temporary && !vm.reviewing && vm.recent) ModalBottomSheet(onDismissRequest = { vm.models = null; vm.recent = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             History(vm, books)
         }
     }
+    MeteredQuestion(vm)
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) },
         confirmButton = { TextButton(onClick = { vm.error = null }) { Text("OK") } }) }
+}
+
+// Downloads start from Models, Offline setup, Home and the first question. One answer covers the batch.
+@Composable
+private fun MeteredQuestion(vm: ChatModel) {
+    val ask = vm.meteredAsk ?: return
+    AlertDialog(onDismissRequest = vm::cancelMetered, title = { Text("Mobile data") },
+        text = { Text("This connection is metered, so it may cost money. ${megabyteLabel(ask.bytes)} still to download.") },
+        confirmButton = { TextButton(onClick = vm::allowMetered) { Text("Download anyway") } },
+        dismissButton = { TextButton(onClick = vm::cancelMetered) { Text("Cancel") } })
 }
 
 @Composable
@@ -368,15 +428,14 @@ private fun DiscardChatWork(title: String, action: String, cancel: () -> Unit, d
 
 @Composable
 private fun History(vm: ChatModel, books: LibraryModel) {
-    var editing by remember { mutableStateOf<ThreadLog?>(null) }
     var project by remember { mutableStateOf<String?>(null) }
     val projects = remember(vm.history) { vm.history.projects() }
     val selected = project?.takeIf { it in projects }
     val logs = remember(vm.history, selected) { vm.history.inProject(selected).pinnedFirst() }
-    editing?.let { log ->
-        OrganizeChat(vm, log, projects, { editing = null }) { folder ->
+    vm.organizeEdit?.let { edit ->
+        OrganizeChat(vm, edit, projects, { vm.organizeEdit = null }) { folder ->
             if (selected != null) project = folder.ifEmpty { null }
-            editing = null
+            vm.organizeEdit = null
         }
     }
     val work = vm.work
@@ -393,6 +452,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
         }
     }
     Text("Chat history", style = MaterialTheme.typography.headlineSmall)
+    ChatShelfNotes(vm)
     if (vm.history.isEmpty()) {
         Text("Conversations appear here after the first reply.", Modifier.padding(vertical = 18.dp), color = Quiet)
     } else {
@@ -401,6 +461,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
             trailingIcon = { if (query.isNotEmpty()) Action(Mark.Close, "Clear search") { query = "" } },
             shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
+        if (vm.olderChats.isNotEmpty()) Text("Search covers the chats listed.", color = Quiet, fontSize = 13.sp)
         if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {
             if (selected != null) key(selected) {
@@ -419,10 +480,12 @@ private fun History(vm: ChatModel, books: LibraryModel) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(log.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Action(Mark.Compose, "Organize chat", !vm.organizing) { editing = log }
+                    Action(Mark.Compose, "Organize chat", !vm.organizing) { vm.organizeEdit = OrganizeEdit(log) }
                     Action(Mark.Close, "Delete chat", !vm.organizing) { remove = log }
                 }
-            } }
+            }
+            if (vm.olderChats.isNotEmpty()) item { OlderChatsRow(vm) }
+            }
         } else key(query, logs) {
             HistoryMatches(logs, query) { choose(it.log, it.index) }
         }

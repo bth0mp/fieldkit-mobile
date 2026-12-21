@@ -94,7 +94,7 @@ internal class Citation(val link: SourceLink, val saved: String) {
             val text = if (link.edition.isEmpty()) requireNotNull(source.text).invoke() else {
                 val archive = requireNotNull(source.archive).invoke()
                 val item = Archive.Article("", link.cluster, link.blob, link.html)
-                archive.readCitation(item, link.edition, checkActive) ?: return Original.Changed
+                archive.readCitation(item, link.edition, checkActive, link.digest) ?: return Original.Changed
             }
             checkActive()
             if (text.regionMatches(link.start, saved, 0, saved.length) && fingerprint(text) == link.digest &&

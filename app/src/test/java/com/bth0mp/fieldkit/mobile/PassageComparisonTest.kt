@@ -58,7 +58,7 @@ class PassageComparisonTest {
             sourceCount = 2, links = decodeLinks(packet.links.encodeLinks())).citations()[1]
         val found = citation.openPdf(listOf(book)) { _, n -> assertEquals(2, n); page }.original as Original.Found
         assertEquals(citation.saved, page.text.substring(found.highlight))
-        assertEquals(Original.Changed, citation.openPdf(listOf(book)) { _, _ -> page.copy(renderHash = "new") }.original)
+        assertEquals(Original.Changed, citation.openPdf(listOf(book)) { _, _ -> page.copy(text = "x" + page.text.drop(1)) }.original)
     }
 
     @Test fun combineIndependentReaderSelectionsAndReopenExactSpans() {

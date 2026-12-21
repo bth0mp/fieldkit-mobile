@@ -8,7 +8,6 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.*
 import java.io.*
 import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 
 private const val ENGLISH_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata"
@@ -53,11 +52,15 @@ internal class ScanOcr(private val context: Context) {
         }
     }
 
-    suspend fun download() {
+    suspend fun download(): Unit = coroutineScope {
         check(problem() == null)
         val folder = checkNotNull(english.parentFile)
         check(folder.isDirectory || folder.mkdirs())
-        val connection = URL(ENGLISH_URL).openConnection() as HttpsURLConnection
+        val connection = openFieldkitConnection(URL(ENGLISH_URL))
+        // Cancelling closes the socket, so a server that stopped answering does not hold the cancel for ten seconds.
+        val stopper = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { connection.disconnect() }
+        }
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
@@ -65,9 +68,15 @@ internal class ScanOcr(private val context: Context) {
             connection.readTimeout = 10000
             connection.setRequestProperty("Accept-Encoding", "identity")
             check(connection.responseCode == 200 && connection.contentLengthLong in listOf(-1L, ENGLISH_SIZE))
-            val job = currentCoroutineContext().job
-            connection.inputStream.use { installEnglish(it, english) { job.ensureActive() } }
-        } finally { connection.disconnect() }
+            connection.inputStream.use { installEnglish(it, english) { ensureActive() } }
+        } catch (e: IOException) {
+            // A cancelled download reports its closed socket as cancellation, not as a failed download.
+            ensureActive()
+            throw e
+        } finally {
+            stopper.cancel()
+            connection.disconnect()
+        }
     }
 
     suspend fun recognize(image: Bitmap): List<ScanLine> = coroutineScope {

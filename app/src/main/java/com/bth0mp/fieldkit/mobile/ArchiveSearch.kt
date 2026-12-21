@@ -41,7 +41,7 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
             else -> "Search inside articles?"
         }) },
         text = { Text(if (removable) "You can still browse titles and read articles. The ZIM file won’t change."
-            else "Save searchable words and article locations on this phone. Large archives take time, storage and battery. Keep the app open or pause and come back later. The original stays unchanged.") },
+            else "Save searchable words and article locations on this phone. Large archives take time, storage and battery. The screen stays on while the index is built. Leaving the app or locking the phone pauses it, and you can resume when you come back. The original stays unchanged.") },
         confirmButton = { TextButton({ confirm = false; vm.updateIndex(removable) }) {
             Text(when {
                 paused -> "Discard progress"
@@ -54,7 +54,8 @@ internal fun ColumnScope.ArchiveSearch(vm: LibraryModel, archive: Archive) {
         AlertDialog(onDismissRequest = {}, title = { Text(if (stopping) "Saving progress…" else "Indexing article text") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("$count articles processed. Leaving the app requests a pause. Reopen this edition to resume from the last saved batch.")
+                Text("${count.percent}% of the title list checked" + (count.left?.let { " · $it" } ?: ""))
+                Text("${count.articles} articles processed. The screen stays on. Leaving the app or locking the phone pauses the build. Resume then continues from the last saved batch.")
             } }, confirmButton = { TextButton({ stopping = true; vm.pauseIndex() }, enabled = !stopping) { Text("Pause") } })
     }
     if (hasIndex) FilterChip(selected = vm.titlesOnly, onClick = { vm.titlesOnly = !vm.titlesOnly },

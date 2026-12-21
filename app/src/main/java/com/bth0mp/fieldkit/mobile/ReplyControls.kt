@@ -10,6 +10,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
+// Unsaved settings and project text. ChatModel holds it, so a rotation keeps what was typed.
+internal class ReplyEdit(val model: LocalModel?, options: ReplyOptions, preset: ModelPreset?) {
+    var draft by mutableStateOf(options)
+    var preset by mutableStateOf(preset)
+    var project by mutableStateOf<String?>(null)
+    var instruction by mutableStateOf("")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T : Enum<T>> Choices(label: String, entries: List<T>, active: T, change: (T) -> Unit) {
@@ -23,21 +31,21 @@ private fun <T : Enum<T>> Choices(label: String, entries: List<T>, active: T, ch
 }
 
 @Composable
-private fun ProjectSettings(vm: ChatModel) {
+private fun ProjectSettings(vm: ChatModel, edit: ReplyEdit) {
     val saved = vm.rules.entries
     val names = vm.rules.choices(vm.history.projects()).sortedBy { it != vm.thread.project }
     if (names.isEmpty()) return
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by edit::project
     Text("Project instructions", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
     Text("Saved separately. An instruction replaces the default for chats with that exact project name, even if the name is reused.",
         color = Quiet, fontSize = 14.sp)
     names.forEach { name ->
-        TextButton({ editing = name }, enabled = !vm.busy && !vm.organizing) {
+        TextButton({ editing = name; edit.instruction = saved[name].orEmpty() }, enabled = !vm.busy && !vm.organizing) {
             Text(if (name in saved) "Edit · $name" else "Add · $name")
         }
     }
     editing?.let { name ->
-        var text by remember(name) { mutableStateOf(saved[name].orEmpty()) }
+        var text by edit::instruction
         val enabled = !vm.busy && !vm.organizing && name in names
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(name) },
             text = {
@@ -59,10 +67,10 @@ private fun ProjectSettings(vm: ChatModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
-    val model = remember { vm.active }
-    var preset by remember { mutableStateOf(vm.activePreset) }
-    var draft by remember { mutableStateOf(vm.options) }
+internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
+    val model = edit.model
+    var preset by edit::preset
+    var draft by edit::draft
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp)) {
             Text("Reply settings", style = MaterialTheme.typography.headlineSmall)
@@ -104,10 +112,24 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 else -> "Include up to ${draft.memory.turns} recent exchanges from this chat. Long messages leave less room. Brief is lighter on older phones."
             }, color = Quiet, fontSize = 14.sp)
             Choices("Response style", Style.entries, draft.style) { draft = draft.copy(style = it) }
+            Text("Default picks the most likely next word on GGUF models, so the same question gets the same answer. On LiteRT it is the model’s own setting. Focused and Creative set how much chance is allowed.", color = Quiet, fontSize = 14.sp)
             Choices("Reply limit", Length.entries, draft.length) { draft = draft.copy(length = it) }
             Text("Short: 128 tokens. Medium: 384. Default: 384 on GGUF, model-defined on LiteRT. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
             Choices("Reduce repetition · GGUF chat only", Repetition.entries, draft.repetition) { draft = draft.copy(repetition = it) }
-            Text("Mild discourages repeats in the last 64 generated tokens. Strong also stops after 12 identical words in a row. Leave off for intentional repetition.", color = Quiet, fontSize = 14.sp)
+            Text("Mild and Strong discourage repeats in the last 64 generated tokens, Strong more firmly. Both stop a reply that keeps repeating a word, line or sentence, and keep one copy. Choose Off for intended repetition, such as a song or a drill.", color = Quiet, fontSize = 14.sp)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(draft.keepLoaded, { draft = draft.copy(keepLoaded = it) })
+                Text("Keep the model loaded · GGUF chat only", fontWeight = FontWeight.SemiBold)
+            }
+            Text("A follow-up in the same chat starts sooner, because only its new part is read. The model stays in memory for up to two minutes after a reply, only when the phone has room, and is released when you leave the app. Never for a temporary chat. A follow-up can be worded differently than with this off.", color = Quiet, fontSize = 14.sp)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(draft.reviewEach, { draft = draft.copy(reviewEach = it) })
+                Text("Review each reply before sending", fontWeight = FontWeight.SemiBold)
+            }
+            Text("On: Send opens Next reply whenever there is something to choose, such as an instruction, an attached passage, earlier exchanges or project facts. With nothing to choose it sends at once. Off: Send sends at once, with your instruction, the attached passages and the earlier exchanges that memory allows, and without project facts. Next reply still opens when an attachment cannot be sent.", color = Quiet, fontSize = 14.sp)
+            TextButton({ close(); vm.previewReply() }, enabled = model == vm.active && !vm.busy && vm.draft.isNotBlank() && vm.draft.length <= 1500) {
+                Text("Preview next reply · saved settings")
+            }
             OutlinedTextField(draft.instructions, { draft = draft.copy(instructions = it) },
                 Modifier.fillMaxWidth().padding(top = 14.dp), minLines = 2, maxLines = 5,
                 shape = RoundedCornerShape(16.dp), label = { Text("Default instructions") },
@@ -120,7 +142,7 @@ internal fun ReplyControls(vm: ChatModel, close: () -> Unit) {
                 Button({ if (vm.configure(draft, model, preset)) close() },
                     enabled = model == vm.active && !vm.busy && draft.instructions.length <= 500) { Text("Save settings") }
             }
-            ProjectSettings(vm)
+            ProjectSettings(vm, edit)
         }
     }
 }

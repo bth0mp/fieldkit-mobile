@@ -20,9 +20,24 @@ class NoteWritingTest {
     }
 
     @Test fun shortenDoesNotOfferAnExpansion() = runBlocking {
-        assertTrue(runCatching {
-            WritingRequest(null, "Hi").suggest(WritingAction.Shorten, false) { _, _ -> "Hello there" }
-        }.isFailure)
+        for (output in listOf("Hello there", "Ho")) {
+            val failure = runCatching {
+                WritingRequest(null, "Hi").suggest(WritingAction.Shorten, false) { _, _ -> output }
+            }.exceptionOrNull()
+            // Says what happened, not "check free memory".
+            assertTrue(output, failure is NotShorter)
+            assertTrue(writingFailure(failure as Exception).contains("not shorter"))
+        }
+        // The same length is fine for the other actions.
+        assertNotNull(WritingRequest(null, "Hi").suggest(WritingAction.Rewrite, false) { _, _ -> "Ho" })
+    }
+
+    // Small models repeat themselves when asked to rewrite. Writing help keeps the mild repeat penalty.
+    @Test fun writingHelpUsesAMildRepeatPenaltyAndNoChatMemory() = runBlocking {
+        var seen: ReplyOptions? = null
+        WritingRequest(null, "She go to school.").suggest(WritingAction.Correct, false) { settings, _ -> seen = settings; "She goes to school." }
+        assertEquals(Repetition.Mild, seen?.repetition)
+        assertEquals(Recall.Off, seen?.memory)
     }
 
     @Test fun cancellationAfterInferenceAndFailureLeaveNoEdit() = runBlocking {
@@ -57,7 +72,8 @@ class NoteWritingTest {
     }
 
     @Test fun realLocalCorrectionAndCappedReplyRejection() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val model = ggufChat.single { it.name.startsWith("Qwen 2.5 1.5B") }
         val dir = java.nio.file.Files.createTempDirectory("writing-check").toFile()
         try {

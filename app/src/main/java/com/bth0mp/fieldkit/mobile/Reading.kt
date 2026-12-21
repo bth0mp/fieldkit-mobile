@@ -53,12 +53,62 @@ internal data class ReadingPosition(val index: Int, val offset: Int) {
         atEnd || (wasFollowing && (index > previous.index || index == previous.index && offset >= previous.offset))
 }
 
+// Only the moment a send starts returns to the end. Scrolling back during the reply still pauses following.
+internal fun resumesFollowing(wasSending: Boolean, sending: Boolean): Boolean = sending && !wasSending
+
 private val strong = SpanStyle(fontWeight = FontWeight.Bold)
 private val code = SpanStyle(fontFamily = FontFamily.Monospace)
 private val title = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.12.em)
+private val italic = SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+
+// Length through the list marker ("- ", "* ", "1. " or "1) ") after any indent, or 0 for a plain line.
+private fun listMarkerEnd(line: String): Int {
+    val indent = line.length - line.trimStart(' ').length
+    if (line.startsWith("- ", indent) || line.startsWith("* ", indent)) return indent + 2
+    val digits = line.substring(indent).takeWhile { it.isDigit() }.length
+    val mark = line.getOrNull(indent + digits)
+    val spaced = line.getOrNull(indent + digits + 1) == ' '
+    return if (digits in 1..3 && (mark == '.' || mark == ')') && spaced) indent + digits + 2 else 0
+}
+
+// Counts the characters the italic search reads. A test checks the count, so the work stays linear.
+internal class FormatSteps { var count = 0 }
+
+// The stars that can close an italic span on one line, in order. A star inside a complete code span is not one.
+// For this search, backticks are paired from the italic's opening star onwards. Pairing from the start of the
+// line would be wrong: a backtick before the opener may have been shown as bold text and opens nothing. The
+// pairing only decides where the span ends. Inside the span the renderer shows backticks as typed.
+// A star is outside every complete code span when as many backticks stand before it as before the opener,
+// counted as even or odd, or when no backtick follows it. Hence one list for each case.
+internal class ItalicClosers(private val line: String, private val steps: FormatSteps) {
+    // odd[i]: an odd number of backticks stand before position i.
+    private val odd = BooleanArray(line.length + 1)
+    private val stars = arrayOf(ArrayList<Int>(), ArrayList<Int>())
+    private val next = IntArray(2)
+
+    init {
+        steps.count += line.length
+        val lastTick = line.lastIndexOf('`')
+        for (j in line.indices) {
+            odd[j + 1] = odd[j] != (line[j] == '`')
+            if (j > 0 && line[j] == '*' && line[j - 1] != ' ' && line[j - 1] != '*' && line.getOrNull(j + 1) != '*') {
+                if (j > lastTick || !odd[j]) stars[0].add(j)
+                if (j > lastTick || odd[j]) stars[1].add(j)
+            }
+        }
+    }
+
+    // Searches on one line start further on each time, so each pointer only moves forward.
+    fun from(start: Int): Int {
+        val side = if (odd[start]) 1 else 0
+        val list = stars[side]
+        while (next[side] < list.size && list[next[side]] < start) { next[side]++; steps.count++ }
+        return if (next[side] < list.size) list[next[side]] else -1
+    }
+}
 
 // Presentation only. No HTML, URI handlers, image requests or regex backtracking.
-internal fun responseText(raw: String): AnnotatedString {
+internal fun responseText(raw: String, steps: FormatSteps = FormatSteps()): AnnotatedString {
     if (raw.length > 32_768) return AnnotatedString(raw)
     val lines = raw.lineSequence().take(513).toList()
     val fences = lines.filter { it.startsWith("```") }
@@ -82,17 +132,25 @@ internal fun responseText(raw: String): AnnotatedString {
                 continue
             }
             var i = 0
-            if (line.startsWith("- ") || line.startsWith("* ")) { append("• "); i = 2 }
+            val listEnd = listMarkerEnd(line)
+            if (listEnd > 0) {
+                val indent = line.length - line.trimStart(' ').length
+                append(" ".repeat(indent))
+                if (line[indent] == '-' || line[indent] == '*') append("• ") else append(line.substring(indent, listEnd))
+                i = listEnd
+            }
+            val closers by lazy { ItalicClosers(line, steps) }
             while (i < line.length) {
                 val marker = when {
                     line[i] == '`' -> "`"
                     line.startsWith("**", i) -> "**"
+                    line[i] == '*' && (line.getOrNull(i + 1) ?: ' ') != ' ' -> "*"
                     else -> { append(line[i++]); continue }
                 }
                 val start = i + marker.length
-                val end = line.indexOf(marker, start)
+                val end = if (marker == "*") closers.from(start) else line.indexOf(marker, start)
                 if (end <= start) { append(marker); i = start; continue }
-                withStyle(if (marker == "`") code else strong) { append(line.substring(start, end)) }
+                withStyle(when (marker) { "`" -> code; "*" -> italic; else -> strong }) { append(line.substring(start, end)) }
                 i = end + marker.length
             }
         }

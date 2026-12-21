@@ -15,6 +15,7 @@ internal data class ProjectFact(val text: String, val source: String = "", val e
         source.encodeToByteArray(throwOnInvalidSequence = true)
     }
 
+    // Decides what is offered and sent, never what is deleted: the phone's clock can be wrong.
     fun active(now: Long) = expires == 0L || expires > now
 
     // A comparison hint, never a decision about which version is true.
@@ -35,6 +36,12 @@ internal fun List<ProjectFact>.matching(query: String, now: Long) = filter {
     it.active(now) && (it.text.contains(query, true) || it.source.contains(query, true))
 }
 
+// What a save writes: every fact on file except the one being edited, then the new wording. Expired facts are
+// kept, because a save must not delete what the user did not choose to forget. Null when there is no room or
+// the same fact is already on file.
+internal fun factsAfterSave(saved: List<ProjectFact>, previous: ProjectFact?, candidate: ProjectFact): List<ProjectFact>? =
+    (saved.filter { it != previous } + candidate).takeIf { it.size <= FACT_LIMIT && it.distinct().size == it.size }
+
 // The exact name is also checked inside the file. No second index of fact text.
 internal class ProjectMemory(root: File, private val project: String) {
     init {
@@ -44,7 +51,12 @@ internal class ProjectMemory(root: File, private val project: String) {
     private val dir = File(root, "project-memory-v1")
     private val file = File(dir, fingerprint(project))
 
-    fun load(): List<ProjectFact> {
+    // Returns every fact on file and removes nothing. What counts as expired depends on the phone's clock.
+    // A clock that was wrong when a fact was saved, or is wrong now, must not delete it, so only Forget
+    // removes a fact. Callers offer and send the active ones only.
+    fun load(): List<ProjectFact> = synchronized(lock) { readAll() }
+
+    private fun readAll(): List<ProjectFact> {
         if (!file.exists()) return emptyList()
         require(file.length() in 1..70000L)
         return DataInputStream(file.inputStream().buffered()).use { input ->
@@ -59,7 +71,7 @@ internal class ProjectMemory(root: File, private val project: String) {
 
     fun replace(expected: List<ProjectFact>, next: List<ProjectFact>, checkActive: () -> Unit = {}) = synchronized(lock) {
         require(next.size <= FACT_LIMIT && next.distinct().size == next.size)
-        check(expected == load())
+        check(expected == readAll())
         checkActive()
         if (next.isEmpty()) {
             if (expected.isNotEmpty()) Files.delete(file.toPath())
@@ -90,18 +102,35 @@ internal class ProjectMemory(root: File, private val project: String) {
     companion object {
         private val lock = Any()
 
-        // Also let users forget facts after the last chat was moved or deleted.
-        fun projects(root: File) = synchronized(lock) {
+        // Also let users forget facts after the last chat was moved or deleted. Unreadable files are listed apart.
+        internal class Scan(val projects: List<String>, val damaged: List<File>)
+
+        fun scan(root: File) = synchronized(lock) {
             val dir = File(root, "project-memory-v1")
-            if (!dir.exists()) return@synchronized emptyList<String>()
+            if (!dir.exists()) return@synchronized Scan(emptyList(), emptyList())
+            val names = mutableListOf<String>()
+            val damaged = mutableListOf<File>()
             Files.newDirectoryStream(dir.toPath()).use { paths ->
-                paths.mapNotNull { path ->
+                for (path in paths) {
                     val file = path.toFile()
-                    if (file.extension == "tmp") { file.delete(); return@mapNotNull null }
-                    val name = DataInputStream(file.inputStream()).use { it.readUTF() }
-                    name.takeIf { it.length in 1..40 && fingerprint(it) == file.name }
-                }.sorted()
+                    if (file.extension == "tmp") { file.delete(); continue }
+                    // The whole file is read, not just the name at its start: a project is listed only
+                    // when it can be opened.
+                    val name = try {
+                        DataInputStream(file.inputStream()).use { it.readUTF() }
+                            .takeIf { it.length in 1..40 && fingerprint(it) == file.name }
+                            ?.also { ProjectMemory(root, it).readAll() }
+                    } catch (e: Exception) { if (!e.isDamage()) throw e; null }
+                    if (name != null) names += name else damaged += file
+                }
             }
+            Scan(names.sorted(), damaged.sortedBy { it.name })
+        }
+
+        // Only a file that cannot be read as project memory can be removed this way.
+        fun removeDamaged(root: File, file: File) = synchronized(lock) {
+            check(file in scan(root).damaged)
+            check(file.delete())
         }
     }
 }

@@ -13,7 +13,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +28,11 @@ import java.nio.file.Files
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun VaultSettingsLink() {
@@ -40,6 +43,9 @@ internal fun VaultSettingsLink() {
 }
 
 private const val ALIAS = "fieldkit.private.v1"
+
+// Only keys created from Android 9 on can require an unlocked device. Existing keys keep their properties.
+internal fun unlockedDeviceRequired(sdk: Int) = sdk >= 28
 
 private fun deviceKey(root: File): SecretKey {
     if (Build.VERSION.SDK_INT < 30) throw UnsupportedOperationException("Vault requires Android 11")
@@ -53,10 +59,16 @@ private fun deviceKey(root: File): SecretKey {
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setUserAuthenticationRequired(true)
         .setUserAuthenticationParameters(SESSION_SECONDS, KeyProperties.AUTH_DEVICE_CREDENTIAL)
+        .apply { if (unlockedDeviceRequired(Build.VERSION.SDK_INT)) setUnlockedDeviceRequired(true) }
         .build()
     return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
         init(spec); generateKey()
     }
+}
+
+private fun deleteVaultKey() {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
 }
 
 internal enum class VaultAction(val label: String) {
@@ -64,6 +76,12 @@ internal enum class VaultAction(val label: String) {
 }
 
 internal class VaultRequest(val action: VaultAction, val uri: Uri? = null)
+
+// A saved picker or credential step comes back only if its name is still known.
+internal fun savedVaultAction(name: String?): VaultAction? = VaultAction.entries.firstOrNull { it.name == name }
+
+// Only the unlock step needs no file, so only it is rebuilt after a recreation. A chosen file is never saved.
+internal fun restoredUnlockAction(name: String?): VaultAction? = savedVaultAction(name)?.takeIf { it == VaultAction.Browse }
 
 private enum class VaultRoute { Settings, Privacy, Locked }
 
@@ -91,9 +109,11 @@ class VaultActivity : ComponentActivity() {
     private val credential = activityResultRegistry.register("vault.credential", this, StartActivityForResult()) { result ->
         if (!authenticating) return@register
         authenticating = false
-        if (result.resultCode == RESULT_OK && supported && !guard.isDeviceLocked && request != null) {
-            lease = VaultLease(SystemClock::elapsedRealtime)
-        } else message = "Vault locked. Device credential not confirmed."
+        val confirmed = result.resultCode == RESULT_OK && supported && !guard.isDeviceLocked
+        // A chosen file is not kept through a recreation, so a confirmed lock can come back without one.
+        if (confirmed && request != null) lease = VaultLease(SystemClock::elapsedRealtime)
+        else if (confirmed) message = "Screen lock confirmed. The chosen file was not kept, so choose it again."
+        else message = "Vault locked. Device credential not confirmed."
     }
 
     @Suppress("DEPRECATION") // System credential only, without requesting biometric access.
@@ -147,15 +167,29 @@ class VaultActivity : ComponentActivity() {
         if (!hasFocus && lease != null) closeVault()
     }
 
+    // Only the two pending flags and the action name. Never the file, the unlocked state or any key material.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("vault.authenticating", authenticating)
+        outState.putString("vault.picking", picking?.name)
+        outState.putString("vault.action", request?.action?.name)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let {
+            authenticating = it.getBoolean("vault.authenticating")
+            picking = savedVaultAction(it.getString("vault.picking"))
+            request = restoredUnlockAction(it.getString("vault.action"))?.let { action -> VaultRequest(action) }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.decorView.filterTouchesWhenObscured = true
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 30) {
             window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
         }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
-        enableEdgeToEdge()
+        darkSurfaceBars()
         setContent {
             MaterialTheme(colorScheme = palette) {
                 CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
@@ -186,6 +220,25 @@ class VaultActivity : ComponentActivity() {
 
     @Composable
     private fun LockedSettings() {
+        var typed by remember { mutableStateOf("") }
+        var erasing by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        // File deletes and the Keystore call run off the main thread. The state changes stay on it.
+        fun erase() {
+            if (erasing) return
+            erasing = true
+            val root = File(noBackupFilesDir, "private-v1")
+            scope.launch {
+                message = try {
+                    withContext(Dispatchers.IO) { eraseVault(root) { deleteVaultKey() } }
+                    typed = ""
+                    "Vault erased. It starts empty the next time you use it."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { "Vault could not be erased. Check storage and try again." }
+                finally { erasing = false }
+            }
+        }
         fun back() {
             message = ""
             when {
@@ -215,9 +268,14 @@ class VaultActivity : ComponentActivity() {
                         Text("Use disposable data only. Independent security review, key loss and clean-device restore tests are pending.")
                         Text("Copies only. Originals stay visible and searchable outside the vault. Vault copies never join search, chat, sharing or automatic backups.")
                         Text("Locks on leaving, losing focus or after two minutes, even during work. Only the current device key and screen lock open local copies. Losing that key, resetting the lock or uninstalling can lose them forever.", color = Quiet)
-                        Text("Recovery needs a separate portable backup and its passphrase. No reset. Choose trusted local storage only. Creating a backup reserves a new empty file before unlock; discard it if canceled.", color = Quiet)
+                        Text("Recovery needs a separate portable backup and its passphrase. Erase removes only the vault copies and key, never backups, notes or other data. Choose trusted local storage only. Creating a backup reserves a new empty file before unlock; discard it if canceled.", color = Quiet)
                         Text("Up to 48 items · 1 MiB per file · 2 MiB total. Unlock to browse or copy saved notes.")
                         if (message.isNotEmpty()) Text(message, color = Violet)
+                        Text("Erase vault and start again", style = MaterialTheme.typography.titleMedium)
+                        Text("Type $ERASE_WORD to remove the vault copies and their key. Backups and notes stay.", color = Quiet)
+                        OutlinedTextField(typed, { typed = it.take(16) }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Type $ERASE_WORD") })
+                        Button(::erase, enabled = eraseConfirmed(typed) && !erasing) { Text("Erase vault and start again") }
                         if (!supported) Text("Requires Android 11 or later and a device PIN, pattern or password.")
                         else if (request != null) {
                             Text(request!!.action.label)

@@ -7,7 +7,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,10 +23,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import kotlinx.coroutines.*
 
 internal object LocalPhoto : ActivityResultContracts.OpenDocument() {
@@ -44,8 +45,7 @@ internal suspend fun Context.preview(uri: Uri): Bitmap {
     require(options.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
     options.inSampleSize = photoSample(options.outWidth, options.outHeight)
     options.inJustDecodeBounds = false
-    val orientation = ExifInterface(ByteArrayInputStream(data, 0, n))
-        .getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+    val orientation = photoOrientation { ExifInterface(ByteArrayInputStream(data, 0, n)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
     currentCoroutineContext().ensureActive()
     val original = requireNotNull(BitmapFactory.decodeByteArray(data, 0, n, options))
     val (width, height) = photoSize(original.width, original.height)
@@ -65,6 +65,9 @@ internal suspend fun Context.preview(uri: Uri): Bitmap {
     }
 }
 
+// Some platform versions cannot read WebP or PNG metadata. That counts as no rotation, as in the scan path.
+internal fun photoOrientation(read: () -> Int): Int = try { read() } catch (_: IOException) { 1 }
+
 internal fun Bitmap.rgb(): ByteArray {
     require(width in 1..512 && height in 1..512)
     val pixels = IntArray(width * height)
@@ -78,21 +81,35 @@ internal fun Bitmap.rgb(): ByteArray {
     }
 }
 
+// The photo and question as typed. ChatModel holds it so a rotation keeps them. Close clears them.
+internal class PhotoQuestion {
+    var question by mutableStateOf("")
+    var answer by mutableStateOf("")
+    var preview by mutableStateOf<Bitmap?>(null)
+
+    fun clear() {
+        question = ""
+        answer = ""
+        preview = null
+    }
+}
+
 @Composable
-internal fun PhotoDialog(vm: ChatModel, dismiss: () -> Unit) {
+internal fun PhotoDialog(vm: ChatModel, held: PhotoQuestion, dismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var preview by remember { mutableStateOf<Bitmap?>(null) }
-    var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("") }
+    var preview by held::preview
+    var question by held::question
+    var answer by held::answer
     var message by remember { mutableStateOf("") }
     var task by remember { mutableStateOf<Job?>(null) }
-    fun close() { task?.cancel(); dismiss() }
+    fun close() { task?.cancel(); held.clear(); dismiss() }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && task != null) close()
+            // A pause stops a running question but keeps the typed text for the next open.
+            if (event == Lifecycle.Event.ON_PAUSE && task != null) { task?.cancel(); dismiss() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); task?.cancel() }
@@ -107,6 +124,7 @@ internal fun PhotoDialog(vm: ChatModel, dismiss: () -> Unit) {
                     preview = withContext(Dispatchers.IO) { context.preview(uri) }
                     message = ""
                 } catch (e: CancellationException) { throw e }
+                catch (_: OutOfMemoryError) { message = "Not enough memory. Try a smaller photo." }
                 catch (_: Exception) { message = "Can’t read that photo. Try a smaller local JPEG, PNG or WebP." }
                 finally { task = null }
             }
@@ -124,6 +142,7 @@ internal fun PhotoDialog(vm: ChatModel, dismiss: () -> Unit) {
                 message = ""
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { message = "Vision isn’t available on this phone." }
+            catch (_: OutOfMemoryError) { message = "Not enough memory. Close other apps and try again." }
             catch (_: Exception) { message = "Couldn’t answer. Check free RAM or reinstall SmolVLM under Models → Image." }
             finally { task = null }
         }

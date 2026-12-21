@@ -36,7 +36,7 @@ internal fun PendingDownloads(vm: ChatModel, close: () -> Unit) {
     }
     if (plan.files.isNotEmpty()) {
         if (!plan.ready) Text("Free space or close other apps. You can also select fewer models below.")
-        Button({ approve = plan }, enabled = plan.ready && vm.engineIdle) { Text("Review remaining downloads") }
+        Button({ approve = plan }, enabled = plan.ready && vm.transferIdle) { Text("Review remaining downloads") }
     }
     forget?.let { model ->
         AlertDialog(onDismissRequest = { forget = null }, title = { Text("Forget ${model.name} request?") },
@@ -52,7 +52,7 @@ internal fun PendingDownloads(vm: ChatModel, close: () -> Unit) {
     approve?.let { reviewed ->
         AlertDialog(onDismissRequest = { approve = null }, title = { Text("Download from Hugging Face?") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Keep the app open. Only use trusted publishers. If resume isn't supported the entire file transfers again.")
+                Text("Keep the app open: leaving it or locking the phone pauses the downloads. Only use trusted publishers. If resume isn't supported the entire file transfers again.")
                 reviewed.files.forEach { Text("${it.repo}/${it.file}\n${it.revision} · ${it.label}", Modifier.padding(top = 10.dp)) }
                 Text("${reviewed.bytes} bytes remaining if resumed. Includes any required visual encoder.")
             } }, confirmButton = { TextButton({
@@ -60,7 +60,7 @@ internal fun PendingDownloads(vm: ChatModel, close: () -> Unit) {
                 if (vm.capacity.plan(reviewed.files, vm.savedHashes) == reviewed) {
                     vm.downloadBatch(reviewed.files); close()
                 } else approve = null
-            }, enabled = vm.engineIdle && plan == reviewed) { Text("Download listed files") } },
+            }, enabled = vm.transferIdle && plan == reviewed) { Text("Download listed files") } },
             dismissButton = { TextButton({ approve = null }) { Text("Cancel") } })
     }
 }

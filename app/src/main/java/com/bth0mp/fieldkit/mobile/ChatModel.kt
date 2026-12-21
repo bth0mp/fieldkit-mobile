@@ -9,6 +9,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.core.content.edit
+import android.net.ConnectivityManager
 import android.util.AtomicFile
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
@@ -30,6 +31,7 @@ data class Passage(val title: String, val body: String, val sourceCount: Int = 1
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
+    private val liteRtCache = app.cacheDir
     private val prefs = app.getSharedPreferences("chat", 0)
     private val ruleStore = app.getSharedPreferences("project-instructions", 0)
     internal var rules by mutableStateOf(ProjectRules(ruleStore.all))
@@ -48,8 +50,18 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val measurements = mutableStateMapOf<String, List<PhoneResult>>()
     private var writing by mutableStateOf(false)
-    private val localIdle = { !busy && !rendering && !dictating && !measuring && !answeringPhoto && !writing && downloading == null }
+    private val local get() = LocalWork(busy, rendering, dictating, measuring, answeringPhoto, writing, downloading != null)
+    private val localIdle = { local.engineFree }
+    // The engine is free for a reply, dictation, a photo question, an image or writing help.
     internal val engineIdle get() = !selectionGate.running && localIdle()
+    // Also no download or import: for starting a transfer, removing a model and the speed test.
+    internal val transferIdle get() = engineIdle && downloading == null
+    // True while this app works on something the user is waiting for. The screen stays on meanwhile. A reply
+    // that waits in a dialog for the user's choice (stopped, or not saved) is not work.
+    internal val working get() = local.withoutWaitingReply(replyWaits).any
+    private val replyWaits get() = !canStop && !savingReply && (stopped != null || unsaved != null)
+    // Why Send is off although a message is ready, when nothing else on screen says so.
+    internal val sendWait get() = local.wait ?: "Writing help is running in another window.".takeIf { selectionGate.running }
 
     internal suspend fun suggestNote(model: LocalModel, request: WritingRequest, action: WritingAction,
                                      shown: WritingPolicy): WritingEdit {
@@ -86,8 +98,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal suspend fun measure(model: LocalModel): PhoneResult = measure(model, false)
 
     internal suspend fun measure(model: LocalModel, compare: Boolean): PhoneResult {
-        refresh()
-        check(engineIdle && model.canMeasure(present(model), fit(model)))
+        check(transferIdle)
+        // The test starts from nothing: no model of ours is in memory while it runs, or when the fit is judged.
+        releaseKeptFor(present(model) && model.isGgufChat(), { keptReply.release(); refresh() }) {
+            model.canMeasure(present(model), fit(model))
+        }
         val mode = options.battery
         fun powerState(): String {
             val saving = power.isPowerSaveMode
@@ -117,12 +132,12 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal val photoFit get() = capacity.visionFit(savedHashes, visionFiles.all { it.sha in ran })
 
     internal suspend fun askPhoto(photo: android.graphics.Bitmap, question: String): String {
-        refresh()
-        check(engineIdle && visionReady(savedHashes) && photoFit.allowed)
+        check(engineIdle)
+        releaseKeptFor(visionReady(savedHashes), { keptReply.release(); refresh() }) { photoFit.allowed }
         answeringPhoto = true
         try {
             val result = withContext(Dispatchers.Default) {
-                describePhoto(root, photo.rgb(), photo.width, photo.height, question)
+                describePhoto(root, photo.rgb(), photo.width, photo.height, question).photoAnswer()
             }
             currentCoroutineContext().ensureActive()
             visionFiles.forEach(::success)
@@ -157,13 +172,22 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         else -> installed.any { it.sha == model.sha }
     }
 
+    // Off: dictation expects the phone's language, which is faster. On: the speech model detects it.
+    internal var detectSpeech by mutableStateOf(prefs.getBoolean("detectSpeech", false))
+        private set
+    internal fun detectSpeech(on: Boolean) {
+        detectSpeech = on
+        prefs.edit().putBoolean("detectSpeech", on).apply()
+    }
+
     internal suspend fun transcribe(pcm: ShortArray): String {
         check(dictating && voiceReady && audible(pcm) && canRun(voiceModel))
+        val language = dictationLanguage(detectSpeech, java.util.Locale.getDefault().language)
         val text = withContext(Dispatchers.Default) {
-            check(checkModel(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
+            check(checkModelOnce(root, voiceModel) { ensureActive() } == ModelCheck.Verified)
             ensureActive()
             val decoding = coroutineContext.job
-            val bytes = NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm) { !decoding.isActive }
+            val bytes = NativeCpu.transcribe(voiceModel.location(root).absolutePath, pcm, language) { !decoding.isActive }
             ensureActive()
             bytes.decodeToString().trim()
         }
@@ -188,6 +212,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun createPicture(expected: String) {
         if (!engineIdle || imageWorking || !pictureReady) return
+        keptReply.release()
         refresh()
         val render = ImageRender.start(imageStyle, description, expected, fit(pictureModel)) ?: return
         imageRender = render
@@ -298,16 +323,26 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     private val powerChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { saver = power.isPowerSaveMode }
     }
+    // A chat model kept for the next reply goes when Android asks for memory. That includes the app leaving
+    // the screen. A reply that is running finishes first.
+    private val memoryWatch = object : android.content.ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) = keptReply.release()
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+        @Deprecated("Deprecated in Java") override fun onLowMemory() = keptReply.release()
+    }
     init {
         ContextCompat.registerReceiver(app, powerChanges, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         saver = power.isPowerSaveMode
         selectionGate.register(localIdle)
+        app.registerComponentCallbacks(memoryWatch)
     }
     override fun onCleared() {
         runCatching { running?.cancelProcess() }
         selectionGate.unregister(localIdle)
         getApplication<Application>().unregisterReceiver(powerChanges)
+        getApplication<Application>().unregisterComponentCallbacks(memoryWatch)
+        keptReply.release()
         super.onCleared()
     }
 
@@ -328,7 +363,9 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         Length.entries.find { it.name == prefs.getString("length", null) } ?: Length.Default,
         prefs.getString("instructions", "").orEmpty(),
         BatteryMode.entries.find { it.name == prefs.getString("battery", null) } ?: BatteryMode.Off,
-        Repetition.entries.find { it.name == prefs.getString("repetition", null) } ?: Repetition.Off
+        savedRepetition(prefs.getString("repetition", null), prefs.getBoolean("repetitionChosen", false)),
+        keepLoaded = prefs.getBoolean("keepLoaded", false),
+        reviewEach = prefs.getBoolean("reviewEach", true)
     ))
         private set
     private var presets by mutableStateOf(prefs.all.filterKeys { it.startsWith("reply:") })
@@ -350,9 +387,13 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             putString("instructions", options.instructions)
             putString("battery", options.battery.name)
             putString("repetition", options.repetition.name)
+            putBoolean("repetitionChosen", true)
+            putBoolean("keepLoaded", options.keepLoaded)
+            putBoolean("reviewEach", options.reviewEach)
             if (model != null) putString(model.presetKey, preset?.encode())
         }
         presets = prefs.all.filterKeys { it.startsWith("reply:") }
+        if (!options.keepLoaded) keptReply.release()
         return true
     }
 
@@ -364,9 +405,29 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     var history by mutableStateOf<List<ThreadLog>>(emptyList())
         private set
+    // Saved chat files that cannot be read. They stay on disk until the owner removes one.
+    internal var damagedChats by mutableStateOf<List<File>>(emptyList())
+        private set
+    // Files that failed for another reason, and a listing that failed. Try again reads these again.
+    private var unreadableChats by mutableStateOf<List<File>>(emptyList())
+    private var listFailed by mutableStateOf(false)
+    internal val chatsFailed get() = listFailed || unreadableChats.isNotEmpty()
+    // Chat files on disk that are not read yet. Load older chats reads the next batch.
+    internal var olderChats by mutableStateOf<List<ShelfFile>>(emptyList())
+        private set
+    internal var loadingOlder by mutableStateOf(false)
+        private set
     var thread by mutableStateOf(ThreadLog())
         private set
-    var draft by mutableStateOf("")
+    // The message field. Emptying it also removes the copy that draft recovery keeps for a restart.
+    private var draftText by mutableStateOf("")
+    var draft: String
+        get() = draftText
+        set(value) {
+            val emptied = emptiesMessage(draftText, value)
+            draftText = value
+            if (emptied) keepUnsent()
+        }
     var source by mutableStateOf<Passage?>(null)
     var pending by mutableStateOf("")
         private set
@@ -384,6 +445,16 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var running: Conversation? = null
     val busy get() = pending.isNotEmpty()
 
+    // With Home draft recovery on, the message being written and a sent question that has no reply yet are
+    // kept on this phone, so they come back if the app's process ends. Never from a temporary chat.
+    // Declared above init: restoreUnsent() runs from there and uses these before its first pause.
+    private val unsent = UnsentMessage(File(app.noBackupFilesDir, DRAFTS_FILE))
+    // One write at a time, in the order asked for.
+    private val unsentIO = Dispatchers.IO.limitedParallelism(1)
+    private var restoredText by mutableStateOf<String?>(null)
+    // File time of each chat as it was read. A chat that is saved again is taken out, and then lists on top.
+    private val chatTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     init {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { clearInterruptedImport(root) }
@@ -398,26 +469,92 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             catch (_: Exception) { error = "Couldn’t load the gallery." }
             finally { imageWorking = false }
         }
+        startChats()
+        restoreUnsent()
+    }
+
+    // Start-up reads the newest chats, then pinned and project chats beyond them. Other chats wait in olderChats.
+    internal fun startChats() {
         viewModelScope.launch {
-            val previous = withContext(Dispatchers.IO) {
-                logs.listFiles().orEmpty().filter { it.extension == "json" }.sortedByDescending { it.lastModified() }.mapNotNull { f ->
-                    runCatching {
-                        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
-                        ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
-                            val row = rows.getJSONObject(i)
-                            Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
-                                reference = row.optString("r"), excerpt = row.optString("excerpt"), details = row.optString("details"),
-                                sourceCount = row.optInt("sourceCount", 1).coerceIn(1, 3), links = decodeLinks(row.optString("linksV1")),
-                                partial = row.optBoolean("partial", false), evidenceScope = row.optString("evidenceScope"),
-                                partialSearch = row.optBoolean("partialSearch", false), passagesOnly = row.optBoolean("passagesOnly", false))
-                        }, rows.optJSONObject(0)?.optString("title").orEmpty(),
-                            rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
-                            rows.optJSONObject(0)?.optString("project").orEmpty())
-                    }.getOrNull()
+            try {
+                val (start, headFailed) = withContext(Dispatchers.IO) {
+                    val failed = mutableListOf<File>()
+                    val start = shelfStart(chatFiles()) { f ->
+                        try { chatHead(f.file) } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { failed += f.file; ChatHead(pinned = false, project = false) }
+                    }
+                    start to failed
                 }
-            }
-            history = (history + previous).distinctBy { it.id }
+                listFailed = false
+                unreadableChats = headFailed
+                olderChats = start.older.filter { it.file !in headFailed }
+                readChatBatch(start.load.map { it.file })
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { listFailed = true }
         }
+    }
+
+    // Reads one batch on Dispatchers.IO. A file that cannot be read is kept for Try again, never moved.
+    private suspend fun readChatBatch(files: List<File>) {
+        val (read, times) = withContext(Dispatchers.IO) {
+            shelfRead(files) { readChat(it) } to files.associate { it.nameWithoutExtension to it.lastModified() }
+        }
+        val listed = history.map { it.id }.toSet()
+        for (chat in read.chats) if (chat.id !in listed) times[chat.id]?.let { chatTimes[chat.id] = it }
+        history = mergeChats(history, read.chats, chatTimes) { it.id }
+        damagedChats = (damagedChats + read.damaged).distinct()
+        unreadableChats = unreadableChats + read.unreadable
+    }
+
+    // A failed listing starts over. Unreadable files are read again. Older chats stay where they are.
+    internal fun retryChats() {
+        if (listFailed) { startChats(); return }
+        val files = unreadableChats
+        unreadableChats = emptyList()
+        viewModelScope.launch { readChatBatch(files) }
+    }
+
+    // The next batch of older chats: up to 150 chats or 4 MB, newest first.
+    internal fun loadOlderChats() {
+        if (loadingOlder || olderChats.isEmpty()) return
+        val batch = olderChats.take(shelfBatchEnd(olderChats))
+        loadingOlder = true
+        viewModelScope.launch {
+            try {
+                readChatBatch(batch.map { it.file })
+                olderChats = olderChats.drop(batch.size)
+            } finally { loadingOlder = false }
+        }
+    }
+
+    // Newest first. A folder that exists but cannot be listed is an error, not an empty history.
+    private fun chatFiles(): List<ShelfFile> {
+        if (!logs.exists()) return emptyList()
+        val listed = logs.listFiles() ?: throw java.io.IOException("Chat folder cannot be listed.")
+        return listed.filter { it.extension == "json" }.map { ShelfFile(it, it.lastModified(), it.length()) }
+            .sortedByDescending { it.modified }
+    }
+
+    private fun readChat(f: File): ThreadLog = try {
+        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
+        ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
+                reference = row.optString("r"), excerpt = row.optString("excerpt"), details = row.optString("details"),
+                sourceCount = row.optInt("sourceCount", 1).coerceIn(1, 3), links = decodeLinks(row.optString("linksV1")),
+                partial = row.optBoolean("partial", false), evidenceScope = row.optString("evidenceScope"),
+                partialSearch = row.optBoolean("partialSearch", false), passagesOnly = row.optBoolean("passagesOnly", false))
+        }, rows.optJSONObject(0)?.optString("title").orEmpty(),
+            rows.optJSONObject(0)?.optBoolean("pinned") ?: false,
+            rows.optJSONObject(0)?.optString("project").orEmpty())
+    } catch (e: org.json.JSONException) { throw IllegalArgumentException("Not a saved chat.", e) }
+
+    // Only after the owner confirms. Deletes the one file, nothing else.
+    internal fun removeDamagedChat(file: File) {
+        if (file !in damagedChats) return
+        AtomicFile(file).delete()
+        if (file.exists()) { error = "Could not remove this chat file."; return }
+        damagedChats = damagedChats - file
     }
 
     internal var historyJump by mutableStateOf<Int?>(null)
@@ -489,6 +626,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Unsaved text of open dialogs. Held here, never in saved state, so a rotation keeps what was typed.
+    internal var replyEdit by mutableStateOf<ReplyEdit?>(null)
+    internal var organizeEdit by mutableStateOf<OrganizeEdit?>(null)
+    internal var photoQuestion by mutableStateOf<PhotoQuestion?>(null)
+
     internal var organizing by mutableStateOf(false)
         private set
 
@@ -522,6 +664,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun select(model: LocalModel) {
         if (model !in installed || busy) return
+        // What is kept belongs to the model that is being left.
+        if (model != active) keptReply.release()
         active = model
         prefs.edit().putString("model", model.key).apply()
         models = null
@@ -560,7 +704,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     internal fun importModel(model: LocalModel, uri: android.net.Uri) {
         refresh()
-        if (uri.scheme != "content" || !model.isGgufChat() || !engineIdle || present(model) ||
+        if (uri.scheme != "content" || !model.isGgufChat() || !transferIdle || present(model) ||
             capacity.savedBytes(model) > 0 || !fit(model).allowed) {
             error = "Can’t import now. Check the selected file, running tasks, memory and storage."
             return
@@ -602,13 +746,35 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun download(model: LocalModel) = downloadBatch(listOf(model), activate = true)
 
-    fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false) {
-        if (!engineIdle) return
+    // One answer on a metered connection covers the whole batch.
+    internal var meteredAsk by mutableStateOf<MeteredAsk?>(null)
+        private set
+
+    internal fun allowMetered() {
+        val ask = meteredAsk ?: return
+        meteredAsk = null
+        downloadBatch(ask.files, ask.activate, approved = true)
+    }
+
+    internal fun cancelMetered() { meteredAsk = null }
+
+    private fun meteredNow(): Boolean? = runCatching {
+        getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered
+    }.getOrNull()
+
+    fun downloadBatch(chosen: List<LocalModel>, activate: Boolean = false, approved: Boolean = false) {
+        if (!transferIdle) return
         refresh()
         val plan = capacity.plan(chosen, savedHashes)
         if (!plan.ready) { error = "Check available memory and storage, then choose models again."; return }
+        if (needsMeteredAnswer(meteredNow(), approved)) {
+            meteredAsk = MeteredAsk(chosen, activate, plan.bytes)
+            return
+        }
         val files = plan.files
         downloading = files.first()
+        batch = LeftDownload(files, activate)
+        leftDownload = null
         val queue = PreparationQueue(root)
         transfer = viewModelScope.launch {
             try {
@@ -616,6 +782,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 files.forEachIndexed { i, model ->
                     ensureActive()
                     downloading = model
+                    batch = LeftDownload(files.drop(i), activate)
                     progressLabel = if (files.size > 1) "${i + 1}/${files.size}  ·  " else ""
                     percent = (capacity.savedBytes(model) * 100 / model.size).toInt()
                     rememberTransfer(model, true)
@@ -649,23 +816,65 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: CancellationException) { throw e }
+            catch (e: ChecksumFailure) { error = e.message }
             catch (_: Exception) {
                 val retry = if ((downloading?.partial(root)?.length() ?: 0L) > 0)
                     "Check storage and access. Resume in Offline setup or discard unrecognized partials in Models."
                 else "Check connection, access and free space. Review the queue in Models → Offline setup."
                 error = "Couldn’t finish ${downloading?.name}. $retry"
             }
-            finally { downloading = null; progressLabel = ""; refresh() }
+            finally { downloading = null; batch = null; progressLabel = ""; pausing = false; refresh() }
         }
     }
+
+    // The rest of the running batch, current file first: what Resume restarts after the app was left.
+    private var batch: LeftDownload? = null
+    // Set when leaving the app paused a download. The next visit shows it once. Nothing restarts by itself.
+    internal var leftDownload by mutableStateOf<LeftDownload?>(null)
+        private set
+
+    // The app left the screen. Downloads run only in the visible app. An import keeps running, and so does a chat
+    // reply: stopping it would throw away an answer the user asked for and is waiting on. No service holds
+    // either, so Android may end them with the app. docs/phase-13.md says so.
+    internal fun pauseForLeaving() {
+        keepUnsent()
+        if (importing) return
+        val job = transfer ?: return
+        if (pausesTransfer(job.isActive, importing)) leftDownload = batch
+        cancelDownload()
+    }
+
+    internal fun resumeLeft() {
+        val left = leftDownload ?: return
+        if (!transferIdle) return
+        leftDownload = null
+        downloadBatch(left.files, left.activate)
+    }
+
+    internal fun dismissLeft() { leftDownload = null }
 
     private fun persistModels() {
         prefs.edit().putStringSet("extras", installed.filterNot { it in catalog }.map { it.metadata() }.toSet()).apply()
     }
 
+    // Sizes of the compiled LiteRT caches by model key. Read off the main thread when Models opens or a model goes.
+    private var cacheSizes by mutableStateOf<Map<String, Long>>(emptyMap())
+    internal fun cacheBytes(model: LocalModel) = cacheSizes[model.key] ?: 0L
+    internal fun measureCaches() {
+        val models = installed
+        viewModelScope.launch { cacheSizes = withContext(Dispatchers.IO) { liteRtCacheSizes(liteRtCache, models) } }
+    }
+
     fun uninstall(model: LocalModel) {
-        if (!engineIdle || !present(model)) return
-        if (!model.location(root).delete()) { error = "Could not remove this model."; return }
+        if (!transferIdle || !present(model)) return
+        keptReply.release()
+        val removal = model.remove(root, liteRtCache)
+        measureCaches()
+        when (removal) {
+            ModelRemoval.CacheLeft -> { error = "Could not remove the compiled cache for this model. The model is still installed. Try again."; return }
+            ModelRemoval.ModelLeft -> { error = "Could not remove this model."; return }
+            ModelRemoval.Removed -> Unit
+        }
         refresh()
         if (model in visionFiles) { visionParts = visionParts - model; return }
         if (model == voiceModel) { voiceReady = false; return }
@@ -718,12 +927,23 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelDownload() { transfer?.cancel() }
+    // Stays true until the transfer has really stopped, so the row can say Pausing… during a stalled read.
+    var pausing by mutableStateOf(false)
+        private set
+
+    fun cancelDownload() {
+        val job = transfer ?: return
+        if (pausesTransfer(job.isActive, importing)) pausing = true
+        job.cancel()
+    }
     private var generation by mutableStateOf<PartialReplyChoice?>(null)
     internal val canStop get() = generation != null
     internal var stopped by mutableStateOf<PartialReplyChoice?>(null)
         private set
     internal var savingReply by mutableStateOf(false)
+        private set
+    // A finished reply whose chat could not be saved. Held until Save again succeeds or Discard.
+    internal var unsaved by mutableStateOf<UnsavedReply?>(null)
         private set
 
     fun stop() {
@@ -743,6 +963,26 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         pending = ""
         streaming = ""
         savingReply = false
+        unsaved = null
+        keepUnsent()
+    }
+
+    // True until the restored text is changed or sent.
+    internal val restored get() = restoredText != null && draft == restoredText
+
+    internal fun keepUnsent() {
+        val text = unsentText(temporary, draft, pending)
+        viewModelScope.launch(unsentIO + NonCancellable) { runCatching { unsent.keep(text) } }
+    }
+
+    private fun restoreUnsent() {
+        viewModelScope.launch {
+            val text = withContext(unsentIO) { runCatching { unsent.take() }.getOrNull() } ?: return@launch
+            if (draft.isEmpty() && !busy && !temporary) {
+                draft = text
+                restoredText = text
+            }
+        }
     }
 
     private suspend fun publish(updated: ThreadLog) {
@@ -775,6 +1015,35 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 error = "Couldn’t save the partial answer. Check storage and try again."
             } finally { savingReply = false }
         }
+    }
+
+    // Save again runs the same publish, with the same checks, as the first attempt.
+    internal fun saveUnsaved(choice: UnsavedReply) {
+        if (choice !== unsaved) return
+        val log = choice.beginSave() ?: return
+        savingReply = true
+        viewModelScope.launch {
+            var saved = false
+            try {
+                publish(log)
+                choice.saved()
+                clearReply()
+                saved = true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+            finally {
+                // Any save that did not finish returns the choice to Open, so Save again or Discard stays possible.
+                if (!saved) { choice.failedAgain(); savingReply = false }
+            }
+        }
+    }
+
+    // Discard puts the question and its passage back in the message field, as a failed save always did.
+    internal fun discardUnsaved(choice: UnsavedReply) {
+        if (choice !== unsaved || !choice.discard()) return
+        draft = choice.draft
+        source = choice.source
+        clearReply()
     }
 
     // Home creates an independent history entry. Never displace an unsent chat.
@@ -821,6 +1090,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun save(log: ThreadLog) {
         check(!log.temporary)
+        chatTimes.remove(log.id)
         logs.mkdirs()
         val output = AtomicFile(File(logs, "${log.id}.json"))
         val rows = JSONArray()
@@ -852,7 +1122,23 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (reviewing || memoryPanel != null || !engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
         val model = active ?: run { models = ModelTab.Text; return }
         if (!canRun(model)) return
-        reviewChoice = TurnChoice(thread.project)
+        reviewOrSend(model)
+    }
+
+    // Send, Home handoff and retry. Next reply opens when there is something to choose; otherwise the message goes out.
+    private fun reviewOrSend(model: LocalModel) {
+        val choice = TurnChoice(thread.project)
+        val usual = model.reviewTurn(options, activePreset, rules, thread, power.isPowerSaveMode, draft, source,
+            temporary, choice, emptyList(), System.currentTimeMillis())
+        if (usual.sendsDirectly(thread.project, options.reviewEach)) startReply(model, work, usual)
+        else reviewChoice = choice
+    }
+
+    // Reply settings → Preview next reply. The same review, also when Send would skip it.
+    internal fun previewReply() {
+        if (temporary || reviewing || memoryPanel != null || !engineIdle || organizing || draft.isBlank() || draft.length > 1500) return
+        val model = active ?: return
+        if (canRun(model)) reviewChoice = TurnChoice(thread.project)
     }
 
     internal fun stopVoiceReply(expected: Job) {
@@ -863,7 +1149,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     internal fun voiceReply(threadId: String, expected: String, session: VoiceTurns, ticket: Long): Job? {
         val model = active ?: return null
         if (temporary || reviewing || thread.id != threadId || draft != expected || source != null ||
-            !engineIdle || organizing || importing || !canRun(model)) return null
+            !engineIdle || organizing || !canRun(model)) return null
         val reviewed = work
         val turn = model.voiceTurn(options, activePreset, rules, thread, power.isPowerSaveMode,
             reviewed, session, ticket) ?: return null
@@ -877,7 +1163,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!open()) return@deliver false
         draft = text
         source = guide
-        reviewChoice = TurnChoice(thread.project)
+        reviewOrSend(model)
         true
     }
 
@@ -911,8 +1197,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
         val request = PartialReplyChoice(originalDraft, model.name, ref, project)
         generation = request
         pending = question; draft = ""; source = ref; streaming = ""
+        // Before the model runs: a long reply is when Android is most likely to end the app.
+        keepUnsent()
         job = viewModelScope.launch {
             var published = false
+            var keeping = false
             try {
                 if (ref != null && project.isNotEmpty() && !withContext(Dispatchers.IO) {
                         ProjectSources(root, project).load().allows(ref)
@@ -923,15 +1212,20 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 var reason = "LiteRT · end reason unavailable"
                 val answer = withContext(Dispatchers.Default) {
                     if (model.isGgufChat()) {
-                        val generated = model.generateGguf(root, settings, recalled, prompt) { output ->
+                        val keep = getApplication<Application>().capacity()
+                            .keepsReply(settings.keepLoaded, current.temporary, model) {
+                                keptModel.holds(model.location(root), NativeCpu.kept())
+                            }
+                        val generated = model.generateGguf(root, settings, recalled, prompt, keep = keep) { output ->
                             request.preview(output)?.let { streaming = it }
                         }
                         reason = generated.stop.label
                         return@withContext generated.usable(settings.ggufLimit, false)
                     }
+                    keptReply.release()
                     val previous = recalled.flatMap { listOf(Message.user(it.question), Message.model(it.answer)) }
                     val cfg = EngineConfig(modelPath = model.location(root).absolutePath,
-                        backend = Backend.CPU(), cacheDir = getApplication<Application>().cacheDir.path)
+                        backend = Backend.CPU(), cacheDir = liteRtCache.path)
                     Engine(cfg).use { engine ->
                         engine.initialize()
                         ensureActive()
@@ -960,7 +1254,8 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 generation = null
                 val reply = reviewedReply(question, answer, model.name, ref, project)
                 if (reply == null) {
-                    error = "Explanation withheld: unverified quote, number, time or excessive length. Tap the attachment to read the passages."
+                    val reason = withheldReason(question, answer, checkNotNull(ref), project)
+                    error = "Explanation withheld. $reason. Tap the attachment to read the passages."
                     return@launch
                 }
                 savingReply = !current.temporary
@@ -974,7 +1269,16 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                     publish(updated)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    error = "This chat could not be saved on your phone. Draft restored."
+                    if (current.temporary) {
+                        error = "This chat could not be saved on your phone. Draft restored."
+                        return@launch
+                    }
+                    // Keep the finished reply for Save again or Discard. busy stays on until then.
+                    keeping = true
+                    savingReply = false
+                    val turn = updated.turns.last()
+                    unsaved = UnsavedReply(originalDraft, ref, turn, updated)
+                    streaming = turn.answer
                     return@launch
                 }
                 published = true
@@ -997,7 +1301,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (partial != null) {
                     streaming = partial.answer
                     stopped = request
-                } else {
+                } else if (!keeping) {
                     if (!published) {
                         // Recover the exact draft but never reattach an excluded passage.
                         draft = request.draft

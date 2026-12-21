@@ -55,18 +55,24 @@ internal fun photoQuestion(raw: String): ByteArray {
     return text.encodeToByteArray()
 }
 
-internal suspend fun describePhoto(root: File, rgb: ByteArray, width: Int, height: Int, question: String): String {
+internal suspend fun describePhoto(root: File, rgb: ByteArray, width: Int, height: Int, question: String): Generated {
     val task = currentCoroutineContext()
     val prompt = photoQuestion(question)
     for (file in visionFiles) {
-        check(checkModel(root, file) { task.ensureActive() } == ModelCheck.Verified)
+        check(checkModelOnce(root, file) { task.ensureActive() } == ModelCheck.Verified)
     }
     val output = ByteArrayOutputStream()
-    NativeCpu.describe(visionModel.location(root).absolutePath, projector.location(root).absolutePath,
+    val code = NativeCpu.describe(visionModel.location(root).absolutePath, projector.location(root).absolutePath,
         rgb, width, height, prompt) { piece ->
         if (task.isActive) output.write(piece)
         task.isActive
     }
     task.ensureActive()
-    return output.toString("UTF-8").trimEnd('\uFFFD').trim().also { check(it.isNotBlank()) }
+    check(code == 0 || code == 1)
+    val text = output.toString("UTF-8").trimEnd('\uFFFD').trim().also { check(it.isNotBlank()) }
+    return Generated(text, if (code == 1) ReplyStop.Length else ReplyStop.Complete)
 }
+
+// A photo answer stops at 96 tokens. Say so when that cut it.
+internal fun Generated.photoAnswer() = if (stop != ReplyStop.Length) text else
+    "$text\n\nCut off at the length limit. Ask about one detail for a shorter answer."

@@ -110,7 +110,7 @@ internal fun ColumnScope.ScanScreen(session: ScanSession, attaching: Boolean, as
             }
         } else {
             item {
-                Text("One private draft until Save. No original is modified. Up to 32 MiB per file.", color = Quiet)
+                Text("One private draft is stored on this phone until you save or discard it. No original is modified. Up to 32 MiB per file.", color = Quiet)
                 Button({ pick(false) }, Modifier.fillMaxWidth()) { Text("Choose photo") }
                 OutlinedButton(::cameraStart, Modifier.fillMaxWidth()) { Text("Take photo with camera app") }
                 OutlinedTextField(number, { if (it.length <= 9 && it.all(Char::isDigit)) number = it }, Modifier.fillMaxWidth(),

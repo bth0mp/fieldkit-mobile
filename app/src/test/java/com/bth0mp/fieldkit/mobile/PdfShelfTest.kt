@@ -36,7 +36,7 @@ class PdfShelfTest {
             DataOutputStream(bytes).use { out -> values.forEach(out::writeInt) }
             return DataInputStream(bytes.toByteArray().inputStream())
         }
-        assertThrows(IllegalArgumentException::class.java) { stream(1281, 1).pdfPixels() }
+        assertThrows(IllegalArgumentException::class.java) { stream(SCAN_EDGE + 1, 1).pdfPixels() }
         assertThrows(EOFException::class.java) { stream(1, 1).pdfPixels() }
         assertEquals(4, stream(1, 1, 0).pdfPixels().bytes.size)
         assertThrows(IllegalArgumentException::class.java) { stream(1, 16).pdfHits(4..15) }
@@ -58,6 +58,8 @@ class PdfShelfTest {
         assertEquals(1280 to 640, pdfDimensions(4000, 2000))
         assertEquals(1 to 1280, pdfDimensions(1, Int.MAX_VALUE))
         assertThrows(IllegalArgumentException::class.java) { pdfDimensions(-1, 1) }
+        assertEquals(SCAN_EDGE to SCAN_EDGE / 2, pdfDimensions(4000, 2000, SCAN_EDGE))
+        assertThrows(IllegalArgumentException::class.java) { pdfDimensions(100, 100, SCAN_EDGE + 1) }
     }
 
     @Test fun finalCancellationAndRestartDiscardOnlyStaging() {

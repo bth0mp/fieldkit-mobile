@@ -70,6 +70,49 @@ class RuntimeFixturesTest {
         }
     }
 
+    // "Test on this phone" says its time includes checking the file. That has to hold for the second tap too.
+    @Test fun aSingleSpeedTestReadsTheModelFileOnEveryRun() {
+        val source = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(source)
+        val model = ggufChat.minBy { it.size }
+        val file = File(source, model.file).copyTo(model.location(folder.root))
+        try {
+            val before = modelReads.get()
+            runBlocking {
+                assertTrue(model.phoneCheck(folder.root).answer.contains("Paris"))
+                assertTrue(model.phoneCheck(folder.root).answer.contains("Paris"))
+            }
+            assertEquals(2, modelReads.get() - before)
+            // A chat reply after that reads nothing: the file is known.
+            runBlocking { model.generateGguf(folder.root, ReplyOptions(), emptyList(), CHECK_QUESTION, 8) }
+            assertEquals(2, modelReads.get() - before)
+        } finally { file.delete() }
+    }
+
+    // A reply that ends by itself with exactly as many tokens as the limit allows is complete, not cut off.
+    @Test fun aReplyThatEndsExactlyAtTheLimitIsComplete() {
+        val source = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(source)
+        val model = ggufChat.minBy { it.size }
+        val file = File(source, model.file).copyTo(model.location(folder.root))
+        try {
+            val input = ReplyOptions(repetition = Repetition.Off).chatInput(emptyList(), "What is the capital of France?")
+            // The engine also calls with an empty piece while it loads and reads the prompt. A word piece is never empty.
+            fun run(limit: Int): Pair<Int, Int> {
+                var pieces = 0
+                val code = NativeCpu.generate(file.absolutePath, input, limit, 0.0f, 1.0f, false,
+                    NativeCpu.Sink { piece -> if (piece.isNotEmpty()) pieces++; true })
+                return code to pieces
+            }
+            val (ended, tokens) = run(96)
+            assertEquals(0, ended)
+            assertTrue("natural length $tokens", tokens in 2..95)
+            println("${model.file} natural length $tokens tokens")
+            assertEquals(0 to tokens, run(tokens))
+            assertEquals(1 to tokens - 1, run(tokens - 1))
+        } finally { file.delete() }
+    }
+
     @Test fun trialIsolationStopAndIntegrity() {
         val source = System.getenv("FIELDKIT_GGUF_FIXTURES")
         org.junit.Assume.assumeNotNull(source)

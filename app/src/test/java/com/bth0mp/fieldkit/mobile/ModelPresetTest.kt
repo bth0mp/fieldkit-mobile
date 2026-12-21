@@ -56,7 +56,8 @@ class ModelPresetTest {
     }
 
     @Test fun quickPlanRunsOnPinnedCpuModelWhenFixturesArePresent() {
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         val dir = java.nio.file.Files.createTempDirectory("preset-check").toFile()
         try {
             java.io.File(fixtures, model.file).copyTo(model.location(dir))

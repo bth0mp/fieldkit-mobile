@@ -6,9 +6,12 @@ val alphabet = listOf(
     "Sierra", "Tango", "Uniform", "Victor", "Whiskey", "X-ray", "Yankee", "Zulu"
 )
 
+// The radio word for 9 is "Niner", as in aviation and military radio.
+private val digits = listOf("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Niner")
+
 fun spell(input: String): String? {
-    if (input.isBlank() || input.length > 60 || !input.matches(Regex("[A-Za-z ]+"))) return null
+    if (input.isBlank() || input.length > 60 || !input.matches(Regex("[A-Za-z0-9 ]+"))) return null
     return input.trim().uppercase().split(Regex(" +")).joinToString(" / ") { word ->
-        word.map { alphabet[it - 'A'] }.joinToString(" ")
+        word.map { if (it.isDigit()) digits[it - '0'] else alphabet[it - 'A'] }.joinToString(" ")
     }
 }

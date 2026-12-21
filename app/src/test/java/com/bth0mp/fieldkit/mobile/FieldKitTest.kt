@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import java.io.File
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,6 +34,22 @@ class FieldKitTest {
         assertThrows(IllegalArgumentException::class.java) {
             fieldKit("Link", model, listOf(ShelfSource("provider", { error("never read") }, identity = "link:1")), "needle")
         }
+    }
+
+    @Test fun damagedKitFilesAreListedApartFromReadableKits() {
+        val file = folder.newFile("manual.txt").apply { writeText("Radio beacon antenna directions") }
+        val a = fieldKit("Radio", model, listOf(ShelfSource(file.name, { file.readText() })), "antenna")
+        val b = fieldKit("Workshop", model, listOf(ShelfSource("shop", { "Workshop lathe calibration" })), "lathe")
+        store.save(a); store.save(b)
+        val kits = File(folder.root, "field-kits-v1")
+        val broken = File(kits, fingerprint(b.name) + ".kit").apply { writeText("broken") }
+        val scan = store.scan()
+        assertEquals(listOf(a.name), scan.kits.map { it.name })
+        assertEquals(listOf(broken), scan.damaged)
+        assertTrue(runCatching { store.removeDamaged(File(kits, fingerprint(a.name) + ".kit")) }.isFailure)
+        store.removeDamaged(broken)
+        assertTrue(store.scan().damaged.isEmpty())
+        assertEquals(listOf(a.name), store.list().map { it.name })
     }
 
     @Test fun wikiCivKitChecksLaterPhrasePagesAndRevalidatesTheExactArticle() {
@@ -122,12 +139,50 @@ class FieldKitTest {
         assertThrows(IllegalStateException::class.java) { cold.reopen(file) }
     }
 
-    @Test fun kitPowerUsesShortOutputAndNeverSilentlyDropsFollowUp() {
+    @Test fun aCutKitReplyIsShownAsIncompleteAndNeverCounts() {
+        val source = ShelfSource("guide", { "The amber marker is at gate 17." })
+        val kit = fieldKit("Test", model, listOf(source), "amber").searchBodies(listOf(source))
+        val passage = kit.reopen(source)
+        val question = "Where is the amber marker?"
+        val whole = kitTurn(question, Generated("The amber marker is at gate 17 [1].", ReplyStop.Complete), model.name, passage)
+        assertFalse(whole.partial)
+        assertEquals(passage.links, whole.links)
+        val cut = kitTurn(question, Generated("The amber marker is at gate", ReplyStop.Length), model.name, passage)
+        assertTrue(cut.partial)
+        assertEquals("The amber marker is at gate", cut.answer)
+        assertTrue(kitTurn(question, Generated("The amber marker\uFFFD", ReplyStop.Complete), model.name, passage).partial)
+        assertTrue(kitTurn(question, Generated("The amber marker marker", ReplyStop.Loop), model.name, passage).partial)
+        // The screen says why it is incomplete.
+        assertEquals("", whole.details)
+        assertEquals("stopped at the output limit", cut.details)
+        assertEquals("stopped at the output limit",
+            kitTurn(question, Generated("The amber marker\uFFFD", ReplyStop.Complete), model.name, passage).details)
+        assertEquals("stopped for repetition",
+            kitTurn(question, Generated("The amber marker marker", ReplyStop.Loop), model.name, passage).details)
+        val withheld = assertThrows(KitEvidenceStop::class.java) {
+            kitTurn(question, Generated("The amber marker is at gate 18", ReplyStop.Length), model.name, passage)
+        }
+        assertTrue(withheld.message!!.contains("18"))
+        assertThrows(IllegalStateException::class.java) { kitTurn(question, Generated("\uFFFD", ReplyStop.Length), model.name, passage) }
+
+        assertEquals(true, kit.replied(null, whole, 5).ran)
+        assertNull(kit.replied(null, whole, 5).followed)
+        assertEquals(5L, kit.replied(null, whole, 5).repliedAt)
+        assertEquals(false, kit.replied(null, cut, 5).ran)
+        assertEquals(false, kit.replied(null, null, 5).ran)
+        assertEquals(true, kit.replied(whole, whole, 5).followed)
+        assertEquals(false, kit.replied(whole, cut, 5).followed)
+        assertEquals(true, kit.replied(whole, cut, 5).ran)
+    }
+
+    @Test fun kitPowerUsesShortOutputOnlyUnderBatteryLimitsAndNeverSilentlyDropsFollowUp() {
         val regular = kitOptions(false)
         val limited = kitOptions(true)
-        assertEquals(Length.Short.tokens, regular.ggufLimit)
-        assertEquals(regular.ggufLimit, limited.ggufLimit)
+        assertEquals(Length.Medium.tokens, regular.ggufLimit)
+        assertEquals(Length.Short.tokens, limited.ggufLimit)
         assertEquals(Recall.Brief, limited.memory)
+        assertTrue(regular.instructions.contains("two or three sentences"))
+        assertEquals(regular.instructions, limited.instructions)
         val source = ShelfSource("guide", { "needle" })
         val kit = fieldKit("Test", model, listOf(source), "needle").searchBodies(listOf(source))
         val passage = kit.reopen(source)

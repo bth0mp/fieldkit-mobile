@@ -25,6 +25,66 @@ class PreflightTest {
         assertEquals(ModelCheck.Unavailable, checkModel(folder.root, model) {})
     }
 
+    // A model that passed its check is not read again for every reply while the file is unchanged.
+    @Test fun aVerifiedFileIsReadOnceUntilItChanges() {
+        val file = model.location(folder.root)
+        file.writeText("abc")
+        var read = 0
+        assertEquals(ModelCheck.Verified, checkModelOnce(folder.root, model) { read++ })
+        assertTrue(read > 0)
+        assertEquals(ModelCheck.Verified, checkModelOnce(folder.root, model) { fail("Should not read the file again") })
+        // The full check always reads.
+        read = 0
+        assertEquals(ModelCheck.Verified, checkModel(folder.root, model) { read++ })
+        assertTrue(read > 0)
+        // Same length, another time stamp: read again, and a failed check is not remembered.
+        file.writeText("abd")
+        file.setLastModified(file.lastModified() + 5000)
+        assertEquals(ModelCheck.Mismatch, checkModelOnce(folder.root, model) {})
+        read = 0
+        assertEquals(ModelCheck.Mismatch, checkModelOnce(folder.root, model) { read++ })
+        assertTrue(read > 0)
+        file.writeText("abc")
+        file.setLastModified(file.lastModified() + 5000)
+        assertEquals(ModelCheck.Verified, checkModelOnce(folder.root, model) {})
+        assertEquals(ModelCheck.Verified, checkModelOnce(folder.root, model) { fail("Should not read the file again") })
+        file.writeText("ab")
+        assertEquals(ModelCheck.WrongLength, checkModelOnce(folder.root, model) {})
+        file.delete()
+        assertEquals(ModelCheck.Unavailable, checkModelOnce(folder.root, model) {})
+        // A file that comes back is checked again, even with its old time stamp.
+        val stamp = System.currentTimeMillis() - 60_000
+        file.writeText("abc")
+        file.setLastModified(stamp)
+        assertEquals(ModelCheck.Verified, checkModelOnce(folder.root, model) {})
+        file.delete()
+        assertEquals(ModelCheck.Unavailable, checkModelOnce(folder.root, model) {})
+        file.writeText("abd")
+        file.setLastModified(stamp)
+        assertEquals(ModelCheck.Mismatch, checkModelOnce(folder.root, model) {})
+    }
+
+    // A timed run reads the file every time, so the timings of a first and a later run compare. A reply reads it once.
+    @Test fun aTimedRunReadsTheFileEveryTime() {
+        model.location(folder.root).writeText("abc")
+        val before = modelReads.get()
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = true) {})
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = true) {})
+        assertEquals(2, modelReads.get() - before)
+        assertEquals(ModelCheck.Verified, verifyForRun(folder.root, model, timed = false) {})
+        assertEquals(2, modelReads.get() - before)
+    }
+
+    @Test fun aCancelledCheckIsNotRemembered() {
+        val bytes = ByteArray(512 * 1024)
+        val large = model.copy(size = bytes.size.toLong())
+        large.location(folder.root).writeBytes(bytes)
+        assertThrows(CancellationException::class.java) { checkModelOnce(folder.root, large) { throw CancellationException() } }
+        var read = 0
+        assertEquals(ModelCheck.Mismatch, checkModelOnce(folder.root, large) { read++ })
+        assertTrue(read > 0)
+    }
+
     @Test fun cancellationEscapesBeforeTheFullModelIsRead() {
         val bytes = ByteArray(512 * 1024)
         model.location(folder.root).writeBytes(bytes)

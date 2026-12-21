@@ -38,4 +38,29 @@ class SavedPassagesTest {
         assertTrue(runCatching { SavedPassages(file).save(Passage("", "new")) }.isFailure)
         assertEquals("broken", file.readText())
     }
+
+    @Test fun damagedListIsSetAsideAndTheListStartsEmpty() {
+        val file = dir.newFile()
+        file.writeText("broken")
+        val (items, kept) = SavedPassages(file).readOrSetAside()
+        assertTrue(items.isEmpty())
+        assertFalse(file.exists())
+        assertEquals("broken", kept!!.readText())
+        assertEquals(listOf("new"), SavedPassages(file).save(Passage("", "new")).map { it.body })
+    }
+
+    @Test fun newListIsWrittenAndSyncedBeforeItReplacesTheOldOne() {
+        val file = dir.root.resolve("copies")
+        SavedPassages(file).save(Passage("", "first"))
+        val before = file.readBytes()
+        var syncs = 0
+        SavedPassages(file) { stream ->
+            syncs++
+            assertArrayEquals(before, file.readBytes())
+            assertTrue(stream.channel.size() > 0)
+            stream.fd.sync()
+        }.save(Passage("", "second"))
+        assertEquals(1, syncs)
+        assertEquals(listOf("second", "first"), SavedPassages(file).read().map { it.body })
+    }
 }

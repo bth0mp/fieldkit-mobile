@@ -10,13 +10,79 @@ internal const val SCAN_EDGE = 2048
 internal const val SCAN_LINES = 256
 internal const val SCAN_LIMIT = 48
 private const val IMAGE_LIMIT = 18_000_000
+private const val DECODE_EDGE = 2000
 
+// A side outside 1 to 32,000 px is refused. There is no separate pixel-count limit.
+internal fun scanTooLarge(width: Int, height: Int) = width !in 1..32000 || height !in 1..32000
+
+// The largest power of two that keeps the long side at or above 2,000 px. The decoded long side stays below 4,000 px.
 internal fun scanSample(width: Int, height: Int): Int {
-    require(width in 1..32000 && height in 1..32000 && width.toLong() * height <= 160_000_000)
+    require(width in 1..32000 && height in 1..32000)
     var sample = 1
-    while (maxOf(width, height) > SCAN_EDGE * sample) sample *= 2
+    while (maxOf(width, height) / (sample * 2) >= DECODE_EDGE) sample *= 2
     return sample
 }
+
+// A photo refused for a reason the user can act on. Its message is shown as it is.
+internal class ScanRefusal(message: String) : IllegalArgumentException(message)
+
+// Size of a decoded photo after it is scaled down to the scan edge. A smaller photo is not enlarged.
+internal fun scanFit(width: Int, height: Int): Pair<Int, Int> {
+    require(width in 1..32000 && height in 1..32000)
+    val edge = maxOf(width, height)
+    if (edge <= SCAN_EDGE) return width to height
+    fun scaled(n: Int) = maxOf(1, (n.toLong() * SCAN_EDGE / edge).toInt())
+    return scaled(width) to scaled(height)
+}
+
+// Maps a box on the oriented draft to the same area of the original photo file.
+internal fun scanRegion(box: ScanBox, width: Int, height: Int, rawWidth: Int, rawHeight: Int, exif: Int): ScanBox {
+    box.checkSize(width, height)
+    require(rawWidth in 1..32000 && rawHeight in 1..32000)
+    val (angle, mirror) = scanOrientation(exif)
+    val swap = angle == 90 || angle == -90
+    val orientedWidth = if (swap) rawHeight else rawWidth
+    val orientedHeight = if (swap) rawWidth else rawHeight
+    val xs = mutableListOf<Double>()
+    val ys = mutableListOf<Double>()
+    for (x in listOf(box.left, box.right)) for (y in listOf(box.top, box.bottom)) {
+        var dx = x * orientedWidth.toDouble() / width - orientedWidth / 2.0
+        val dy = y * orientedHeight.toDouble() / height - orientedHeight / 2.0
+        if (mirror) dx = -dx
+        // Undo the quarter turn that the orientation applied to the original pixels.
+        val (ux, uy) = when (angle) { 90 -> dy to -dx; -90 -> -dy to dx; 180 -> -dx to -dy; else -> dx to dy }
+        xs += ux + rawWidth / 2.0
+        ys += uy + rawHeight / 2.0
+    }
+    val left = kotlin.math.floor(xs.min()).toInt().coerceIn(0, rawWidth - 1)
+    val top = kotlin.math.floor(ys.min()).toInt().coerceIn(0, rawHeight - 1)
+    val right = kotlin.math.ceil(xs.max()).toInt().coerceIn(left + 1, rawWidth)
+    val bottom = kotlin.math.ceil(ys.max()).toInt().coerceIn(top + 1, rawHeight)
+    return ScanBox(left, top, right, bottom)
+}
+
+// The whole photo after its EXIF orientation, in pixels of the oriented photo.
+internal fun scanOriented(rawWidth: Int, rawHeight: Int, exif: Int): ScanBox {
+    val (angle, _) = scanOrientation(exif)
+    val swap = angle == 90 || angle == -90
+    return if (swap) ScanBox(0, 0, rawHeight, rawWidth) else ScanBox(0, 0, rawWidth, rawHeight)
+}
+
+// Maps a box on a draft that shows `shown` of the oriented photo to the same area of the oriented photo.
+internal fun scanWindow(shown: ScanBox, width: Int, height: Int, box: ScanBox): ScanBox {
+    box.checkSize(width, height)
+    val sx = (shown.right - shown.left).toDouble() / width
+    val sy = (shown.bottom - shown.top).toDouble() / height
+    val left = kotlin.math.floor(shown.left + box.left * sx).toInt().coerceIn(shown.left, shown.right - 1)
+    val top = kotlin.math.floor(shown.top + box.top * sy).toInt().coerceIn(shown.top, shown.bottom - 1)
+    val right = kotlin.math.ceil(shown.left + box.right * sx).toInt().coerceIn(left + 1, shown.right)
+    val bottom = kotlin.math.ceil(shown.top + box.bottom * sy).toInt().coerceIn(top + 1, shown.bottom)
+    return ScanBox(left, top, right, bottom)
+}
+
+// A crop lost the photo copy it had. A rotate or straighten drops the copy on purpose, so it is not a fallback.
+internal fun scanCropFellBack(hadSource: Boolean, keptSource: Boolean, rotate: Boolean, degrees: Float) =
+    hadSource && !keptSource && !rotate && degrees == 0f
 
 internal fun straightenScale(width: Int, height: Int, degrees: Float): Float {
     require(width in 1..SCAN_EDGE && height in 1..SCAN_EDGE && degrees in -15f..15f)

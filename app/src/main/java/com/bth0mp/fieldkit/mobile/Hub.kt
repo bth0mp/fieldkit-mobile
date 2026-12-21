@@ -2,12 +2,11 @@ package com.bth0mp.fieldkit.mobile
 
 import java.net.URL
 import java.net.URLEncoder
-import javax.net.ssl.HttpsURLConnection
 import org.json.JSONArray
 import org.json.JSONObject
 
 private fun api(path: String): String {
-    val conn = URL("https://huggingface.co/api/models$path").openConnection() as HttpsURLConnection
+    val conn = openFieldkitConnection(URL("https://huggingface.co/api/models$path"))
     conn.connectTimeout = 12000; conn.readTimeout = 15000
     try {
         check(conn.responseCode == 200)

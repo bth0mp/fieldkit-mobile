@@ -14,7 +14,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
 
-data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null)
+data class LinkedBook(val uri: Uri, val name: String, val folder: String? = null, val reason: String? = null)
+
+internal data class CopyProgress(val copied: Long, val total: Long?)
 
 internal suspend fun <T> finishIndex(readStatus: () -> T, done: (T) -> Unit) {
     // Protect the return to the UI dispatcher too, not just the filesystem read.
@@ -33,9 +35,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var linked by mutableStateOf(listLinks())
         private set
     internal val scans = ScanSession(app, viewModelScope)
+    internal val pdf = PdfReaderState(app, viewModelScope)
     internal val home = HomeComposer()
     internal val comparison = PassageComparison()
-    internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, "home-drafts-v1")), viewModelScope)
+    internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, DRAFTS_FILE)), viewModelScope)
         .apply { load() }
     internal var attaching by mutableStateOf(false)
     internal var page by mutableStateOf(Page.Home)
@@ -71,8 +74,25 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private val copies = SavedPassages(File(app.noBackupFilesDir, "saved-passages-v1"))
-    var saved by mutableStateOf(runCatching { copies.read() }.getOrNull())
+    private val opened = runCatching { copies.read() }
+    var saved by mutableStateOf(opened.getOrNull())
         private set
+    // The list exists and cannot be read. It stays where it is until the user starts a new one:
+    // a later build may be able to read it.
+    var savedDamaged by mutableStateOf(opened.exceptionOrNull()?.isDamage() == true)
+        private set
+    var savedNotice by mutableStateOf("")
+        private set
+
+    fun startNewSavedList() {
+        if (!savedDamaged) return
+        load("Could not start a new list. Check storage.", { copies.readOrSetAside() }) { (items, kept) ->
+            saved = items
+            savedDamaged = false
+            savedNotice = if (kept == null) "" else
+                "The unreadable list was kept on this phone as ${kept.name}. A new list has been started."
+        }
+    }
 
     fun bookmark(item: Passage) = load("Could not save this passage. Check storage and saved passage limit.",
         { copies.save(item) }) { saved = it }
@@ -88,6 +108,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try { done(withContext(Dispatchers.IO) { work() }) }
             catch (e: CancellationException) { throw e }
+            catch (e: ArchiveRefusal) { error = e.reason }
             catch (_: Exception) { error = message }
             finally { busy = false }
         }
@@ -110,12 +131,18 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(resolver.openFileDescriptor(uri, "r")))
     }
 
+    // A format refusal of this file, found before a copy or when a folder is listed. Other read errors are left to later steps.
+    private fun refusal(uri: Uri): ArchiveRefusal? = try { reader(uri); null } catch (e: ArchiveRefusal) { e.takeIf { !it.partial } } catch (_: Exception) { null }
+
     private val trees = app.getSharedPreferences("zim-folders", 0)
     private val children = app.getSharedPreferences("zim-folder-entries", 0)
     internal var folders by mutableStateOf(emptyList<ZimFolder>())
         private set
 
-    init { if (trees.all.isNotEmpty()) refreshFolders() }
+    init {
+        viewModelScope.launch(Dispatchers.IO) { removeLeftoverImports(root) }
+        if (trees.all.isNotEmpty()) refreshFolders()
+    }
 
     private fun updateChildren(tree: Uri, visible: Set<String>, truncated: Boolean = false) {
         val key = tree.toString()
@@ -131,7 +158,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try {
             val folder = resolver.readZimFolder(tree, name)
             updateChildren(tree, folder.books.map { it.uri.toString() }.toSet(), folder.truncated)
-            folder
+            folder.copy(books = folder.books.map { it.copy(reason = refusal(it.uri)?.reason) })
         } catch (_: Exception) {
             // Keep the grant and index for a temporarily disconnected card, but never serve stale hits.
             ZimFolder(tree, name, emptyList(), unavailable = true)
@@ -167,6 +194,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try { resolver.releasePersistableUriPermission(folder.tree, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         trees.edit { remove(folder.tree.toString()) }
+        TitleTerms.clear()
         scanFolders()
     }, ::showFolders)
 
@@ -176,6 +204,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         links.edit { remove(book.uri.toString()) }
+        TitleTerms.clear()
         listLinks()
     }) { linked = it + folders.flatMap { folder -> folder.books } }
 
@@ -198,10 +227,29 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private var currentIndex: ArticleIndex? = null
     internal var status by mutableStateOf(IndexStatus())
         private set
-    internal var indexing by mutableStateOf<Int?>(null)
+    internal var indexing by mutableStateOf<IndexProgress?>(null)
         private set
     @Volatile private var pauseRequested = false
     internal fun pauseIndex() { pauseRequested = true }
+
+    // Set when leaving the app paused an index build. The next visit shows it once. Nothing restarts by itself.
+    internal var leftIndex by mutableStateOf<String?>(null)
+        private set
+    internal val canResumeIndex get() = !busy && archive != null && status.stage == IndexStage.Paused
+
+    // The app left the screen. An index build runs only in the visible app. A pause the user asked for is not reported.
+    internal fun pauseForLeaving() {
+        if (indexing != null && !pauseRequested) leftIndex = book
+        pauseIndex()
+    }
+
+    internal fun resumeLeftIndex() {
+        if (leftIndex == null || !canResumeIndex) return
+        leftIndex = null
+        updateIndex(false)
+    }
+
+    internal fun dismissLeftIndex() { leftIndex = null }
 
     internal val kitConversation = KitConversation()
     internal val preparation = PreparationQueue(app.noBackupFilesDir)
@@ -215,7 +263,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         archivePages.reset()
         shelfPages.reset()
         pauseRequested = false
-        if (!remove) indexing = status.saved
+        val startEntry = status.entry
+        val startedAt = System.nanoTime()
+        if (!remove) indexing = indexProgress(status.saved, startEntry, startEntry, selected.entryCount, 0)
         val identity = currentIdentity
         val expected = reviewedStamp
         viewModelScope.launch {
@@ -225,15 +275,21 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                         val stamp = selected.stamp()
                         check(stamp == expected)
                         preparation.index(identity, stamp)
-                        target.build(selected, { ensureActive() }, { pauseRequested }, { indexing = it }, stamp)
+                        target.build(selected, { ensureActive() }, { pauseRequested }, { coverage ->
+                            indexing = indexProgress(coverage.count, coverage.nextEntry, startEntry, selected.entryCount,
+                                System.nanoTime() - startedAt)
+                        }, stamp)
                     }
                     if (remove || target.status(selected).stage == IndexStage.Ready) preparation.forgetIndex(identity)
                 }
             } catch (e: CancellationException) { throw e }
+            catch (e: ArchiveRefusal) { error = e.reason }
             catch (_: Exception) { error = "Index paused. Free storage or restore access and reopen the file. For a changed edition discard old progress in Library or My kits, then approve again." }
             finally {
                 finishIndex({ target.status(selected) }) { state ->
                     status = state; indexing = null; busy = false
+                    // Nothing to resume when the build ended another way while the app was away.
+                    if (state.stage != IndexStage.Paused) leftIndex = null
                 }
             }
         }
@@ -282,32 +338,75 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addFile(uri: Uri) = load("Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy.", {
-        val name = displayName(uri)
-        publishGuide(root, name) { tmp ->
-            val zim = name.endsWith(".zim", true)
-            val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
-            requireNotNull(resolver.openInputStream(uri)).use { input ->
-                tmp.outputStream().use { output ->
-                    val buf = ByteArray(131072)
-                    var count = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        count += n; require(count <= limit)
-                        output.write(buf, 0, n)
-                    }
-                }
-            }
-            if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
+    internal var copying by mutableStateOf<CopyProgress?>(null)
+        private set
+    // A flag, not a job cancel: only the copy stops, within one buffer. Leaving the screen does not stop it, as before.
+    @Volatile private var importCancelled = false
+    private var importing = false
+
+    fun cancelImport() { importCancelled = true }
+
+    // Copy progress is Compose state. The copy runs on Dispatchers.IO, so each change goes to the main thread.
+    private fun showCopy(progress: CopyProgress?) { viewModelScope.launch(Dispatchers.Main.immediate) { copying = progress } }
+
+    fun addFile(uri: Uri) {
+        if (busy) {
+            error = busyImportText(importing)
+            return
         }
-        listFiles()
-    }) { files = it; query = "" }
+        busy = true; importing = true; error = null; importCancelled = false
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO + NonCancellable) {
+                    val name = displayName(uri)
+                    if (name.endsWith(".zim", true)) refusal(uri)?.let { throw it }
+                    val total = sizeOf(uri)
+                    publishGuide(root, name) { tmp ->
+                        val zim = name.endsWith(".zim", true)
+                        val limit = minOf(root.usableSpace - 100000000, if (zim) 4000000000L else 1000000L)
+                        // Only a step whose text changes is sent, so a large copy does not post every megabyte.
+                        var shown = ""
+                        val report = { copied: Long ->
+                            importProgressText(copied, total).let { text ->
+                                if (text != shown) { shown = text; showCopy(CopyProgress(copied, total)) }
+                            }
+                        }
+                        report(0)
+                        requireNotNull(resolver.openInputStream(uri)).use { input ->
+                            tmp.outputStream().use { output ->
+                                copyImport(input, output, limit, { if (importCancelled) throw CancellationException() }, report)
+                            }
+                        }
+                        showCopy(null)
+                        if (zim) Archive(tmp) else require(tmp.readBytes().decodeToString(throwOnInvalidSequence = true).isNotBlank())
+                    }
+                    listFiles()
+                }
+                files = updated; query = ""
+            } catch (e: CancellationException) {
+                error = "Import cancelled."
+                throw e
+            } catch (e: ArchiveRefusal) {
+                error = e.reason
+            } catch (_: Exception) {
+                error = "Couldn’t add this file. Choose a new .zim (up to 4 GB), .txt or .md (up to 1 MB) with enough space for a copy."
+            } finally { busy = false; importing = false; copying = null }
+        }
+    }
+
+    private fun sizeOf(uri: Uri): Long? = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }.getOrNull()?.takeIf { it >= 0 }
 
     fun remove(file: File) = load("Could not remove this copy.", {
         require(file in files)
         if (file.extension.equals("zim", true)) index(file.name).remove()
-        require(file.delete()); listFiles()
+        require(file.delete())
+        // Title words kept for Ask library belong to the files that were present.
+        TitleTerms.clear()
+        listFiles()
     }) { files = it }
 
     fun open(file: File) {

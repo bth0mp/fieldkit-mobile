@@ -64,7 +64,7 @@ internal suspend fun Turn.checkedSources(context: android.content.Context, proje
 }
 
 @Composable
-internal fun FollowUp(vm: ChatModel, index: Int, turn: Turn, books: LibraryModel, notes: List<Note>,
+internal fun FollowUp(vm: ChatModel, index: Int, turn: Turn, books: LibraryModel, notes: List<Note>?,
                       cancel: () -> Unit, done: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val log = vm.thread
@@ -89,6 +89,7 @@ internal fun FollowUp(vm: ChatModel, index: Int, turn: Turn, books: LibraryModel
             if (plan != null) Text("${plan.inputBytes} input bytes estimated · ${plan.memoryLabel} · ${plan.outputLabel}")
             else Text("No model chosen. Check Reply settings for the final context budget.")
             if (!eligible) Text("Finish the current action or detach the existing source first.")
+            noteSourcesNotice(notes, log.project.isEmpty())?.let { Text(it, color = Violet) }
             if (message.isNotEmpty()) Text(message, color = Violet)
             PassageCards(preview)
         }

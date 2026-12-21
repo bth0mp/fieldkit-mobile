@@ -20,6 +20,15 @@ internal data class TurnReview(val reply: ReplyPlan, val source: Passage?, val t
     }
 }
 
+// Next reply is for choosing what goes with a message: an instruction, attached passages, earlier exchanges,
+// project facts. Send skips it when there is nothing to choose. With the review turned off in Reply settings
+// it also skips whenever the usual choice is valid: instructions and passages in, project facts out.
+internal fun TurnReview.sendsDirectly(project: String, reviewEach: Boolean): Boolean {
+    val nothingToChoose = instruction.isEmpty() && source == null && candidates.isEmpty() &&
+        (temporary || project.isEmpty())
+    return valid && (nothingToChoose || !reviewEach)
+}
+
 // Use recorded lengths, not marker-like strings inside untrusted documents. Legacy
 // packets without unambiguous boundaries remain removable as a whole.
 internal fun Passage.reviewParts(): List<Passage> {

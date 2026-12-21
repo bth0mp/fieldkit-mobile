@@ -42,7 +42,7 @@ internal fun PhoneCheckDialog(vm: ChatModel, model: LocalModel, dismiss: () -> U
         }
     }
     fun start(compare: Boolean) {
-        if (task != null || !vm.engineIdle || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        if (task != null || !vm.transferIdle || lifecycle.currentState != Lifecycle.State.RESUMED) return
         failure = null
         task = scope.launch(start = CoroutineStart.LAZY) {
             try { vm.measure(model, compare) }
@@ -65,9 +65,10 @@ internal fun PhoneCheckDialog(vm: ChatModel, model: LocalModel, dismiss: () -> U
                 Text("Verifying the file and running the test…")
             } else {
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (vm.downloading != null) Text("Wait for the download or import to finish. It would change the timing.", color = Quiet)
                 Text("Compare one cold and two warm runs. Uses more battery. Only model weights stay loaded during this test.")
                 if (vm.capacity.canCompare(model)) {
-                    OutlinedButton({ start(true) }, enabled = vm.engineIdle) { Text("Compare 3 runs") }
+                    OutlinedButton({ start(true) }, enabled = vm.transferIdle) { Text("Compare 3 runs") }
                 } else Text(pressureMessage, color = Quiet)
                 if (result != null) {
                     Text("Last completed test", style = MaterialTheme.typography.labelLarge)
@@ -81,6 +82,6 @@ internal fun PhoneCheckDialog(vm: ChatModel, model: LocalModel, dismiss: () -> U
                 color = Quiet, style = MaterialTheme.typography.bodySmall)
         }
     }, confirmButton = {
-        if (task == null) Button({ start(false) }, enabled = vm.engineIdle) { Text("Run once") }
+        if (task == null) Button({ start(false) }, enabled = vm.transferIdle) { Text("Run once") }
     }, dismissButton = { TextButton(::close) { Text(if (task == null) "Close" else "Stop") } })
 }

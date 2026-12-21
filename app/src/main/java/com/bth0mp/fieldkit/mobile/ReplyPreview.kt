@@ -51,7 +51,7 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
     }
     val active = facts.matching("", now)
     val review = model.reviewTurn(vm.options, vm.activePreset, vm.rules, vm.thread, vm.saver, work.draft,
-        work.source, vm.temporary, selected, facts, now)
+        work.source, vm.temporary, selected, active, now)
     val plan = review.reply
     val recall = plan.settings.memory
     fun confirm() {
@@ -65,11 +65,12 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
                 }
                 ensureActive()
                 if (vm.reviewChoice !== selected || vm.work != work || vm.active != model) return@launch
-                if (selected.facts.isNotEmpty() && fresh != facts) {
+                val time = System.currentTimeMillis()
+                if (selected.facts.isNotEmpty() && (fresh != facts || selected.facts.any { !it.active(time) })) {
                     facts = fresh
                     vm.reviewChoice = selected.copy(facts = emptySet())
                     vm.error = "Project memory changed. Choose facts again."
-                } else vm.confirmReply(model, work, selected, fresh, review)
+                } else vm.confirmReply(model, work, selected, fresh.matching("", time), review)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { vm.error = "Couldn’t verify project files or memory. Review your selection or remove those items." }
             finally { checking = false }
@@ -122,8 +123,13 @@ internal fun ReplyPreview(vm: ChatModel, model: LocalModel) {
                     vm.reviewChoice = selected.copy(skipTurns = selected.skipTurns.withItem(index, !it))
                 }
             }
-            Text(if (model.isGgufChat()) "Effective input · ChatML" else "Message to model", color = Violet)
-            Text(if (model.isGgufChat()) plan.settings.chatInput(plan.recalled, plan.prompt).decodeToString() else plan.prompt)
+            // The exact text handed to the model, markers included. Useful for checking, not needed to send.
+            var exact by remember { mutableStateOf(false) }
+            TextButton({ exact = !exact }) { Text(if (exact) "Hide exact input" else "Show exact input") }
+            if (exact) {
+                Text(if (model.isGgufChat()) "Effective input · ChatML" else "Message to model", color = Violet)
+                Text(if (model.isGgufChat()) plan.settings.chatInput(plan.recalled, plan.prompt).decodeToString() else plan.prompt)
+            }
             if (review.source?.partialSearch == true) Text("Partial search · question or results limited", color = Violet)
             if (review.evidenceStop != null) Text("${review.evidenceStop} Review or remove the attachment before sending.", color = Violet)
             else if (!review.valid) Text("Selection expired or exceeds the recall budget. Remove facts or shorten your message.", color = Violet)

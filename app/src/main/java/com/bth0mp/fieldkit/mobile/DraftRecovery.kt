@@ -5,6 +5,7 @@ import kotlinx.coroutines.*
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -14,12 +15,16 @@ internal data class DraftCopy(val version: UUID, val texts: Map<HomeMode, String
 
 private fun HomeMode.accepts(text: String) = text.length <= limit && canSave(text)
 
+// One lock for the Home drafts file and for what is kept under its switch, the Chats message (UnsentMessage.kt).
+// Turn off and erase then never overlaps a write of either. A write that is half done finishes first and is
+// erased with the rest, and a write that comes later finds the switch gone.
+internal val recoveryFiles = Any()
+
 // File presence is the opt-in. Never let a late writer recreate a disabled copy.
-internal class DraftFile(private val file: File) {
-    private companion object { val lock = Any() }
+internal class DraftFile(private val file: File, private val sync: (FileOutputStream) -> Unit = { it.fd.sync() }) {
     private val temp = File(file.parentFile, "${file.name}.tmp")
 
-    fun read(): DraftCopy? = synchronized(lock) {
+    fun read(): DraftCopy? = synchronized(recoveryFiles) {
         Files.deleteIfExists(temp.toPath())
         if (Files.notExists(file.toPath())) return null
         DataInputStream(file.inputStream().buffered()).use { input ->
@@ -38,27 +43,33 @@ internal class DraftFile(private val file: File) {
         }
     }
 
-    fun save(expected: DraftCopy?, texts: Map<HomeMode, String>): DraftCopy = synchronized(lock) {
+    fun save(expected: DraftCopy?, texts: Map<HomeMode, String>): DraftCopy = synchronized(recoveryFiles) {
         check(read() == expected)
         require(texts.all { (mode, text) -> mode.accepts(text) })
         val next = DraftCopy(UUID.randomUUID(), texts.toMap())
         try {
-            DataOutputStream(temp.outputStream().buffered()).use { out ->
+            temp.outputStream().use { stream ->
+                val out = DataOutputStream(stream.buffered())
                 out.writeLong(next.version.mostSignificantBits)
                 out.writeLong(next.version.leastSignificantBits)
                 out.writeInt(texts.size)
                 texts.forEach { (mode, text) -> out.writeUTF(mode.name); out.writeUTF(text) }
+                out.flush()
+                sync(stream)
             }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             next
         } finally { temp.delete() }
     }
 
-    fun erase(expected: DraftCopy?) = synchronized(lock) {
+    fun erase(expected: DraftCopy?) = synchronized(recoveryFiles) {
         // A null expectation is only for explicit removal of an unreadable file.
         if (expected == null) check(runCatching { read() }.getOrNull() == null)
         else check(read() == expected)
         Files.deleteIfExists(temp.toPath())
+        // The unsent Chats message is kept under the same switch and goes with it. It goes first and the Home
+        // file last: when a delete fails, the Home copy is still there, so a retry passes the check above.
+        Files.deleteIfExists(unsentFile(file).toPath())
         Files.deleteIfExists(file.toPath())
     }
 }

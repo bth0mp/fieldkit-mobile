@@ -140,7 +140,7 @@ private fun ArticleLinks(vm: LibraryModel, page: ArticlePage, rememberPlace: () 
 }
 
 @Composable
-fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatModel) {
+fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun attachToChat(excerpt: Passage): String? {
         if (chat.reviewing || chat.temporary) return "Finish the chat preview or end temporary chat first."
@@ -168,7 +168,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
     }
     if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
-        PdfReader(vm.comparison, ::attachToChat) { pdf = false }
+        PdfReader(vm.pdf, vm.comparison, ::attachToChat) { pdf = false }
         return
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
@@ -189,11 +189,19 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         }
     }
     if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    vm.copying?.let { copy ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(importProgressText(copy.copied, copy.total), Modifier.weight(1f), color = Quiet, fontSize = 13.sp)
+            TextButton(vm::cancelImport) { Text("Cancel") }
+        }
+    }
     vm.error?.let { AlertDialog(onDismissRequest = { vm.error = null }, text = { Text(it) }, confirmButton = {
         TextButton(onClick = { vm.error = null }) { Text("OK") }
     }) }
     val article = vm.reading
-    val articleList = article?.let { remember(it) { LazyListState(it.row, it.offset) } }
+    val articleList = article?.let {
+        androidx.compose.runtime.saveable.rememberSaveable(it, saver = LazyListState.Saver) { LazyListState(it.row, it.offset) }
+    }
     var term by androidx.compose.runtime.saveable.rememberSaveable(article, current) { mutableStateOf(article?.filter.orEmpty()) }
     if (current != null || archive != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,7 +277,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
         val result = load?.result
         val docs = vm.files.filter { scope.shows("copy:${it.name}", q) && it.name.contains(q, true) }
         val linked = vm.linked.filter { scope.shows("link:${it.uri}", q) && it.name.contains(q, true) }
-        val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty())) 0 else notes.count { it.text.contains(q, true) }
+        val count = if (vm.attaching || (!scope.includeNotes && q.isNotEmpty()) || notes == null) 0 else notes.count { it.text.contains(q, true) }
         var expanded by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<Passage?>(null) }
         deleting?.let { copy ->
@@ -281,6 +289,11 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 confirmButton = { TextButton({ vm.deleteBookmark(copy); deleting = null }, enabled = !vm.busy) { Text("Delete") } },
                 dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
         }
+        var restarting by remember { mutableStateOf(false) }
+        if (restarting) AlertDialog(onDismissRequest = { restarting = false }, title = { Text("Start a new list?") },
+            text = { Text("The saved passages file cannot be read. It stays on this phone under another name, and its passages will not be shown.") },
+            confirmButton = { TextButton({ vm.startNewSavedList(); restarting = false }, enabled = !vm.busy) { Text("Start a new list") } },
+            dismissButton = { TextButton({ restarting = false }) { Text("Cancel") } })
         val saved = vm.saved
         val list = rememberLazyListState()
         LaunchedEffect(picks, q) { list.scrollToItem(0) }
@@ -303,11 +316,15 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
             }
             if (q.isEmpty()) {
                 item {
-                    if (saved == null) Text("Saved passages unavailable") else {
+                    if (saved == null) {
+                        Text("Saved passages unavailable")
+                        if (vm.savedDamaged) TextButton({ restarting = true }, enabled = !vm.busy) { Text("Start a new list") }
+                    } else {
                         TextButton({ expanded = !expanded }) {
                             Text(if (expanded) "Hide saved passages" else "Saved passages (${saved.size}/$COPY_LIMIT)")
                         }
                         if (expanded) Text("Private text copies stay here after removing a source. Tap a copy to read or ask.", color = Quiet)
+                        if (vm.savedNotice.isNotEmpty()) Text(vm.savedNotice, color = Violet)
                     }
                 }
                 if (expanded) items(saved.orEmpty()) { copy ->
@@ -432,6 +449,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                         Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val code = remember(link.uri) { fingerprint("link:${link.uri}").take(8) }
                         Text("${link.folder ?: "Linked file"} · $code", color = Violet, fontSize = 13.sp)
+                        link.reason?.let { Text(it, color = Violet, fontSize = 13.sp) }
                     }
                     if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
                 }
@@ -449,7 +467,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>, chat: ChatMod
                 }
                 HorizontalDivider(color = Rule)
             }
-            if (!vm.attaching && (q.isEmpty() || count > 0)) item { ToolLink("Notes", if (count == 0) "Write or paste text" else "$count saved") {
+            if (!vm.attaching && (q.isEmpty() || count > 0 || notes == null)) item { ToolLink("Notes", notesToolHint(notes, count)) {
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
             } }

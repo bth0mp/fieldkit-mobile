@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<Note>, hasModel: Boolean,
+internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<Note>?, hasModel: Boolean,
                           close: () -> Unit, selection: FileSelection? = null,
                           savePassages: ((Passage) -> Unit)? = null, ask: (Passage) -> Unit) {
     var includeNotes by remember(selection) { mutableStateOf(false) }
@@ -41,7 +41,7 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
         val preview = remember(selected, question) { selected?.snapshot(question, "") }
         var original by remember(selected) { mutableIntStateOf(-1) }
         if (preview != null && original >= 0) {
-            SourceDialog(preview, books, notes, initial = original) { original = -1 }
+            SourceDialog(preview, books, notes, notesApply = selection == null, initial = original) { original = -1 }
         } else AlertDialog(onDismissRequest = close, containerColor = Panel,
             title = { Text(if (selection == null) "Ask library" else "Ask project files") },
             text = {
@@ -59,11 +59,13 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                     }
                     if (selection == null && books.searchFiles != null) Text("Ask library searches across files, not just your Library selection.", color = Quiet)
                     if (selection != null) Text("Only the ${selection.versions.size} selected project file(s). Attach to your draft, then send separately.", color = Quiet)
-                    else if (notes.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it }
+                    else if (!notes.isNullOrEmpty()) Row(Modifier.fillMaxWidth().toggleable(includeNotes, role = Role.Checkbox) { includeNotes = it }
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(includeNotes, onCheckedChange = null)
                         Text("Include my notes", Modifier.padding(start = 10.dp))
                     }
+                    // Ask project files searches the selected files only, so it says nothing about notes.
+                    noteSourcesNotice(notes, selection == null)?.let { Text(it, color = Quiet) }
                     when {
                         found == null -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -41,6 +41,12 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     var persisting by mutableStateOf(false)
     val busy get() = task != null
 
+    // Photo copies and inputs left by a process that ended are removed when the session starts, which is when the
+    // app starts. No draft exists yet.
+    private val startup = scope.launch(Dispatchers.IO) {
+        scanIO.withLock { cleanScanSources(app.scanSourceFolder(), null); cleanScanLeftovers(app.cacheDir) }
+    }
+
     suspend fun refresh() {
         try {
             var broken = false
@@ -62,8 +68,15 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
             catch (_: CancellationException) { message = "Stopped. No new page saved." }
             catch (_: OutOfMemoryError) { message = "Not enough memory. Try a smaller page." }
             catch (_: LinkageError) { message = "English OCR unavailable on this device. Enter text manually." }
+            catch (e: ScanRefusal) { message = e.message ?: failure }
             catch (_: Exception) { message = failure }
-            finally { task = null; committing = false }
+            finally {
+                // Every task ends here, after a success, a failure or a cancel. Only the current draft's copy stays.
+                val keep = draft?.source?.file
+                withContext(NonCancellable + Dispatchers.IO) { scanIO.withLock { cleanScanSources(app.scanSourceFolder(), keep) } }
+                task = null
+                committing = false
+            }
         }
         task?.start()
     }
@@ -77,9 +90,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         val needRestore = draft == null
         runTask("Cannot restore the draft or read private storage. Retry before replacing it.", work = {
             // A process may have gone away between picking an input and finishing its copy.
-            cameraFolder.deleteRecursively()
-            inputFolder.deleteRecursively()
-            File(app.cacheDir, "scan-input").deleteRecursively()
+            cleanScanLeftovers(app.cacheDir)
             val restored = if (needRestore) runCatching { store.restore()?.loadImage() } else null
             val list = PdfShelf(File(app.noBackupFilesDir, "pdf-v1")).books()
             Triple(restored, list, engine.problem() to engine.english.validEnglish())
@@ -102,6 +113,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
 
     private fun replace(next: ScanDraft, reviewing: Boolean = false) {
+        draft?.source?.file?.takeIf { it != next.source?.file }?.delete()
         draft = next
         review = reviewing
         writer?.cancel()
@@ -115,8 +127,11 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         }
     }
     fun edit(page: ScanPage) { draft?.let { replace(it.edit(page), review) } }
-    fun clear() = runTask("Could not remove the draft.", true, { store.discard() }) {
-        draft = null; review = false; brokenDraft = false
+    fun clear() {
+        val source = draft?.source?.file
+        runTask("Could not remove the draft.", true, { store.discard(); source?.delete() }) {
+            draft = null; review = false; brokenDraft = false
+        }
     }
     fun remove(entry: ScanEntry) = runTask("Could not remove that copy.", true, { store.remove(entry) }) {
         entries = entries - entry
@@ -127,6 +142,7 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
         val current = draft ?: return
         runTask("Could not save. Check storage and the $SCAN_LIMIT page limit.", true, {
             val saved = store.save(current.page, current.png)
+            current.source?.file?.delete()
             saved to runCatching { store.discard() }.isSuccess
         }) { (saved, cleared) ->
             entries = listOf(saved) + entries
@@ -137,6 +153,8 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
 
     suspend fun prepareCamera(): Uri = withContext(Dispatchers.IO) {
+        // The start-up cleanup removes this folder. It must be over before the capture file is made.
+        startup.join()
         check(cameraFolder.deleteRecursively() && cameraFolder.mkdirs())
         val file = File.createTempFile("capture-", ".jpg", cameraFolder)
         FileProvider.getUriForFile(app, "${app.packageName}.scan", file)
@@ -167,7 +185,12 @@ internal class ScanSession(private val app: Context, private val scope: Coroutin
     }
     fun transform(box: ScanBox, rotate: Boolean, degrees: Float = 0f) {
         val current = draft ?: return
-        runTask("Cannot transform this page.", work = { current.transform(box, rotate, degrees) }) { replace(it) }
+        runTask("Cannot transform this page.", work = { current.transform(box, rotate, degrees) }) { next ->
+            if (scanCropFellBack(current.source != null, next.source != null, rotate, degrees)) {
+                message = "Could not read the original photo. This crop uses the reduced page."
+            }
+            replace(next)
+        }
     }
     fun setup() = runTask("Setup failed or file did not verify. Check connection and space, then retry. Manual entry works offline.", work = {
         engine.download()

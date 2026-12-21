@@ -24,18 +24,17 @@ class PdfPageService : Service() {
         super.onCreate()
         worker.start()
         endpoint = Messenger(Handler(worker.looper) { message ->
-            try {
+            // The caller treats a short pipe as a failed request. Never log document data.
+            pdfReply {
                 val data = message.data
                 @Suppress("DEPRECATION")
                 val pipe = checkNotNull(data.getParcelable<ParcelFileDescriptor>("pipe"))
                 DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(pipe).buffered()).use { out ->
                     @Suppress("DEPRECATION")
                     checkNotNull(data.getParcelable<ParcelFileDescriptor>("input")).use { input ->
-                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), out) }
+                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), data.getInt("edge", PDF_EDGE), out) }
                     }
                 }
-            } catch (_: Exception) {
-                // The caller treats a short pipe as a failed request. Never log document data.
             }
             true
         })
@@ -47,9 +46,9 @@ class PdfPageService : Service() {
         super.onDestroy()
     }
 
-    private fun send(pdf: PdfRenderer, number: Int, query: String?, out: DataOutputStream) {
+    private fun send(pdf: PdfRenderer, number: Int, query: String?, edge: Int, out: DataOutputStream) {
         val count = pdf.pageCount
-        require(number in 1..count)
+        require(number in 1..count && edge in 1..SCAN_EDGE)
         out.writeInt(count)
         if (query != null) {
             if (Build.VERSION.SDK_INT < 35) error("No text API")
@@ -61,13 +60,15 @@ class PdfPageService : Service() {
             return
         }
         pdf.openPage(number - 1).use { page ->
-            val (w, h) = pdfDimensions(page.width, page.height)
+            val (w, h) = pdfDimensions(page.width, page.height, edge)
             val bitmap = createBitmap(w, h)
             try {
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 val pixels = ByteBuffer.allocate(w * h * 4)
                 bitmap.copyPixelsToBuffer(pixels)
+                out.writeInt(page.width)
+                out.writeInt(page.height)
                 out.writeInt(w)
                 out.writeInt(h)
                 out.write(pixels.array())
@@ -106,9 +107,18 @@ class PdfPageService : Service() {
     }
 }
 
+// A failed answer ends early, so the pipe closes short and the caller shows the page as unavailable.
+// An out-of-memory error is answered the same way, so the :pdf process stays alive.
+internal fun pdfReply(answer: () -> Unit) {
+    try { answer() } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
+}
+
 internal data class PdfResult(val count: Int, val image: Bitmap? = null, val text: String = "",
                               val hits: List<PdfHit> = emptyList(), val renderHash: String = "",
-                              val blocks: List<ScanLine> = emptyList())
+                              val blocks: List<ScanLine> = emptyList(), val pageWidth: Int = 0, val pageHeight: Int = 0)
+
+// Largest page side, in PDF points, that the isolated process may report.
+private const val PDF_POINTS = 20_000
 
 // Poll before each read so a stalled renderer cannot keep a canceled reader waiting.
 private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelFileDescriptor.AutoCloseInputStream(fd) {
@@ -123,7 +133,7 @@ private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelF
     }
 }
 
-internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null): PdfResult =
+internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null, edge: Int = PDF_EDGE): PdfResult =
     withContext(Dispatchers.IO) {
         withTimeout(20000) {
             val bound = CompletableDeferred<IBinder>()
@@ -144,6 +154,7 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                                     putParcelable("input", file)
                                     putParcelable("pipe", write)
                                     putString("find", query)
+                                    putInt("edge", edge)
                                 }
                             })
                         }
@@ -154,6 +165,8 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                         if (query != null) {
                             PdfResult(count, hits = input.pdfHits(range))
                         } else {
+                            val pageWidth = input.readInt().also { require(it in 1..PDF_POINTS) }
+                            val pageHeight = input.readInt().also { require(it in 1..PDF_POINTS) }
                             val (w, h, pixels) = input.pdfPixels()
                             val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
                             val image = createBitmap(w, h)
@@ -163,7 +176,7 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
                                 "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
                             }
                             val blocks = input.scanBlocks(w, h)
-                            PdfResult(count, image, text, renderHash = hash, blocks = blocks)
+                            PdfResult(count, image, text, renderHash = hash, blocks = blocks, pageWidth = pageWidth, pageHeight = pageHeight)
                         }
                     }
                 }

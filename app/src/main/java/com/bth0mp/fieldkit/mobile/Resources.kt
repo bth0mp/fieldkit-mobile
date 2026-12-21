@@ -66,7 +66,7 @@ fun ResourceSheet(page: ResourcePage, close: () -> Unit) {
                     "On Wi-Fi, open the Kiwix library below. Pick a language and topic. Look for a smaller “nopic” edition to save space.",
                     "Save .zim files together in a local folder such as Downloads/Kiwix. Avoid cloud storage and the Downloads root.",
                     "Tap Link ZIM folder, select that folder and choose Use this folder. Refresh after changes. Subfolders aren’t scanned. Use + for a private copy.",
-                    "Open an article before going offline. Search checks titles in the first 30,000 entries. For split or unsupported archives, try Kiwix."
+                    "Open an article before going offline. Search checks titles in every entry, a page at a time with Next. For split or unsupported archives, try Kiwix."
                 )) { index, step ->
                     Row(Modifier.padding(vertical = 8.dp)) {
                         Text("${index + 1}.", Modifier.width(28.dp), color = Violet)

@@ -14,6 +14,9 @@ import javax.crypto.spec.SecretKeySpec
 internal const val ITEM_LIMIT = 1_048_576
 internal const val ARCHIVE_LIMIT = 2 * ITEM_LIMIT + 32_768
 internal const val SESSION_SECONDS = 120
+internal const val PASSPHRASE_MIN = 12
+internal const val PASSPHRASE_MAX = 128
+internal fun passphraseLengthOk(length: Int) = length in PASSPHRASE_MIN..PASSPHRASE_MAX
 
 internal class VaultLease(private val now: () -> Long) {
     private val start = now()
@@ -138,7 +141,7 @@ internal object VaultBackup {
     private val version = "FK-portable-1".toByteArray()
 
     private fun derive(password: CharArray, salt: ByteArray): SecretKey {
-        require(password.size in 12..128)
+        require(passphraseLengthOk(password.size))
         val spec = PBEKeySpec(password, salt, 600_000, 256)
         return try {
             val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded

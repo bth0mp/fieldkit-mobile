@@ -1,5 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
+import androidx.compose.ui.text.font.FontStyle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,6 +14,13 @@ class ReadingTest {
         assertFalse(end.follow(false, earlier, atEnd = false))
         assertTrue(end.follow(false, earlier, atEnd = true))
         assertFalse(ReadingPosition(1, 999).follow(true, end, atEnd = false))
+    }
+
+    @Test fun onlyTheStartOfASendReturnsToTheEnd() {
+        assertTrue(resumesFollowing(wasSending = false, sending = true))
+        assertFalse(resumesFollowing(wasSending = true, sending = true))
+        assertFalse(resumesFollowing(wasSending = true, sending = false))
+        assertFalse(resumesFollowing(wasSending = false, sending = false))
     }
 
     @Test fun stopFreezesFirstSnapshotAndPreservesEvidence() {
@@ -102,6 +110,108 @@ class ReadingTest {
         assertEquals(Appearance(false, false, true), Appearance.load(emptyMap<String, Any>()))
         assertEquals(Appearance(true, true, false), Appearance.load(mapOf(
             "reduceFire" to true, "largeChat" to true, "formatChat" to false)))
+    }
+
+    @Test fun nestedBulletsNumberedItemsAndItalicsFormatAndUnbalancedMarkersStayAsTyped() {
+        assertEquals("  • sub item", responseText("  - sub item").text)
+        assertEquals("    • deeper", responseText("    * deeper").text)
+        assertEquals("1. first\n2) second", responseText("1. first\n2) second").text)
+        assertEquals("  3. nested", responseText("  3. nested").text)
+        assertEquals("1. Step one", responseText("1. **Step** one").text)
+        assertEquals("2024. was a year", responseText("2024. was a year").text)
+        val styled = responseText("Use *this* word")
+        assertEquals("Use this word", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
+        assertEquals("*open only", responseText("*open only").text)
+        assertEquals("**bold open", responseText("**bold open").text)
+        assertEquals("`code open", responseText("`code open").text)
+        assertEquals("price 2 * 3 * 4", responseText("price 2 * 3 * 4").text)
+        assertEquals("a * b *", responseText("a * b *").text)
+        assertEquals("• bold and soft", responseText("- **bold** and *soft*").text)
+    }
+
+    @Test fun aStarInsideACodeSpanDoesNotCloseAnItalicSpan() {
+        val styled = responseText("*x `a*b` y*")
+        assertEquals("x `a*b` y", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 0 && it.end == 9 })
+    }
+
+    // A backtick inside a bold span is shown as bold text. It opens no code span, so it must not hide the
+    // star that closes a later italic span on the same line.
+    @Test fun aBacktickInsideBoldDoesNotHideALaterItalicCloser() {
+        val styled = responseText("**a `b** *c* d`")
+        assertEquals("a `b c d`", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 5 && it.end == 6 })
+    }
+
+    // After such a bold span, a real code span inside the italic text still keeps its star.
+    @Test fun codeSpansArePairedFromTheItalicOpenerOnwards() {
+        val styled = responseText("**a `b** *x `p*q` y*")
+        assertEquals("a `b x `p*q` y", styled.text)
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 5 && it.end == 14 })
+    }
+
+    // The search keeps two lists and reads a line once. This compares it with the plain rule it stands for:
+    // pair the backticks from the opener onwards and take the first star outside every pair.
+    @Test fun theItalicCloserSearchMatchesPairingBackticksFromTheOpener() {
+        fun plain(line: String, start: Int): Int {
+            var inCode = false
+            for (j in start until line.length) {
+                if (line[j] == '`') inCode = if (inCode) false else line.indexOf('`', j + 1) >= 0
+                else if (!inCode && line[j] == '*' && line[j - 1] != ' ' && line[j - 1] != '*' &&
+                    line.getOrNull(j + 1) != '*') return j
+            }
+            return -1
+        }
+        val random = java.util.Random(7)
+        var checked = 0
+        repeat(3_000) {
+            val line = String(CharArray(1 + random.nextInt(24)) { "*`a "[random.nextInt(4)] })
+            val closers = ItalicClosers(line, FormatSteps())
+            for (start in 1 until line.length) if (random.nextBoolean()) {
+                assertEquals("\"$line\" from $start", plain(line, start), closers.from(start))
+                checked++
+            }
+        }
+        assertTrue("searches checked: $checked", checked > 10_000)
+    }
+
+    // Two long lines in which no italic span can be closed. In the first, no star can close one at all. In the
+    // second, 5,461 stars that could close a span stand before 5,461 stars that open one. The search has to
+    // pass them: once in all while its pointers only move forward, once for every opener if they start over.
+    private val starLines = listOf("*a ".repeat(10_923).take(32_768), "a* ".repeat(5_461) + "*a ".repeat(5_461))
+
+    // The search reports its own steps. At least one per character must arrive: a count of zero means the
+    // italic search no longer reports its work, and the upper bound would then prove nothing.
+    @Test fun aLongLineOfUnmatchedStarsIsFormattedInLinearWork() {
+        for (raw in starLines) {
+            val steps = FormatSteps()
+            assertEquals(raw, responseText(raw, steps).text)
+            assertTrue("steps ${steps.count} for \"${raw.take(6)}…\"", steps.count in raw.length..100_000)
+        }
+    }
+
+    // The clock as well, because the step count comes from the search itself. A line of unmatched stars must
+    // not take much longer than plain text of the same length. The earlier search read every later star again
+    // for each star: about 60 million steps for the first line.
+    @Test fun aLongLineOfUnmatchedStarsTakesAboutAsLongAsPlainText() {
+        val plain = "ba ".repeat(10_923).take(32_768)
+        for (stars in starLines) {
+            repeat(20) { responseText(stars); responseText(plain) }
+            var starTime = Long.MAX_VALUE
+            var plainTime = Long.MAX_VALUE
+            repeat(25) {
+                var began = System.nanoTime()
+                responseText(plain)
+                plainTime = minOf(plainTime, System.nanoTime() - began)
+                began = System.nanoTime()
+                responseText(stars)
+                starTime = minOf(starTime, System.nanoTime() - began)
+            }
+            val measured = "line of unmatched stars \"${stars.take(6)}…\" ${starTime / 1000} µs, plain text ${plainTime / 1000} µs"
+            println("ReadingTest: $measured")
+            assertTrue(measured, starTime < plainTime * 10 + 5_000_000)
+        }
     }
 
     @Test fun formattingIsLocalLiteralAndLeavesCodeAlone() {

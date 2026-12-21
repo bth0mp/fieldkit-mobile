@@ -2,6 +2,7 @@ package com.bth0mp.fieldkit.mobile
 
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.concurrent.CancellationException
@@ -10,6 +11,8 @@ private const val MAX_FILES = 20
 private const val FILE_BYTES = 1_000_000
 private const val PACK_BYTES = 5_000_000
 private const val RESERVE = 100_000_000L
+private const val FORM_FEED: Byte = 12
+private const val LINE_FEED: Byte = 10
 
 internal fun importedText(file: File) = ShelfSource(file.name, text = {
     require(file.length() <= FILE_BYTES)
@@ -61,7 +64,7 @@ internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
         if (checkNotNull(root.list()).any { it.equals(name, true) }) throw FileAlreadyExistsException(name)
     }
     checkAvailable()
-    val tmp = File.createTempFile("guide-", ".part", root)
+    val tmp = CopyFiles.create(root)
     try {
         prepare(tmp)
         tmp.outputStreamForSync()
@@ -70,10 +73,68 @@ internal fun publishGuide(root: File, name: String, prepare: (File) -> Unit) {
             // Same directory, no REPLACE_EXISTING. Incomplete .part files aren't reader inputs.
             Files.move(tmp.toPath(), target.toPath())
         }
-    } finally { tmp.delete() }
+    } finally { CopyFiles.release(tmp) }
 }
 
 private fun File.outputStreamForSync() = java.io.FileOutputStream(this, true).use { it.fd.sync() }
+
+// Names left by an import that was stopped. Finished .zim, .txt and .md files never match.
+internal fun leftoverImports(names: List<String>) = names.filter { it.startsWith("guide-") && it.endsWith(".part") }
+
+// Start-up only. A folder that cannot be read or cleaned is left as it is. A copy that is still running
+// in this process keeps its file.
+internal fun removeLeftoverImports(root: File) = CopyFiles.removeLeftovers(root)
+
+// Temporary files owned by copies that run in this process. A copy records its file before the first byte,
+// and the same lock covers the directory listing, so the cleanup never sees a file that is not recorded yet.
+internal object CopyFiles {
+    private val owned = HashSet<String>()
+
+    fun create(root: File): File = synchronized(owned) {
+        File.createTempFile("guide-", ".part", root).also { owned += it.absolutePath }
+    }
+
+    fun release(file: File) = synchronized(owned) {
+        owned -= file.absolutePath
+        file.delete()
+    }
+
+    fun removeLeftovers(root: File) = synchronized(owned) {
+        leftoverImports(root.list().orEmpty().toList()).map { File(root, it) }
+            .filter { it.isFile && it.absolutePath !in owned }.forEach { it.delete() }
+    }
+}
+
+internal fun sizeText(bytes: Long) = when {
+    bytes >= 1_000_000_000L -> "%.1f GB".format(java.util.Locale.ROOT, bytes / 1e9)
+    bytes >= 1_000_000L -> "%.1f MB".format(java.util.Locale.ROOT, bytes / 1e6)
+    else -> "${bytes / 1000} KB"
+}
+
+internal fun importProgressText(copied: Long, total: Long?) =
+    "Copying · ${sizeText(copied)}" + (total?.takeIf { it > 0 }?.let { " of ${sizeText(it)}" } ?: "")
+
+// Shown when an import is asked for while other work runs: a second import, or another task such as an index build.
+internal fun busyImportText(importing: Boolean): String =
+    if (importing) "An import is already running." else "Another task is running. Try again when it ends."
+
+// checkActive runs before each read, so a cancel stops the copy within one buffer.
+internal fun copyImport(input: InputStream, output: OutputStream, limit: Long, checkActive: () -> Unit,
+                        progress: (Long) -> Unit) {
+    val buffer = ByteArray(131072)
+    var count = 0L
+    var reported = 0L
+    while (true) {
+        checkActive()
+        val n = input.read(buffer)
+        if (n < 0) break
+        count += n
+        require(count <= limit)
+        output.write(buffer, 0, n)
+        if (count - reported >= 1_048_576L) { reported = count; progress(count) }
+    }
+    progress(count)
+}
 
 // Keep only validated snapshots, not URI grants. Preview never writes to the library.
 internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -> String, open: (T) -> InputStream): GuidePack {
@@ -105,6 +166,8 @@ internal fun <T> previewGuides(root: File, selected: List<T>, displayName: (T) -
                         }
                     }
                     if (size > limit) return@mapIndexed GuideRow(name, if (limit == FILE_BYTES) "Over 1 MB" else "Exceeds 5 MB total")
+                    // A form feed is a page break in plain text. Byte 12 never occurs inside a UTF-8 sequence.
+                    for (i in 0 until size) if (buffer[i] == FORM_FEED) buffer[i] = LINE_FEED
                     val text = buffer.decodeToString(0, size, throwOnInvalidSequence = true)
                     if (text.removePrefix("\uFEFF").isBlank() || text.any { it.isISOControl() && it !in "\r\n\t" }) {
                         return@mapIndexed GuideRow(name, "Empty or not plain text")

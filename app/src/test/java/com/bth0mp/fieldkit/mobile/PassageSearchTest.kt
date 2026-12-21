@@ -52,10 +52,8 @@ class PassageSearchTest {
                 assertTrue(page.limited && next.after > cursor.after)
                 cursor = next
             } while (true)
-            if (q == "heat source") {
-                assertTrue(cursor.after > 0)
-                assertEquals(6, actual.size)
-            }
+            if (q == "heat source") assertEquals(6, actual.size)
+            if (q == "used for") assertTrue("more than one page", cursor.after > 0)
             misses += (expected - actual.toSet()).size
             wrong += (actual - expected).size
             println("$q ${actual.size}/${expected.size} extra=${actual - expected} ${if (q == phrases.first()) actual else ""}")

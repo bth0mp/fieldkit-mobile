@@ -1,7 +1,6 @@
 package com.bth0mp.fieldkit.mobile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -24,7 +23,7 @@ internal fun ProjectExportAction(vm: ChatModel, books: LibraryModel, project: St
     var working by remember { mutableStateOf(false) }
     // Do not restore private payloads or recreate consent from the currently selected chats.
     var pending by remember { mutableStateOf<ProjectDestination?>(null) }
-    val picker = rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri ->
+    val picker = rememberLauncherForActivityResult(LocalDocument("text/plain")) { uri ->
         val destination = pending
         pending = null
         if (uri == null || destination == null) {

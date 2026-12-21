@@ -20,11 +20,19 @@ internal fun ProjectFilter(projects: List<String>, current: String?, choose: (St
     }
 }
 
+// The chat being organized, with its unsaved name, project and pin. ChatModel holds it, so a rotation keeps them.
+internal class OrganizeEdit(val log: ThreadLog) {
+    var name by mutableStateOf(log.title)
+    var folder by mutableStateOf(log.project)
+    var pinned by mutableStateOf(log.pinned)
+}
+
 @Composable
-internal fun OrganizeChat(vm: ChatModel, log: ThreadLog, projects: List<String>, close: () -> Unit, saved: (String) -> Unit) {
-    var name by remember(log) { mutableStateOf(log.title) }
-    var folder by remember(log) { mutableStateOf(log.project) }
-    var pinned by remember(log) { mutableStateOf(log.pinned) }
+internal fun OrganizeChat(vm: ChatModel, edit: OrganizeEdit, projects: List<String>, close: () -> Unit, saved: (String) -> Unit) {
+    val log = edit.log
+    var name by edit::name
+    var folder by edit::folder
+    var pinned by edit::pinned
     val enabled = !vm.organizing
     AlertDialog(onDismissRequest = { if (enabled) close() }, title = { Text("Organize chat") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

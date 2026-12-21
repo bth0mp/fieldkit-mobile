@@ -50,7 +50,8 @@ class PhoneCheckTest {
         val keys = ggufChat.map { it.key }
         assertEquals(ggufChat.size, keys.toSet().size)
         // Opt in with trusted, checksum-pinned models in the development fixture directory.
-        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES") ?: return
+        val fixtures = System.getenv("FIELDKIT_GGUF_FIXTURES")
+        org.junit.Assume.assumeNotNull(fixtures)
         for (model in ggufChat) {
             val dir = java.nio.file.Files.createTempDirectory("gguf-smoke").toFile()
             try {

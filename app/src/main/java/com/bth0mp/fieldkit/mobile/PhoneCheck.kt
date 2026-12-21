@@ -46,7 +46,7 @@ internal class ResponseClock(private val start: Long) {
     }
 }
 
-// One cold run or one scoped series. Time includes verification on every request.
+// One cold run or one scoped series. Time includes reading and checking the file on every run (`timed`).
 internal suspend fun LocalModel.phoneCheck(root: File, power: String = ""): PhoneResult =
     sample(root, kotlinx.coroutines.currentCoroutineContext(), false, false, power)
 
@@ -72,7 +72,9 @@ private fun LocalModel.sample(root: File, task: kotlin.coroutines.CoroutineConte
     fun now() = System.nanoTime() / 1_000_000L
     val clock = ResponseClock(now())
     var peak = 0L
-    val reply = runVerified(root, ReplyOptions(), emptyList(), CHECK_QUESTION, 48, task, trial) {
+    // The speed test stays plain greedy decoding, so its timings compare across builds.
+    val reply = runVerified(root, ReplyOptions(repetition = Repetition.Off), emptyList(), CHECK_QUESTION, 48, task, trial,
+        timed = true) {
         clock.observe(it, now())
         peak = maxOf(peak, NativeCpu.residentBytes())
     }

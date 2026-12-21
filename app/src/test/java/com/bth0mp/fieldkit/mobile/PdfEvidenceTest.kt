@@ -9,7 +9,7 @@ import org.junit.Test
 class PdfEvidenceTest {
     private val book = PdfBook(File("private/unique.pdf"), "Trail")
     private val text = "a".repeat(949) + "🔥" + "road ".repeat(400) + "bridge 12"
-    private val page = PdfResult(7, text = text, renderHash = fingerprint("layout"))
+    private val page = PdfResult(7, text = text, renderHash = fingerprint("layout"), pageWidth = 612, pageHeight = 792)
     private fun saved(p: Passage) = Turn("where", "answer", "model", p.title, p.body,
         links = decodeLinks(p.links.encodeLinks()))
 
@@ -52,7 +52,7 @@ class PdfEvidenceTest {
     @Test fun changedMissingOrFailedRenderDoesNotSubstituteOrEraseEvidence() = runBlocking {
         val turn = saved(pdfPassages(book, 4, page, "bridge").single())
         val citation = turn.citations().single()
-        for (changed in listOf(page.copy(text = "b" + text.drop(1)), page.copy(renderHash = fingerprint("new")))) {
+        for (changed in listOf(page.copy(text = "b" + text.drop(1)), page.copy(pageWidth = 600))) {
             val result = citation.openPdf(listOf(book)) { _, _ -> changed }
             assertEquals(Original.Changed, result.original)
             assertNull(result.page)
@@ -65,6 +65,23 @@ class PdfEvidenceTest {
         val timedOut = citation.openPdf(listOf(book)) { _, _ -> withTimeout(0L) { page } }
         assertEquals(Original.Unavailable, timedOut.original)
         assertTrue(citation.saved.endsWith("bridge 12"))
+    }
+
+    @Test fun newCitationSurvivesARendererChangeButNotAChangedPageOrText() = runBlocking {
+        val citation = saved(pdfPassages(book, 4, page, "bridge").single()).citations().single()
+        val rerendered = page.copy(renderHash = fingerprint("renderer update"))
+        assertTrue(citation.openPdf(listOf(book)) { _, _ -> rerendered }.original is Original.Found)
+        assertEquals(Original.Changed, citation.openPdf(listOf(book)) { _, _ -> page.copy(text = "b" + text.drop(1)) }.original)
+    }
+
+    @Test fun citationSavedByEarlierBuildStillUsesItsRenderedPixelStamp() = runBlocking {
+        val passage = pdfPassages(book, 4, page, "bridge").single()
+        val oldStamp = fingerprint("4:${page.count}:${page.renderHash}:${page.text}")
+        val citation = Citation(passage.links.single().copy(digest = oldStamp), passage.body)
+        val found = citation.openPdf(listOf(book)) { _, _ -> page }.original as Original.Found
+        assertEquals(passage.body, found.body.substring(found.highlight))
+        assertEquals(Original.Changed, citation.openPdf(listOf(book)) { _, _ -> page.copy(renderHash = fingerprint("renderer update")) }.original)
+        assertEquals(Original.Changed, citation.openPdf(listOf(book)) { _, _ -> page.copy(text = "b" + text.drop(1)) }.original)
     }
 
     @Test fun cancelWhileReopeningPropagates() {

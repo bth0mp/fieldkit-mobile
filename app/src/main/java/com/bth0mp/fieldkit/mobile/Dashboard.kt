@@ -32,7 +32,7 @@ internal fun Page.backTo(origin: Page): Page = when (this) {
 }
 
 @Composable
-internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
+internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>?, chat: ChatModel, books: LibraryModel, maps: MapsModel) {
     var mapSource by rememberSaveable { mutableStateOf<String?>(null) }
     if (!chat.temporary && !chat.reviewing) mapSource?.let { source ->
         MapsPanel(maps, notes, source) { mapSource = null }
@@ -57,17 +57,18 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
     leaving?.let { target -> EndTemporary(chat, { leaving = null }) { go(target) } }
     fun up() = go(page.backTo(books.shortcutFrom))
     BackHandler(page != Page.Home) { up() }
-    if (page != Page.Models && !chat.importing) chat.downloading?.let { file ->
+    // Chats no longer waits for a transfer, so its progress is shown on every page but Models, imports included.
+    if (page != Page.Models) chat.downloading?.let { file ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${chat.progressLabel}${file.name} · ${chat.percent}%", Modifier.weight(1f), maxLines = 2)
-            TextButton(chat::cancelDownload) { Text("Pause") }
+            Text("${chat.progressLabel}${file.name} · ${transferStatus(chat.percent, chat.pausing)}", Modifier.weight(1f), maxLines = 2)
+            TextButton(chat::cancelDownload, enabled = !chat.pausing) { Text(if (chat.importing) "Cancel" else "Pause") }
         }
     }
     if (page != Page.Library) books.indexing?.let { count ->
-        TextButton(books::pauseIndex) { Text("Indexing · $count articles · Pause") }
+        TextButton(books::pauseIndex) { Text("Indexing · ${count.summary} · Pause") }
     }
     when (page) {
-        Page.Home -> HomeScreen(chat, books, model, notes.size, ::go)
+        Page.Home -> HomeScreen(chat, books, model, notes?.size, ::go)
         Page.Chats -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val compact = maxHeight < 380.dp
             // With a landscape IME the remaining space can be shorter than the
@@ -93,7 +94,7 @@ internal fun ColumnScope.Dashboard(model: NotebookModel, notes: List<Note>, chat
         Page.Images -> Images(chat, ::up, { chat.showTab(ModelTab.Image); go(Page.Models) })
         Page.Models -> ModelBrowser(chat, { go(Page.Images) }) { go(Page.Chats) }
         Page.Library -> LibraryScreen(books, notes, chat)
-        Page.Notes -> Notes(model, notes, { mapSource = "Notes" }) { go(Page.Library) }
+        Page.Notes -> Notes(model, notes.orEmpty(), { mapSource = "Notes" }) { go(Page.Library) }
         Page.Tools -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Heading("Tools") }
             item { ToolLink("Maps and waypoints", "Offline area, saved places and field journal") { mapSource = "Tools" } }
@@ -166,7 +167,7 @@ private fun Radio() {
         item { OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("Word or phrase") }) }
         if (input.isNotBlank()) item {
-            Text(spell(input) ?: "Use A–Z and spaces only, up to 60 characters.", color = Violet,
+            Text(spell(input) ?: "Use A–Z, digits and spaces only, up to 60 characters.", color = Violet,
                 style = MaterialTheme.typography.titleLarge)
         }
         itemsIndexed(alphabet) { index, word ->

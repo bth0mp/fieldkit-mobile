@@ -34,6 +34,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
     var job by mutableStateOf<Job?>(null)
         private set
     private var review: CompletableDeferred<Unit>? = null
+    private var clipPaused = false
     val allowed get() = ContextCompat.checkSelfPermission(context, RECORD) == PackageManager.PERMISSION_GRANTED
     val blocked get() = when {
         vm.temporary || vm.reviewing || vm.thread.id != thread -> "Chat changed. End this session."
@@ -79,7 +80,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
                         break
                     }
                     val eligible = foreground() && allowed && thread == vm.thread.id && before == vm.draft && blocked == null
-                    val next = turns.transcript(id, eligible) ?: break
+                    val next = turns.transcript(id, eligible, sendsAutomatically(clipPaused, words)) ?: break
                     vm.draft = draft
                     if (!conversation) { dismiss(); break }
                     if (next == VoiceStep.Review) {
@@ -103,7 +104,10 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
                     if (error != null) { status = error; aloud = false }
                     if (!turns.done(id, completed = error == null && aloud)) break
                     delay(500) // Keep the microphone closed through the playback tail.
-                } while (turns.automatic && aloud)
+                } while (handsFreeContinues(turns.automatic, aloud, turns.sentInRow))
+                if (turns.automatic && aloud && turns.sentInRow >= HANDS_FREE_TURNS) {
+                    status = "Hands-free stopped after $HANDS_FREE_TURNS turns. Tap Start to continue."
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: LinkageError) { status = "Offline voice isn’t available on this phone." }
             catch (_: Exception) {
@@ -126,6 +130,7 @@ private class VoiceRun(val vm: ChatModel, val context: Context) {
         try {
             val endpoint = if (turns.automatic) VoiceEndpoint() else null
             val count = withContext(Dispatchers.IO) { capture(context, buffer, finish, endpoint) }
+            clipPaused = endpoint?.paused == true
             if (!foreground() || !turns.decode(id)) throw CancellationException()
             if (endpoint != null && !endpoint.hasSpeech) return ""
             val clip = buffer.copyOf(count)
@@ -153,6 +158,8 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 else "Microphone denied. Allow access in Android settings or type in Chats."
         }
         val idle = turns.step == VoiceStep.Idle && run.job == null
+        // A session pauses when the screen turns off, and nobody touches the screen while speaking or listening.
+        KeepScreenOn(run.job != null)
         val muted = turns.step == VoiceStep.Muted
         val id = turns.ticket
         Surface(shape = MaterialTheme.shapes.extraLarge) {
@@ -170,6 +177,11 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                         else "Record up to 30 seconds in memory. Finish adds text to your draft without sending."
                 })
                 if (run.status.isNotBlank()) Text(run.status)
+                if (idle) {
+                    VoiceChoice("Detect the spoken language", vm.detectSpeech, true, vm::detectSpeech)
+                    Text(if (vm.detectSpeech) "Any language the speech model knows. Transcribing takes about twice as long."
+                        else "Expects ${java.util.Locale.getDefault().displayLanguage}, this phone’s language, or detects the language when the speech model does not know that one. Turn on to speak another language.")
+                }
                 if (idle && !run.conversation) TextButton({ run.conversation = true; run.status = "" }) { Text("Voice session") }
                 if (run.conversation) Text("Voice sends directly to this chat and saves the exchange. It uses reply settings and instructions, plus recent exchanges when memory is on. No attachments or saved facts are added. Earlier replies may repeat facts. End to choose context in Chats.")
                 if (idle && run.conversation) {
@@ -182,7 +194,7 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                             if (!it) turns.automatic = false
                         }
                         VoiceChoice("Hands-free for this session", turns.automatic, run.aloud) { turns.automatic = it }
-                        Text("Hands-free needs read aloud. It sends after a pause or 30 seconds without review, then listens again after playback.")
+                        Text("Hands-free needs read aloud. It sends after a pause with at least two words, then listens again after playback. It stops after three turns in a row. A clip that reaches 30 seconds is shown for review.")
                     }
                 }
                 if (turns.automatic && !idle) Text("Hands-free · Automatic local send")

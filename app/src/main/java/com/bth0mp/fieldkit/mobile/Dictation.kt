@@ -20,6 +20,20 @@ private const val MIC = Manifest.permission.RECORD_AUDIO
 internal fun audible(pcm: ShortArray) = pcm.size in RATE / 2..RATE * SECONDS &&
     pcm.any { kotlin.math.abs(it.toInt()) >= 120 }
 
+// The speech model finds the language by going over the clip a second time. Naming the phone's language
+// skips that. Android still reports a few languages by codes the model knows under another name.
+internal fun dictationLanguage(detect: Boolean, phone: String): String {
+    if (detect) return "auto"
+    return when (val code = phone.lowercase()) {
+        "iw" -> "he"
+        "in" -> "id"
+        "ji" -> "yi"
+        "nb", "nn" -> "no"
+        "fil" -> "tl"
+        else -> if (code.length in 2..3 && code.all { it in 'a'..'z' }) code else "auto"
+    }
+}
+
 internal fun mergeDictation(draft: String, text: String): String? {
     val words = text.trim().takeIf { it.isNotEmpty() } ?: return null
     val space = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "

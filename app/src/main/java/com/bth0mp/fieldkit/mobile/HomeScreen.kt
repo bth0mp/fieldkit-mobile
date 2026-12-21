@@ -14,7 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
 @Composable
-internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebook: NotebookModel, notes: Int, go: (Page) -> Unit) {
+internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebook: NotebookModel, notes: Int?, go: (Page) -> Unit) {
     fun library(search: Boolean = false) {
         if (!books.busy) {
             books.showIndex(search)
@@ -79,16 +79,17 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                     if (chat.pictureReady) go(Page.Images) else { chat.showTab(ModelTab.Image); go(Page.Models) }
                 }
             }
-            if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${chat.percent}%") }
+            if (transfer != null) TextButton(onClick = ::models) { Text("Downloading ${transfer.name}  ·  ${transferStatus(chat.percent, chat.pausing)}") }
         }
         item {
             Text("On this phone", Modifier.padding(top = 18.dp, bottom = 13.dp), fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
             Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Panel)) {
-                Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress" else count(chat.history.size, "chat")) {
+                Shortcut(Mark.History, "Chat history", if (chat.busy) "Reply in progress"
+                    else count(chatCount(chat.history.size, chat.olderChats.size), "chat")) {
                     go(Page.Chats); if (!chat.busy) chat.recent = true
                 }
                 Shortcut(Mark.Book, "Offline library", count(books.files.size + books.linked.size, "file")) { library() }
-                Shortcut(Mark.Compose, "Notes", count(notes, "note")) { go(Page.Notes) }
+                Shortcut(Mark.Compose, "Notes", notesCountLabel(notes)) { go(Page.Notes) }
                 Shortcut(Mark.Photo, "Images", when {
                     chat.rendering -> "Creating…"
                     chat.bitmap != null -> "Latest image"

@@ -3,7 +3,10 @@ package com.bth0mp.fieldkit.mobile
 import kotlinx.coroutines.*
 
 private fun PdfBook.sourceKey() = fingerprint("pdf:${file.name}")
-private fun PdfResult.stamp(number: Int) = fingerprint("$number:$count:$renderHash:$text")
+// Citations saved by this build use the page text and page size, so a renderer update does not change them.
+private fun PdfResult.stamp(number: Int) = fingerprint("text:$number:$count:$pageWidth:$pageHeight:$text")
+// Citations saved by earlier builds were stamped with the rendered pixels. They are still checked that way.
+private fun PdfResult.renderStamp(number: Int) = fingerprint("$number:$count:$renderHash:$text")
 
 internal fun pdfPassages(book: PdfBook, number: Int, page: PdfResult, query: String): List<Passage> {
     val text = page.text
@@ -33,7 +36,8 @@ internal suspend fun Citation.openPdf(books: List<PdfBook>, read: suspend (PdfBo
         currentCoroutineContext().ensureActive()
         if (number !in 1..page.count || page.text.length > PDF_TEXT || page.text.isBlank() || page.renderHash.isEmpty())
             return unavailable
-        if (page.stamp(number) != link.digest || saved.length != link.length ||
+        val stamped = link.digest == page.stamp(number) || link.digest == page.renderStamp(number)
+        if (!stamped || saved.length != link.length ||
             !page.text.regionMatches(link.start, saved, 0, saved.length) || saved.isBlank() ||
             saved.first().isLowSurrogate() || saved.last().isHighSurrogate()) return PdfReturn(Original.Changed)
         PdfReturn(Original.Found(page.text, link.start until link.start + saved.length), page)

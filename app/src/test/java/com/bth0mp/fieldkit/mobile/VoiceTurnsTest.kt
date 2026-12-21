@@ -23,8 +23,8 @@ class VoiceTurnsTest {
         val turns = VoiceTurns()
         val id = turns.listen()!!
         assertTrue(turns.decode(id))
-        assertEquals(VoiceStep.Review, turns.transcript(id, true))
-        assertNull(turns.transcript(id, true))
+        assertEquals(VoiceStep.Review, turns.transcript(id, true, sendNow = false))
+        assertNull(turns.transcript(id, true, sendNow = false))
         assertNull(turns.listen())
         assertTrue(turns.confirm(id))
         assertFalse(turns.confirm(id))
@@ -40,7 +40,7 @@ class VoiceTurnsTest {
         repeat(3) {
             val id = turns.listen()!!
             assertTrue(turns.decode(id))
-            assertEquals(VoiceStep.Thinking, turns.transcript(id, true))
+            assertEquals(VoiceStep.Thinking, turns.transcript(id, true, sendNow = true))
             assertNull(turns.listen())
             assertTrue(turns.reply(id))
             assertNull(turns.listen())
@@ -58,17 +58,17 @@ class VoiceTurnsTest {
             turns.automatic = true
             val old = turns.listen()!!
             if (stage >= 1) turns.decode(old)
-            if (stage >= 2) turns.transcript(old, true)
+            if (stage >= 2) turns.transcript(old, true, sendNow = true)
             if (stage >= 3) turns.reply(old)
             turns.interrupt()
             val fresh = turns.listen()!!
             assertFalse(turns.decode(old))
             assertTrue(turns.decode(fresh))
-            assertNull(turns.transcript(old, true))
+            assertNull(turns.transcript(old, true, sendNow = true))
             assertFalse(turns.confirm(old))
             assertFalse(turns.reply(old))
             assertFalse(turns.done(old))
-            assertNull(turns.transcript(fresh, false))
+            assertNull(turns.transcript(fresh, false, sendNow = true))
         }
     }
 
@@ -96,6 +96,7 @@ class VoiceTurnsTest {
         repeat(6) { assertFalse(endpoint.add(quiet, 0, quiet.size)) }
         assertFalse(endpoint.add(loud, 0, loud.size))
         assertTrue((1..20).any { endpoint.add(quiet, 0, quiet.size) })
+        assertTrue(endpoint.paused)
     }
 
     @Test fun lateToggleCannotBypassReviewAndStoppedPlaybackCannotRearm() {
@@ -103,12 +104,12 @@ class VoiceTurnsTest {
         val review = turns.listen()!!
         turns.automatic = true
         turns.decode(review)
-        assertEquals(VoiceStep.Review, turns.transcript(review, true))
+        assertEquals(VoiceStep.Review, turns.transcript(review, true, sendNow = true))
         turns.interrupt()
         turns.automatic = true
         val auto = turns.listen()!!
         turns.decode(auto)
-        turns.transcript(auto, true)
+        turns.transcript(auto, true, sendNow = true)
         turns.reply(auto)
         assertFalse(turns.done(auto, completed = false))
         assertFalse(turns.automatic)
@@ -128,5 +129,60 @@ class VoiceTurnsTest {
         assertFalse(sameSpeechEngine("", ""))
         assertFalse(sameSpeechEngine("one", "two"))
         assertTrue(sameSpeechEngine("one", "one"))
+    }
+
+    @Test fun handsFreeSendsOnlyAClipThatEndedAtAPauseWithTwoWords() {
+        assertTrue(sendsAutomatically(paused = true, transcript = "two words"))
+        assertFalse(sendsAutomatically(paused = false, transcript = "a clip that ran to the limit"))
+        assertFalse(sendsAutomatically(paused = true, transcript = "S."))
+        assertFalse(sendsAutomatically(paused = true, transcript = "   "))
+    }
+
+    @Test fun clipThatHitTheLimitOrIsTooShortIsShownForReviewNotSent() {
+        val turns = VoiceTurns()
+        turns.automatic = true
+        val long = turns.listen()!!
+        turns.decode(long)
+        assertEquals(VoiceStep.Review, turns.transcript(long, true, sendNow = sendsAutomatically(paused = false, transcript = "a long clip with many words")))
+        assertTrue(turns.confirm(long))
+        assertTrue(turns.reply(long))
+        assertTrue(turns.done(long))
+        val short = turns.listen()!!
+        turns.decode(short)
+        assertEquals(VoiceStep.Review, turns.transcript(short, true, sendNow = sendsAutomatically(paused = true, transcript = "S.")))
+    }
+
+    @Test fun microphoneStaysClosedWhileAReplyIsRead() {
+        val turns = VoiceTurns()
+        turns.automatic = true
+        val id = turns.listen()!!
+        turns.decode(id)
+        turns.transcript(id, true, sendNow = true)
+        turns.reply(id)
+        assertNull(turns.listen())
+        assertTrue(turns.done(id))
+        assertNotNull(turns.listen())
+    }
+
+    @Test fun handsFreeStopsAfterThreeAutomaticTurnsInARow() {
+        assertEquals(3, HANDS_FREE_TURNS)
+        assertTrue(handsFreeContinues(automatic = true, aloud = true, sentInRow = 2))
+        assertFalse(handsFreeContinues(automatic = true, aloud = true, sentInRow = 3))
+        assertFalse(handsFreeContinues(automatic = true, aloud = false, sentInRow = 0))
+        assertFalse(handsFreeContinues(automatic = false, aloud = true, sentInRow = 0))
+    }
+
+    @Test fun thirdAutomaticTurnIsTheLastOne() {
+        val turns = VoiceTurns()
+        turns.automatic = true
+        repeat(3) {
+            val id = turns.listen()!!
+            assertTrue(turns.decode(id))
+            assertEquals(VoiceStep.Thinking, turns.transcript(id, true, sendNow = true))
+            assertTrue(turns.reply(id))
+            assertTrue(turns.done(id))
+        }
+        assertEquals(3, turns.sentInRow)
+        assertFalse(handsFreeContinues(turns.automatic, aloud = true, sentInRow = turns.sentInRow))
     }
 }

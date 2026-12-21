@@ -13,6 +13,15 @@ class SelectionReviewTest {
         assertEquals(text, SelectionReview.open(StringBuilder(text), false, "editor")!!.request.original)
     }
 
+    @Test fun aHeldReviewAndSuggestionAreDroppedWhenTheHolderIsCleared() {
+        val hold = SelectionHold()
+        hold.review = requireNotNull(SelectionReview.open("draft", true, "editor"))
+        hold.preview = WritingEdit(WritingRequest(null, "draft"), "Draft.", "Draft.")
+        hold.release()
+        assertNull(hold.review)
+        assertNull(hold.preview)
+    }
+
     @Test fun readOnlyOrUnknownCallerCanPreviewButNeverReturn() = runBlocking {
         for ((flag, caller) in listOf(true to "editor", null to "editor", false to null)) {
             val review = SelectionReview.open("draft", flag, caller)!!
@@ -52,5 +61,17 @@ class SelectionReviewTest {
         assertTrue(runCatching { gate.runExclusive<Unit> { error("failed") } }.isFailure)
         assertFalse(gate.running)
         assertEquals("ok", gate.runExclusive { "ok" })
+    }
+
+    @Test fun aRotationKeepsTheSelectionButARestoreAfterProcessDeathDoesNot() {
+        assertTrue(keepsSelection(restored = false, held = false))
+        assertTrue(keepsSelection(restored = true, held = true))
+        assertFalse(keepsSelection(restored = true, held = false))
+    }
+
+    @Test fun aStopEndsTheSessionUnlessTheActivityIsRotating() {
+        assertTrue(endsOnStop(finishing = false, changingConfigurations = false))
+        assertFalse(endsOnStop(finishing = false, changingConfigurations = true))
+        assertFalse(endsOnStop(finishing = true, changingConfigurations = false))
     }
 }
