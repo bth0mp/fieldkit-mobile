@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +27,7 @@ internal fun Find(value: String, label: String, focus: Boolean = false, set: (St
     LaunchedEffect(focus) { if (focus) requester.requestFocus() }
     OutlinedTextField(value, set, Modifier.focusRequester(requester).fillMaxWidth().padding(bottom = 12.dp), singleLine = true,
         placeholder = { Text(label) }, leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
-        shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
+        shape = TopoShape, colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel))
 }
 
 @Composable
@@ -336,7 +335,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                 }
             }
             if (q.isEmpty()) item {
-                Surface(shape = RoundedCornerShape(18.dp), color = Panel) {
+                Surface(shape = TopoShape, color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
                             help = ResourcePage.Guides

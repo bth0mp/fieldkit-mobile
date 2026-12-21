@@ -49,8 +49,9 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ChatContextBar(vm: ChatModel, end: () -> Unit) {
+internal fun ChatContextBar(vm: ChatModel, largeType: Boolean, end: () -> Unit) {
     val work = vm.work
     val project = vm.thread.project
     var start by remember(work) { mutableStateOf(false) }
@@ -60,12 +61,15 @@ internal fun ChatContextBar(vm: ChatModel, end: () -> Unit) {
         TextButton(end, enabled = ready) { Text("Temporary · No recall · End chat") }
         return
     }
-    Row(Modifier.fillMaxWidth()) {
+    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (largeType) 1 else 2) {
         TextButton({ if (project.isBlank()) directory = true else vm.showMemory(MemoryPanel(project)) },
             Modifier.weight(1f), enabled = ready) {
-            Text(if (project.isBlank()) "Review memory" else "Memory · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (project.isBlank()) "REVIEW MEMORY" else "MEMORY · $project", style = TopoLabel,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        TextButton({ start = true }, enabled = ready && vm.downloading == null) { Text("Temporary chat") }
+        TextButton({ start = true }, Modifier.weight(1f), enabled = ready && vm.downloading == null) {
+            Text("TEMPORARY CHAT", style = TopoLabel)
+        }
     }
     if (directory) MemoryDirectory(vm) { directory = false }
     if (start) AlertDialog(onDismissRequest = { start = false }, title = { Text("Start temporary chat?") }, text = {

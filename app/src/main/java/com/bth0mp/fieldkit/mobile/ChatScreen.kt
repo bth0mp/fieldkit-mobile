@@ -11,12 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewModelScope
@@ -65,10 +63,18 @@ fun Action(mark: Mark, desc: String, enabled: Boolean = true, act: () -> Unit) {
 
 @Composable
 fun Heading(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f).semantics { heading() }, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-1).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        buttons()
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 68.dp)) {
+        if (maxWidth.value / LocalDensity.current.fontScale < 310f) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                TopoTitle(text, size = 30)
+                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, content = buttons)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                TopoTitle(text, Modifier.weight(1f))
+                buttons()
+            }
+        }
     }
 }
 
@@ -142,8 +148,14 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
     val project = vm.thread.project
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val largeType = LocalDensity.current.fontScale > 1.25f
+    // Allow the heading and privacy actions to use separate rows at large font sizes.
+    val headerLimit = when {
+        compact -> 90.dp
+        largeType -> 300.dp
+        else -> 220.dp
+    }
     if (!typing && !(compact && vm.busy)) Column(
-        Modifier.heightIn(max = if (compact) 90.dp else 180.dp).verticalScroll(rememberScrollState())
+        Modifier.heightIn(max = headerLimit).verticalScroll(rememberScrollState())
     ) {
         Heading(if (vm.temporary) "Temporary" else "Chats") {
             if (!vm.temporary) Action(Mark.Tune, "Reply settings", !vm.busy) { openSettings() }
@@ -164,8 +176,8 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
             }
         }
         Surface(onClick = { vm.models = ModelTab.Text }, color = Panel, enabled = !vm.busy,
-            shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Rule)) {
-            Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+            shape = TopoShape, border = BorderStroke(1.dp, Rule)) {
+            Row(Modifier.padding(horizontal = 14.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(if (vm.active == null) Quiet else Violet, CircleShape))
                 Spacer(Modifier.width(10.dp))
                 // The model that answers. A transfer shows here only when no model is installed yet;
@@ -175,7 +187,7 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
                     vm.downloading != null -> "Downloading  ${transferStatus(vm.percent, vm.pausing)}"
                     else -> "Choose model"
                 },
-                    Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Modifier.weight(1f), style = TopoMeta, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (vm.active != null && !largeType) Text(if (vm.activePreset == null) "Local" else "Local · Preset", Modifier.padding(end = 10.dp), color = Quiet, fontSize = 13.sp)
                 Glyph(Mark.Down, Quiet, 18)
             }
@@ -186,13 +198,13 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
                 Text("$mode · $project", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        ChatContextBar(vm) { end() }
+        ChatContextBar(vm, largeType) { end() }
     }
     if (turns.isEmpty() && !vm.busy) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Campfire(vm.lightMode, vm.appearance.reduced)
-                Text("Fieldkit AI", fontWeight = FontWeight.SemiBold, fontSize = 25.sp, letterSpacing = (-.6).sp)
+                TopoTitle("Fieldkit AI", size = 28)
                 Spacer(Modifier.height(6.dp))
                 Text(if (vm.active == null) "Choose a model to chat offline." else "Your chats stay on this phone.", color = Quiet, fontSize = 15.sp)
             }
@@ -240,9 +252,9 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
     // Text that draft recovery put back after a restart. It was never sent, or its reply was never saved.
     if (vm.restored) Text("Restored by draft recovery. Not sent.", color = Quiet, fontSize = 13.sp)
     val tight = compact || typing || largeType
-    Surface(color = Panel, shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Rule),
+    Surface(color = Panel, shape = TopoShape, border = BorderStroke(1.dp, Rule),
         modifier = Modifier.padding(vertical = if (tight) 2.dp else 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(5.dp).semantics { isTraversalGroup = true }, verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.fillMaxWidth().padding(7.dp).semantics { isTraversalGroup = true }, verticalAlignment = Alignment.Bottom) {
             if (vm.temporary) Spacer(Modifier.width(14.dp))
             else if (project.isBlank()) Action(Mark.Book, "Search library", !vm.busy, library)
             else key(vm.thread.id, project) { ProjectFilesButton(vm, books, project) }
@@ -259,11 +271,10 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
                 showMic = true
             }
             val enabled = vm.engineIdle && vm.draft.isNotBlank() && vm.draft.length <= 1500
-            IconButton(onClick = { focus.clearFocus(); vm.send() }, enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = "Send" }) {
-                Box(Modifier.size(38.dp).background(if (enabled) Violet else Rule, CircleShape), contentAlignment = Alignment.Center) {
-                    Glyph(Mark.Up, if (enabled) Ink else Quiet, 21)
-                }
+            FilledIconButton(onClick = { focus.clearFocus(); vm.send() }, enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = "Send" }, shape = TopoShape,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Violet, disabledContainerColor = Soft)) {
+                Glyph(Mark.Up, if (enabled) Ink else Quiet, 21)
             }
         }
     }
@@ -288,25 +299,28 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: Ch
             }) {
                 Glyph(Mark.Book, Violet, 17)
                 Spacer(Modifier.width(8.dp))
-                Text("Sources · ${turn.reference}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("SOURCES · ${turn.reference}", style = TopoLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (turn.reference.isNotEmpty()) Text(turn.reference, Modifier.align(Alignment.End), color = Quiet, fontSize = 13.sp)
         if (reading && !temporary && !vm.reviewing) {
             SourceDialog(turn, books, notes, notesApply = vm.thread.project.isEmpty(), vm, index) { reading = false }
         }
-        ChatText(temporary, Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp).background(Soft, RoundedCornerShape(18.dp)).padding(14.dp)) { Text(turn.question, style = body) }
+        ChatText(temporary, Modifier.align(Alignment.End).padding(start = 34.dp, top = 6.dp, bottom = 14.dp)
+            .background(Soft, TopoShape).padding(horizontal = 18.dp, vertical = 14.dp)) { Text(turn.question, style = body) }
         if (turn.passagesOnly) {
-            Text(passageLabel(true), color = Violet, modifier = Modifier.semantics { heading() })
+            Text(passageLabel(true), color = Violet, style = TopoMeta, modifier = Modifier.semantics { heading() })
             PassageCards(turn)
-            OutlinedButton({ reading = true }) { Text("Sources · open originals or reuse") }
+            OutlinedButton({ reading = true }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp),
+                shape = TopoShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                Text("SOURCES · OPEN ORIGINALS OR REUSE", style = TopoLabel)
+            }
             Spacer(Modifier.height(14.dp))
             return@Column
         }
         if (turn.partialSearch) Text("Partial search · question or results limited", color = Violet)
         if (turn.excerpt.isNotEmpty()) Text("Unverified model commentary · citations aren’t proof", color = Quiet)
         Text(if (turn.partial) "Partial answer · ${turn.model}" else turn.model,
-            Modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() },
-            color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Modifier.padding(top = 6.dp, bottom = 6.dp).semantics { heading() }, color = Violet, style = TopoMeta)
         if (generating) {
             // Expose one stable status, not a new accessible text node per token.
             Box(Modifier.clearAndSetSemantics { contentDescription = "Reply in progress" }) {
@@ -317,7 +331,7 @@ private fun Exchange(turn: Turn, books: LibraryModel, notes: List<Note>?, vm: Ch
             else Text(turn.answer, style = body)
         }
         remember(turn) { turn.sourceNotice() }?.let { notice ->
-            Surface(onClick = { reading = true }, shape = RoundedCornerShape(14.dp), color = Soft,
+            Surface(onClick = { reading = true }, shape = TopoShape, color = Soft,
                 modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Mark.Book, Violet, 18)
@@ -460,7 +474,7 @@ private fun History(vm: ChatModel, books: LibraryModel) {
             singleLine = true, placeholder = { Text("Search chats and sources") },
             leadingIcon = { Glyph(Mark.Search, Quiet, 20) },
             trailingIcon = { if (query.isNotEmpty()) Action(Mark.Close, "Clear search") { query = "" } },
-            shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
+            shape = TopoShape, colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule))
         if (vm.olderChats.isNotEmpty()) Text("Search covers the chats listed.", color = Quiet, fontSize = 13.sp)
         if (projects.isNotEmpty()) ProjectFilter(projects, selected) { project = it }
         if (query.isBlank()) {

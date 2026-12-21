@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,7 +29,9 @@ val Quiet = Color(0xffadadb9)
 val Panel = Color(0xff151519)
 internal val palette = darkColorScheme(
     primary = Violet, onPrimary = Ink, background = Ink, onBackground = Paper,
-    surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel
+    surface = Ink, onSurface = Paper, onSurfaceVariant = Quiet, surfaceContainerHigh = Panel,
+    outline = Color(0xff9d9aa8), outlineVariant = Rule, surfaceVariant = Soft, primaryContainer = Color(0xff353046),
+    onPrimaryContainer = Violet
 )
 
 // Every activity draws Ink behind the bars regardless of the Android theme.
@@ -60,11 +61,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         darkSurfaceBars()
         setContent {
-            MaterialTheme(colorScheme = palette) {
+            MaterialTheme(colorScheme = palette, shapes = Shapes(small = TopoShape, medium = TopoShape,
+                large = TopoShape, extraLarge = TopoShape)) {
                 Surface(Modifier.fillMaxSize()) {
                     // The screen timeout would stop the app, and a stop pauses downloads and index builds.
                     KeepScreenOn(chat.working || books.busy)
-                    Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 22.dp)) {
+                    val margin = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 392) 16.dp else 24.dp
+                    Column(Modifier.fillMaxSize().topoContours().safeDrawingPadding().imePadding().padding(horizontal = margin)) {
                         val note = model.selected
                         val draft = model.draft
                         when {
@@ -115,7 +118,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
         if (!open) item { NotebookProblemPanel(model) }
         else if (notes.isEmpty()) {
             item {
-                Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
+                Surface(color = Panel, shape = TopoShape) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
                         Label("SAVED ON THIS PHONE")
                         Spacer(Modifier.height(14.dp))
@@ -128,7 +131,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
         } else {
             item {
                 OutlinedTextField(query, { model.query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Search notes") }, shape = RoundedCornerShape(18.dp),
+                    label = { Text("Search notes") }, shape = TopoShape,
                     trailingIcon = {
                         if (query.isNotEmpty()) TextButton(onClick = { model.query = "" }) { Text("Clear") }
                     })
@@ -144,7 +147,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
             }
             items(results, key = { it.first.id }) { (note, line) ->
                 val lines = note.text.lineSequence()
-                Surface(onClick = { model.select(note) }, color = Panel, shape = RoundedCornerShape(18.dp)) {
+                Surface(onClick = { model.select(note) }, color = Panel, shape = TopoShape) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val heading = if (note.pinned) "PINNED" else "NOTE"
                         Label("$heading  /  ${note.id}" + if (line == null) "" else "    LINE  $line")
@@ -171,7 +174,7 @@ fun ColumnScope.Notes(model: NotebookModel, notes: List<Note>, linkPlace: () -> 
 @Composable
 private fun NotebookProblemPanel(model: NotebookModel) {
     var confirm by remember { mutableStateOf(false) }
-    Surface(color = Panel, shape = RoundedCornerShape(20.dp)) {
+    Surface(color = Panel, shape = TopoShape) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Label("NOTEBOOK")
             when {
@@ -367,7 +370,7 @@ private fun ColumnScope.Reader(model: NotebookModel, note: Note) {
         contentPadding = PaddingValues(vertical = 16.dp)) {
         itemsIndexed(lines) { index, text ->
             val selected = index + 1 == match
-            Row(Modifier.fillMaxWidth().background(if (selected) Violet else Ink, RoundedCornerShape(10.dp)).padding(12.dp)) {
+            Row(Modifier.fillMaxWidth().background(if (selected) Violet else Ink, TopoShape).padding(12.dp)) {
                 Text((index + 1).toString(), Modifier.widthIn(min = 36.dp), color = if (selected) Ink else Quiet)
                 Text(text, color = if (selected) Ink else Paper, style = MaterialTheme.typography.bodyLarge)
             }
