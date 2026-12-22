@@ -56,7 +56,9 @@ internal suspend fun Turn.checkedSources(context: android.content.Context, proje
         val root = context.noBackupFilesDir
         val store = project.takeIf { it.isNotEmpty() }?.let { ProjectSources(root, it) }
         val selection = store?.load()
-        val packet = verifyReuse(project, selection, sources) { citation ->
+        // A project searches only its chosen files, and scans cannot be among them.
+        val scans = if (project.isEmpty()) context.scanStore().cited(links) else emptyList()
+        val packet = verifyReuse(project, selection, sources + scans) { citation ->
             citation.openPdf(PdfShelf(File(root, "pdf-v1")).books()) { book, page ->
                 requestPdf(context, book, page)
             }.original

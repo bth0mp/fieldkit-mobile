@@ -141,6 +141,12 @@ internal fun ScanPage.matches(query: String): List<IntRange> {
     }
 }
 
+// What Ask attaches. A match brings the text around it, never only the searched words.
+internal fun ScanEntry.passage(query: String, index: Int): Passage = document.let { doc ->
+    if (query.isNotBlank()) findInText(doc, query).at(index).passage
+    else page.matches(query)[index].let { doc.slice(doc.title, it.first, it.last + 1) }
+}
+
 internal data class ScanPdf(val name: String, val number: Int, val digest: String) {
     init { require(number > 0 && '/' !in name && '\\' !in name && name !in listOf(".", "..")) }
     // An empty name denotes a one-page snapshot, not a live link to a picker URI.
@@ -220,6 +226,9 @@ internal class ScanStore(private val root: File, private val books: File = File(
     }
     fun find(key: String): ScanEntry? = folders().singleOrNull { fingerprint("scan:${it.name}") == key }
         ?.let { dir -> read(dir) { it.name.isNotEmpty() && !it.current(books) } }
+    // Scans are not among the Library files, so a check of saved citations looks them up here.
+    fun cited(links: List<SourceLink>): List<ShelfSource> = links.map { it.key }.distinct()
+        .mapNotNull { key -> runCatching { find(key) }.getOrNull()?.source }
     fun restore(): ScanEntry? = if (File(draft, "record").exists()) read(draft) { false } else null
     fun discard() { check(draft.deleteRecursively()) }
     fun remove(entry: ScanEntry) {

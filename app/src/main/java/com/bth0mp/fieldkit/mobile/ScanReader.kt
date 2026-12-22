@@ -118,16 +118,21 @@ internal fun ColumnScope.ScanReader(session: ScanSession, entry: ScanEntry, atta
             TextButton({ index++ }, enabled = index < ranges.lastIndex) { Text("Next") }
         }
         val range = ranges[index]
-        val passage = doc.slice(doc.title, range.first, range.last + 1)
-        val boxes = remember(passage) { entry.regions(Citation(passage.links.single(), passage.body)) }
-        ScanPicture(bitmap, boxes, "Saved scan · selected passage highlighted")
+        val passage = remember(entry, query, index) { entry.passage(query, index) }
+        // The picture marks only the match, not the text around it.
+        val boxes = remember(doc, range) {
+            val match = doc.slice(doc.title, range.first, range.last + 1)
+            entry.regions(Citation(match.links.single(), match.body))
+        }
+        ScanPicture(bitmap, boxes, if (query.isBlank()) "Saved scan · selected passage highlighted" else "Saved scan · match highlighted")
         SelectionContainer { Text(passage.body) }
         Text("Only the text above will be attached. No image or automatic send.", color = Quiet)
         Button({ session.message = ask(passage).orEmpty() }) {
             Text(when { attaching -> "Attach passage"; query.isNotBlank() -> "Ask about this match"; else -> "Ask this page" })
         }
         TextButton({ details = !details }) { Text(if (details) "Hide recognition and edits" else "Show recognition and edits") }
-        if (details) entry.page.lines.filter { it.box in boxes }.forEach { line ->
+        val attached = remember(entry, passage) { entry.regions(Citation(passage.links.single(), passage.body)) }
+        if (details) entry.page.lines.filter { it.box in attached }.forEach { line ->
             Text(if (line.unclear) "Unclear · not indexed as read: ${line.raw}" else "Original text: ${line.raw}", color = Quiet)
             line.edit?.let { Text("Edit: $it") }
         }

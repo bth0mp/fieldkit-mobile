@@ -176,6 +176,26 @@ class ScanPageTest {
         assertNull(restarted.find(citation.link.key))
     }
 
+    @Test fun aMatchBringsTheTextAroundItAndOpensAsACitation() {
+        val entry = ScanStore(temp.root).save(page().copy(lines = lines.map { it.copy(checked = true) }), image)
+        val passage = entry.passage("valve", 0)
+        assertTrue(passage.body.contains("at 8O psi"))
+        assertEquals(listOf(first, second), entry.regions(Citation(passage.links.single(), passage.body)))
+        assertEquals(entry.document.body, entry.passage("", 0).body)
+    }
+
+    @Test fun savedScanAnswersCanBeReusedUntilTheScanIsRemoved() {
+        val store = ScanStore(temp.root)
+        val entry = store.save(page().copy(lines = lines.map { it.copy(checked = true) }), image)
+        val turn = entry.passage("valve", 0).snapshot("Which valve?", "")
+        fun reuse() = kotlinx.coroutines.runBlocking {
+            turn.verifyReuse("", null, store.cited(turn.links)) { error("not PDF") }
+        }
+        assertEquals(turn.excerpt, reuse()!!.body)
+        store.remove(entry)
+        assertNull(reuse())
+    }
+
     @Test fun invalidBlockPipeAndOverlongTextFailClosed() {
         fun block(count: Int, right: Int, text: String): List<ScanLine> {
             val bytes = java.io.ByteArrayOutputStream()
