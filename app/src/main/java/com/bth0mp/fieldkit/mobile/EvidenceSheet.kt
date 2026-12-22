@@ -17,16 +17,20 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                           close: () -> Unit, selection: FileSelection? = null,
                           savePassages: ((Passage) -> Unit)? = null, ask: (Passage) -> Unit) {
     var includeNotes by remember(selection) { mutableStateOf(false) }
-    val files = remember(books.files, books.linked) { books.sources() }
+    val pdfs = books.pdfText.sources
+    // A project searches only its chosen files, and PDFs cannot be among them.
+    val files = remember(books.files, books.linked, pdfs) { books.sources() + if (selection == null) pdfs else emptyList() }
+    val unsearched = if (selection == null) books.pdfText.unsearched else 0
     val parts = remember(question) { questionParts(question) }
     var query by remember(question, selection) { mutableStateOf(question) }
     // A new scope cancels the previous scan and immediately removes its choices.
-    key(query, files, includeNotes, notes, selection) {
+    key(query, files, includeNotes, notes, selection, unsearched) {
         val result by produceState<Evidence?>(null) {
             value = withContext(Dispatchers.IO) {
                 try {
                     if (selection != null) selection.search(query, files) { ensureActive() }
                     else retrieve(query, localSources(notes, includeNotes) + files) { ensureActive() }
+                        .let { if (unsearched > 0) it.copy(limited = true) else it }
                 } catch (e: CancellationException) { throw e }
                 catch (_: OutOfMemoryError) { Evidence(emptyList(), 1, true) }
             }
@@ -65,10 +69,11 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                     }
                     // Ask project files searches the selected files only, so it says nothing about notes.
                     noteSourcesNotice(notes, selection == null)?.let { Text(it, color = Quiet) }
+                    unsearchedNotice(books.pdfText.supported, unsearched)?.let { Text(it, color = Quiet) }
                     when {
                         found == null -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Searching guides, files and Kiwix archives…")
+                            Text("Searching guides, files, PDFs and Kiwix archives…")
                         }
                         selection != null && found.unavailable > 0 -> {
                             Text("Search stopped. A project file changed or couldn’t be read. Check access and save the versions you want to use.", color = Violet)
@@ -79,7 +84,13 @@ internal fun EvidenceSheet(question: String, books: LibraryModel, notes: List<No
                                 found.suggestions.isNotEmpty() -> "No strong match"
                                 else -> "Not found in the selected material"
                             }, fontWeight = FontWeight.SemiBold)
-                            Text("Try fewer words or index article text in Library. Unindexed archives use titles first. Nothing was sent to the model.")
+                            val closest = found.suggestions.firstOrNull { !it.contents }
+                            val shorter = remember(found, query) { shorterQuestion(query, closest) }
+                            if (shorter != null && closest != null) {
+                                val absent = missingQuestionWords(query, listOf(closest.body))
+                                Text("The closest passage does not say: ${absent.joinToString()}.")
+                                OutlinedButton({ query = shorter }, Modifier.fillMaxWidth()) { Text("Search only: $shorter") }
+                            } else Text("Try fewer words or index article text in Library. Unindexed archives use titles first. Nothing was sent to the model.")
                         }
                         else -> {
                             Text("Choose passages to save with this chat. A topic match may just point to another article. Review the exact text below.", color = Quiet)

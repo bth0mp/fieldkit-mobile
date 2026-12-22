@@ -14,7 +14,7 @@ class RuntimeFixturesTest {
     private fun fixtures(block: (LocalModel, File) -> Unit) {
         val source = System.getenv("FIELDKIT_GGUF_FIXTURES")
         org.junit.Assume.assumeNotNull(source)
-        assertEquals(5, ggufChat.size)
+        assertEquals(4, ggufChat.size)
         for (model in ggufChat.sortedBy { it.size }) {
             val file = File(source, model.file).copyTo(model.location(folder.root))
             try { block(model, folder.root) } finally { file.delete() }

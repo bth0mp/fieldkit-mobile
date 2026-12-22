@@ -10,6 +10,23 @@ class ClaimCheckTest {
         excerpt = "[1] $first\n\n[2] $second", sourceCount = 2,
         links = listOf(first, second).map { SourceLink("a", fingerprint(it), 0, it.length) })
 
+    @Test fun anUncitedPartPointsToThePassageWithTheSameWords() {
+        val beacon = "The Nerafjord beacon flashes violet at noon. It uses 47 lanterns."
+        fun same(answer: String) = Turn("What color?", answer, "local", excerpt = beacon, sourceCount = 1).claimCheck()!!.parts.map { it.sameWording }
+        assertEquals(listOf(setOf(1)), same("The Nerafjord beacon flashes violet at noon."))
+        val wrapped = "Do not use hot gaso-\r\nline stoves in the\r\nfuel shed. Store drums outside."
+        val answer = Turn("Stoves?", "Use gasoline stoves in the fuel shed.", "local", excerpt = wrapped, sourceCount = 1)
+        assertTrue("a warning that spans two lines", "“not”" in answer.sourceNotice()!!)
+        assertEquals(emptySet<Int>(), answer.claimCheck()!!.parts.single().sameWording)
+        assertEquals(setOf(1), answer.copy(answer = "Do not use gasoline stoves in the fuel shed.").claimCheck()!!.parts.single().sameWording)
+        assertEquals("another word", listOf(emptySet<Int>()), same("The Nerafjord beacon flashes green at noon."))
+        assertEquals("a dropped or added denial", listOf(emptySet<Int>()), same("The Nerafjord beacon never flashes violet at noon."))
+        assertEquals("another number", listOf(emptySet<Int>()), same("The Nerafjord beacon uses 48 lanterns."))
+        assertEquals("words from two sentences", listOf(emptySet<Int>()), same("The Nerafjord beacon uses violet lanterns."))
+        assertEquals("too few words to say anything", listOf(emptySet<Int>()), same("It flashes."))
+        assertEquals("a cited part has its own check", listOf(emptySet<Int>()), same("The Nerafjord beacon flashes violet at noon [1]."))
+    }
+
     @Test fun compareOnlyWithinEachStatementAndKeepUntrustedPassageBoundaries() {
         val check = requireNotNull(bundle.claimCheck())
         assertEquals(listOf(first, second), check.passages)

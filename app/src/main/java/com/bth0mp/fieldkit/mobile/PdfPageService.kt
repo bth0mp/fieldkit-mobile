@@ -32,7 +32,10 @@ class PdfPageService : Service() {
                 DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(pipe).buffered()).use { out ->
                     @Suppress("DEPRECATION")
                     checkNotNull(data.getParcelable<ParcelFileDescriptor>("input")).use { input ->
-                        PdfRenderer(input).use { send(it, message.arg1, data.getString("find"), data.getInt("edge", PDF_EDGE), out) }
+                        PdfRenderer(input).use {
+                            if (data.getBoolean("text")) sendText(it, message.arg1, out)
+                            else send(it, message.arg1, data.getString("find"), data.getInt("edge", PDF_EDGE), out)
+                        }
                     }
                 }
             }
@@ -44,6 +47,22 @@ class PdfPageService : Service() {
     override fun onDestroy() {
         worker.quitSafely()
         super.onDestroy()
+    }
+
+    // The text of one group of pages, without drawing them. It has to equal what send gives for the same page:
+    // a citation made from it is checked against that. A page whose text cannot be read counts as blank there too.
+    private fun sendText(pdf: PdfRenderer, number: Int, out: DataOutputStream) {
+        if (Build.VERSION.SDK_INT < 35) error("No text API")
+        val range = pdfRange(number, pdf.pageCount)
+        out.writeInt(pdf.pageCount)
+        out.writeInt(range.count())
+        for (p in range) pdf.openPage(p - 1).use { page ->
+            out.writeInt(page.width)
+            out.writeInt(page.height)
+            val text = try { pdfText(page.textContents.asSequence().map { it.text }) } catch (_: Exception) { null }
+            out.writeUTF(text.orEmpty())
+            out.writeBoolean(text == null)
+        }
     }
 
     private fun send(pdf: PdfRenderer, number: Int, query: String?, edge: Int, out: DataOutputStream) {
@@ -133,7 +152,8 @@ private class PagePipe(fd: ParcelFileDescriptor, private val job: Job) : ParcelF
     }
 }
 
-internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null, edge: Int = PDF_EDGE): PdfResult =
+// Binds the isolated process, hands it the file and a pipe, and reads one answer.
+private suspend fun <T> askPdf(context: Context, book: PdfBook, number: Int, extra: Bundle.() -> Unit, read: (DataInputStream) -> T): T =
     withContext(Dispatchers.IO) {
         withTimeout(20000) {
             val bound = CompletableDeferred<IBinder>()
@@ -144,42 +164,49 @@ internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, qu
             try {
                 check(context.bindService(Intent(context, PdfPageService::class.java), connection, Context.BIND_AUTO_CREATE))
                 val remote = Messenger(bound.await())
-                val (read, write) = ParcelFileDescriptor.createPipe()
-                read.use {
-                    write.use {
+                val (input, output) = ParcelFileDescriptor.createPipe()
+                input.use {
+                    output.use {
                         ParcelFileDescriptor.open(book.file, ParcelFileDescriptor.MODE_READ_ONLY).use { file ->
                             remote.send(Message.obtain().apply {
                                 arg1 = number
                                 data = Bundle().apply {
                                     putParcelable("input", file)
-                                    putParcelable("pipe", write)
-                                    putString("find", query)
-                                    putInt("edge", edge)
+                                    putParcelable("pipe", output)
+                                    extra()
                                 }
                             })
                         }
                     }
-                    DataInputStream(PagePipe(read, coroutineContext.job).buffered()).use { input ->
-                        val count = input.readInt()
-                        val range = pdfRange(number, count)
-                        if (query != null) {
-                            PdfResult(count, hits = input.pdfHits(range))
-                        } else {
-                            val pageWidth = input.readInt().also { require(it in 1..PDF_POINTS) }
-                            val pageHeight = input.readInt().also { require(it in 1..PDF_POINTS) }
-                            val (w, h, pixels) = input.pdfPixels()
-                            val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
-                            val image = createBitmap(w, h)
-                            image.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-                            val hash = if (text.isBlank()) "" else {
-                                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(pixels)
-                                "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
-                            }
-                            val blocks = input.scanBlocks(w, h)
-                            PdfResult(count, image, text, renderHash = hash, blocks = blocks, pageWidth = pageWidth, pageHeight = pageHeight)
-                        }
-                    }
+                    DataInputStream(PagePipe(input, coroutineContext.job).buffered()).use(read)
                 }
             } finally { context.unbindService(connection) }
+        }
+    }
+
+internal suspend fun requestPdfText(context: Context, book: PdfBook, number: Int): PdfTextBatch =
+    askPdf(context, book, number, { putBoolean("text", true) }) { input ->
+        val count = input.readInt()
+        PdfTextBatch(count, input.pdfTexts(pdfRange(number, count)))
+    }
+
+internal suspend fun requestPdf(context: Context, book: PdfBook, number: Int, query: String? = null, edge: Int = PDF_EDGE): PdfResult =
+    askPdf(context, book, number, { putString("find", query); putInt("edge", edge) }) { input ->
+        val count = input.readInt()
+        val range = pdfRange(number, count)
+        if (query != null) PdfResult(count, hits = input.pdfHits(range))
+        else {
+            val pageWidth = input.readInt().also { require(it in 1..PDF_POINTS) }
+            val pageHeight = input.readInt().also { require(it in 1..PDF_POINTS) }
+            val (w, h, pixels) = input.pdfPixels()
+            val text = input.readUTF().also { require(it.length <= PDF_TEXT) }
+            val image = createBitmap(w, h)
+            image.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+            val hash = if (text.isBlank()) "" else {
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(pixels)
+                "$w:$h:${java.math.BigInteger(1, digest).toString(16)}"
+            }
+            val blocks = input.scanBlocks(w, h)
+            PdfResult(count, image, text, renderHash = hash, blocks = blocks, pageWidth = pageWidth, pageHeight = pageHeight)
         }
     }

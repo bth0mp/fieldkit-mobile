@@ -9,7 +9,6 @@ internal val snapshots = mapOf(
     "ggml-org/SmolVLM-256M-Instruct-GGUF" to Popularity(62045, 21, 0, "2025-04-21"),
     "bartowski/SmolLM2-360M-Instruct-GGUF" to Popularity(42167, 8, 0, "2024-10-31"),
     "Qwen/Qwen2.5-1.5B-Instruct-GGUF" to Popularity(1281782, 234, 2, "2024-09-17"),
-    "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF" to Popularity(67958, 40, 0, "2024-11-09"),
     "Qwen/Qwen2.5-0.5B-Instruct-GGUF" to Popularity(856715, 174, 1, "2024-09-17"),
     "bartowski/SmolLM2-135M-Instruct-GGUF" to Popularity(212878, 25, 1, "2024-10-31"),
     "litert-community/SmolLM2-135M-Instruct" to Popularity(3325, 4, 0, "2026-05-06"),

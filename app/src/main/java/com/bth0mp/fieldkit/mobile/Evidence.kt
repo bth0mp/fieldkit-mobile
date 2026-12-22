@@ -6,9 +6,14 @@ import java.util.concurrent.CancellationException
 // the wording checks can only say that something is absent, not that the rest is right.
 private val sourceMarker = Regex("""\[([0-9]+)]""")
 private val denial = Regex("""(?i)\b(?:never|not|no|cannot|avoid)\b|n['’]t\b""")
+private val figure = Regex("[0-9]+(?:[.,:][0-9]+)*")
 private val sentenceEnd = Regex("""(?<=[.!?])\s+|\n+""")
 private val common = ("they them their then than also into have has had will may might must not no never cannot avoid " +
     "but or as so such some any each very more most only just these those he she we our his her").split(' ').toSet()
+
+// Text from a PDF breaks lines in the middle of a sentence. A line that starts in lower case goes on from the last one.
+private val wrapped = Regex("""\s*\r?\n\s*(?=\p{Ll})""")
+private fun flowed(text: String) = wrapped.replace(joinSplitWords(text), " ")
 
 private fun contentWords(text: String) = words.findAll(text.lowercase()).map { it.value }
     .filter { word -> word.length >= 3 && word !in filler && word !in common && word.all { it.isLetter() } }
@@ -17,7 +22,7 @@ private fun contentWords(text: String) = words.findAll(text.lowercase()).map { i
 // A "never" or "not" in the passage, next to words the answer repeats without one.
 private fun droppedDenial(answer: String, passage: String): String? {
     val replies = sentenceEnd.split(answer).map { it to contentWords(it) }
-    for (sentence in sentenceEnd.split(passage)) {
+    for (sentence in sentenceEnd.split(flowed(passage))) {
         val found = denial.find(sentence)?.value?.lowercase() ?: continue
         val subject = contentWords(sentence)
         if (subject.size < 2) continue
@@ -26,6 +31,18 @@ private fun droppedDenial(answer: String, passage: String): String? {
         if (about.isNotEmpty() && about.none { denial.containsMatchIn(it.first) }) return if (found.all { it.isLetter() }) found else "not"
     }
     return null
+}
+
+// One sentence of the passage holds every main word and number of this text, and both or neither say "not".
+internal fun sameWording(text: String, passage: String): Boolean {
+    val said = contentWords(text)
+    if (said.size < 3) return false
+    val figures = figure.findAll(text).map { it.value }.toSet()
+    val denied = denial.containsMatchIn(text)
+    return sentenceEnd.split(flowed(passage)).any { sentence ->
+        denial.containsMatchIn(sentence) == denied && contentWords(sentence).containsAll(said) &&
+            figure.findAll(sentence).map { it.value }.toSet().containsAll(figures)
+    }
 }
 
 internal fun Turn.sourceNotice(): String? {
@@ -74,9 +91,51 @@ private val words = Regex("[\\p{L}\\p{N}]+")
 // "Without" and "not" decide that a question is negated (see negation). They are not words to look for.
 private val filler = ("a an the is was were be been are am do does did has have had will shall i my its me can could would should " +
     "of at from and to on for by in with about what how when where why who which this that it " +
-    "give tell please explain use used using you your during if there without not never cannot").split(' ').toSet()
+    "give tell please explain use used using you your during if there without not never cannot much many").split(' ').toSet()
+
+// Calls back with the start and end of each word, exactly as the `words` pattern finds them.
+internal inline fun forEachWord(text: String, word: (Int, Int) -> Unit) {
+    var i = 0
+    while (i < text.length) {
+        val from = i
+        while (i < text.length) {
+            val size = wordPart(text, i)
+            if (size == 0) break
+            i += size
+        }
+        if (i > from) word(from, i) else i++
+    }
+}
+
+// How many chars the letter or number at this place takes. 0 when it is neither.
+internal fun wordPart(text: String, at: Int): Int {
+    val c = text[at]
+    if (c < '\u0080') return if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9') 1 else 0
+    val point = text.codePointAt(at)
+    return when (Character.getType(point).toByte()) {
+        Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER,
+        Character.OTHER_LETTER, Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> Character.charCount(point)
+        else -> 0
+    }
+}
 
 internal fun indexWords(text: String) = words.findAll(text).map { stem(it.value.lowercase()) }
+
+// PDF text keeps the hyphen of a word split at the end of a line. The end of its second half, or -1.
+// The two halves also count as words: "drop-" and "inlet" may be a compound that broke there.
+private fun splitWordEnd(text: String, end: Int): Int {
+    if (end >= text.length || text[end] != '-') return -1
+    var i = end + 1
+    while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+    if (i < text.length && text[i] == '\r') i++
+    if (i >= text.length || text[i] != '\n') return -1
+    while (i < text.length && text[i].isWhitespace()) i++
+    val from = i
+    while (i < text.length) { val size = wordPart(text, i); if (size == 0) break; i += size }
+    return if (i > from) i else -1
+}
+private val lineHyphen = Regex("""-[ \t]*\r?\n\s*""")
+private fun joinSplitWords(text: String) = if ("-" in text) lineHyphen.replace(text, "") else text
 
 private fun stem(word: String): String = when {
     word.length >= 6 && word.endsWith("sses") -> word.dropLast(2)
@@ -151,7 +210,18 @@ private val generic = ("make made build built create produce prepare perform get
     "need want find found work best good way ways kind").split(' ').map { root(stem(it)) }.toSet()
 
 // Every word a passage can be scored on, and the ones it must hold to be offered as evidence.
-private class Terms(val all: Set<String>, val required: Set<String>)
+private class Terms(val all: Set<String>, val required: Set<String>) {
+    // root changes at most the last letter of what it keeps ("dried" is "dry", "smoking" is "smoke"), so a word with
+    // this root starts with the rest of it. That is enough to pass over most text without looking at each word.
+    private val starts = required.map { if (it.length > 1) it.dropLast(1) else it }
+    private val initials = all.map { it[0] }.toSet()
+
+    fun mayStart(c: Char) = c.lowercaseChar() in initials
+    fun mayHold(body: String): Boolean {
+        val text = body.lowercase()
+        return starts.any(text::contains) || joinSplitWords(text).let { joined -> joined !== text && starts.any(joined::contains) }
+    }
+}
 
 private fun terms(tokens: Set<String>): Terms {
     val all = tokens.map(::root).toSet()
@@ -171,6 +241,13 @@ internal fun titleTerms(title: String) = words.findAll(title.substringBefore(" �
 // They can contain every query word without providing an explanatory passage.
 private val endMatter = Regex("(?im)^[ \\t]*(?:see also|references|external links|bibliography)[ \\t]*$")
 private val dependencies = Regex("(?im)^dependencies$")
+
+// A contents page or list of figures names every subject and explains none. Dot leaders and a run of captions
+// mark one. Lines that end in a number do not: a table of values has those, and it can be the answer.
+private val leader = Regex("""\.{4,}|(?:\. ){4,}|…{2,}""")
+private val caption = Regex("""(?im)^\s*(?:figure|table|exhibit)\s+\w+""")
+internal fun listing(body: String) = leader.findAll(body).take(5).count() == 5 ||
+    caption.findAll(body).map { it.value.trim().lowercase() }.distinct().take(8).count() == 8
 
 private fun contentLimit(body: String): Int {
     val end = endMatter.find(body)?.range?.first ?: body.length
@@ -195,14 +272,11 @@ private fun excerpt(document: Passage, terms: Terms, checkActive: () -> Unit, bu
     var from = 0
     var to = 0
     var n = 0
-    for (word in words.findAll(body)) {
-        if (n++ % 256 == 0) checkActive()
-        val term = root(stem(word.value.lowercase()))
-        if (term !in terms.all) continue
-        val end = word.range.last + 1
-        last[term] = word.range.first
+    fun found(term: String, first: Int, end: Int) {
+        if (term !in terms.all) return
+        last[term] = first
         last.entries.removeAll { end - it.value > minOf(940, width) }
-        if (last.isEmpty()) continue
+        if (last.isEmpty()) return
         val start = last.values.min()
         val held = last.keys.count { it in required }
         val ordered = held == required.size && adjacent.all { (a, b) -> last.getValue(a) < last.getValue(b) }
@@ -215,7 +289,15 @@ private fun excerpt(document: Passage, terms: Terms, checkActive: () -> Unit, bu
             from = start
             to = end
         }
-        if (terms.all.size == 1) break
+    }
+    forEachWord(body) { first, end ->
+        if (n++ % 256 == 0) checkActive()
+        // One word to find: its first place is as good as any other.
+        if (best >= 0 && terms.all.size == 1) return@forEachWord
+        if (!terms.mayStart(body[first])) return@forEachWord
+        found(root(stem(body.substring(first, end).lowercase())), first, end)
+        val whole = splitWordEnd(body, end)
+        if (whole > 0) found(root(stem(joinSplitWords(body.substring(first, whole)).lowercase())), first, whole)
     }
     if (covered == 0 || (budget < 950 && covered < required.size)) return null
     var start = ((from + to - width) / 2).coerceIn(0, (body.length - width).coerceAtLeast(0))
@@ -255,10 +337,25 @@ internal fun sourcePrompt(source: Passage?, question: String): String {
 // The specific words of the question that no passage holds, in any of the forms retrieval accepts.
 // Generic words are reported only when the question has nothing else.
 internal fun missingQuestionWords(question: String, passages: List<String>): List<String> {
-    val present = passages.asSequence().flatMap { indexWords(it) }.map(::root).toSet()
+    val present = passages.asSequence().flatMap { indexWords(it) + indexWords(joinSplitWords(it)) }.map(::root).toSet()
     val asked = plainWords(question).filterNot { it in filler }.distinct()
     val specific = asked.filterNot { root(stem(it)) in generic }.ifEmpty { asked }
     return specific.filterNot { root(stem(it)) in present }.take(5)
+}
+
+// Only one word may be dropped: with two gone, the search could lose what the question is about.
+// The words of a missed question that the closest passage does hold, as a search the user can choose to run.
+// Null unless that search is certain to make the passage selectable. The dropped words stay reported as missing.
+internal fun shorterQuestion(question: String, closest: Passage?): String? {
+    // A shorter search would find a contents page again, and that is never evidence.
+    if (closest == null || closest.contents || negation.containsMatchIn(question)) return null
+    val present = (indexWords(closest.body) + indexWords(joinSplitWords(closest.body))).map(::root).toSet()
+    val asked = plainWords(question).filterNot { it in filler || root(stem(it)) in generic }.distinct()
+    val kept = asked.filter { root(stem(it)) in present }
+    if (kept.size < 2 || kept.size != asked.size - 1) return null
+    val shorter = kept.joinToString(" ")
+    val body = ShelfSource(closest.title, text = { closest.body })
+    return shorter.takeIf { retrieve(it, listOf(body)).matches.isNotEmpty() }
 }
 
 private fun questionTerms(question: String) = terms(questionTokens(question))
@@ -313,12 +410,13 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     // Kept apart from the three weak candidates: others that hold more of the question's words must not push it out.
     var namedWeak: Candidate? = null
     fun consider(document: Passage) {
-        val candidate = excerpt(document, terms, checkActive) ?: return
+        val contents = document.links.singleOrNull()?.pdfPage != null && listing(document.body)
+        val candidate = excerpt(if (contents) document.copy(contents = true) else document, terms, checkActive) ?: return
         // For mechanism questions a passing mention in an unrelated article is weak.
         val incidental = document.links.singleOrNull()?.edition?.isNotEmpty() == true &&
             question.trimEnd('?', ' ').endsWith(" work", true) && "work" !in tokens &&
             titleTerms(document.title).none { it in terms.all }
-        val ranked = if (candidate.complete && !negative && !incidental) best else weak
+        val ranked = if (candidate.complete && !negative && !incidental && !contents) best else weak
         if (ranked === weak && candidate.named && namedWeak.let { it == null || ranking.compare(candidate, it) < 0 }) namedWeak = candidate
         ranked.add(candidate)
         ranked.sortWith(ranking)
@@ -327,6 +425,11 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     for (source in sources) {
         checkActive()
         try {
+            if (source.pages != null) {
+                if (source.unread > 0) limited = true
+                source.pages.invoke({ body -> checkActive(); terms.mayHold(body) }, ::consider)
+                continue
+            }
             val archive = source.archive?.invoke()
             if (archive == null) {
                 consider(source.document(source.name, requireNotNull(source.text).invoke()))

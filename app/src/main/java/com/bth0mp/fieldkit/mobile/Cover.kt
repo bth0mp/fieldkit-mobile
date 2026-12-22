@@ -23,6 +23,13 @@ import androidx.compose.ui.unit.dp
 internal fun runFire(visible: Boolean, foreground: Boolean, reduced: Boolean, battery: Boolean, scale: Float) =
     visible && foreground && !reduced && !battery && scale > 0f
 
+// Counts touches and key presses, so the fire knows that someone is here. MainActivity reports them.
+internal object Attention {
+    var count by mutableIntStateOf(0)
+        private set
+    fun touched() { count++ }
+}
+
 @Composable
 fun Campfire(paused: Boolean, reduced: Boolean = false) {
     val pit = ImageBitmap.imageResource(R.drawable.hearth_pit)
@@ -33,12 +40,14 @@ fun Campfire(paused: Boolean, reduced: Boolean = false) {
     val foreground = lifecycle == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val clock = remember { mutableLongStateOf(0L) }
-    if (runFire(visible, foreground, reduced, paused, scale)) LaunchedEffect(scale) {
+    if (runFire(visible, foreground, reduced, paused, scale)) LaunchedEffect(scale, Attention.count) {
         // Sample elapsed time, not frame count. Skip missed deadlines instead of catching up.
         val start = withFrameNanos { it }
         val phase = clock.longValue
         while (true) {
             val elapsed = withFrameNanos { it } - start
+            // The flame stays as it is until the next touch starts it again from this phase.
+            if (fireResting(elapsed)) break
             clock.longValue = (phase + (elapsed / 1_000_000.0 / scale).toLong()) % Hearth.PERIOD_MS
             delay(fireDelayMillis(elapsed))
         }

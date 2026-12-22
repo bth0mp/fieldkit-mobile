@@ -106,6 +106,13 @@ class ReadingTest {
         for (time in 0L..4_000_000_000L step 1_000_000L) assertTrue(fireDelayMillis(time) in 1L..33L)
     }
 
+    @Test fun theFireRestsAfterTwentySecondsWithoutATouch() {
+        assertFalse(fireResting(0L))
+        assertFalse(fireResting(19_999_999_999L))
+        assertTrue(fireResting(20_000_000_000L))
+        assertTrue(fireResting(Long.MAX_VALUE))
+    }
+
     @Test fun appearanceDefaultsAndRestoredPreferences() {
         assertEquals(Appearance(false, false, true), Appearance.load(emptyMap<String, Any>()))
         assertEquals(Appearance(true, true, false), Appearance.load(mapOf(

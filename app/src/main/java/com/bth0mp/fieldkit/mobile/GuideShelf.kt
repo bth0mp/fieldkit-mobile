@@ -2,6 +2,8 @@ package com.bth0mp.fieldkit.mobile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +47,7 @@ internal fun ColumnScope.GuideShelf(downloads: GuideDownloads, query: String, se
                 }
             }
             Text(if (results.size == 1) "1 guide" else "${results.size} guides", color = Quiet, fontSize = 13.sp)
+            DownloadAll(downloads, results)
             if (results.isEmpty() && guides.isNotEmpty()) {
                 Text("No guides match. Try fewer words.")
                 TextButton({ setQuery(""); setCategory(null) }) { Text("Show all guides") }
@@ -52,6 +55,28 @@ internal fun ColumnScope.GuideShelf(downloads: GuideDownloads, query: String, se
         }
         items(results, key = { it.id }) { guide -> GuideRow(downloads, guide, read) }
     }
+}
+
+// For the guides on show: everything, one category or a search.
+@Composable
+private fun DownloadAll(downloads: GuideDownloads, results: List<Guide>) {
+    var asking by remember { mutableStateOf(false) }
+    val missing = results.filter { it.id !in downloads.onPhone }
+    val size = megabyteLabel(missing.sumOf { it.bytes })
+    if (downloads.batch > 0 && downloads.current != null) {
+        Text("Guide ${downloads.batch - downloads.queue.size} of ${downloads.batch} · ${downloads.current?.title}", color = Violet)
+        TextButton(downloads::pause, Modifier.heightIn(min = 48.dp), enabled = !downloads.pausing) { Text("Pause all") }
+    } else if (missing.size > 1) OutlinedButton({ asking = true }, Modifier.padding(vertical = 8.dp).heightIn(min = 48.dp), enabled = downloads.current == null) {
+        Text("Download all ${missing.size} · $size")
+    }
+    if (asking) AlertDialog(onDismissRequest = { asking = false }, title = { Text("Download ${missing.size} guides?") },
+        text = {
+            Text("$size in total, one at a time while Fieldkit is on screen. Contacts: " +
+                "${missing.map { it.host }.distinct().joinToString(limit = 6)}. Leaving the app pauses the download.",
+                Modifier.verticalScroll(rememberScrollState()))
+        },
+        confirmButton = { TextButton({ asking = false; downloads.startAll(missing) }) { Text("Download") } },
+        dismissButton = { TextButton({ asking = false }) { Text("Cancel") } })
 }
 
 @Composable
@@ -101,7 +126,9 @@ private fun GuideAction(label: String, description: String, enabled: Boolean = t
 internal fun GuideMeteredQuestion(downloads: GuideDownloads) {
     val guide = downloads.ask ?: return
     AlertDialog(onDismissRequest = downloads::cancelMetered, title = { Text("Mobile data") },
-        text = { Text("This connection is metered, so it may cost money. ${guide.title} is ${guide.size}.") },
+        text = { Text("This connection is metered, so it may cost money. " +
+            if (downloads.queue.isEmpty()) "${guide.title} is ${guide.size}."
+            else "${downloads.queue.size + 1} guides, ${megabyteLabel(guide.bytes + downloads.queue.sumOf { it.bytes })} in total.") },
         confirmButton = { TextButton({ downloads.allowMetered() }) { Text("Download anyway") } },
         dismissButton = { TextButton(downloads::cancelMetered) { Text("Cancel") } })
 }

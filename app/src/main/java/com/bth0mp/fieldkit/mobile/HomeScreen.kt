@@ -95,7 +95,7 @@ internal fun ColumnScope.HomeScreen(chat: ChatModel, books: LibraryModel, notebo
                         go(Page.Chats); if (!chat.busy) chat.recent = true
                     }
                 }, {
-                    HomeTile("Offline library", count(books.files.size + books.linked.size, "file")) { library() }
+                    HomeTile("Offline library", count(books.files.size + books.linked.size + books.pdfText.states.size, "file")) { library() }
                 })
             }
             item {

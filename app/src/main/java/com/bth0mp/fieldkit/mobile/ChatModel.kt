@@ -27,7 +27,9 @@ data class Turn(val question: String, val answer: String, val model: String, val
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
     val title: String = "", val pinned: Boolean = false, val project: String = "", val temporary: Boolean = false)
 data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(),
-    val partialSearch: Boolean = false, val suggestionOnly: Boolean = false)
+    val partialSearch: Boolean = false, val suggestionOnly: Boolean = false,
+    // From a contents page or list of figures: it names the subject and explains nothing.
+    val contents: Boolean = false)
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir

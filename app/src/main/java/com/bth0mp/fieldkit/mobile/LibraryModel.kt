@@ -38,7 +38,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val scans = ScanSession(app, viewModelScope)
     internal val pdf = PdfReaderState(app, viewModelScope)
-    internal val downloads = GuideDownloads(app, viewModelScope)
+    // Declared before downloads, which report each new copy to it.
+    internal val pdfText = PdfTextPrep(app, viewModelScope)
+    internal val downloads = GuideDownloads(app, viewModelScope) { pdfText.start() }
     internal val home = HomeComposer()
     internal val comparison = PassageComparison()
     internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, DRAFTS_FILE)), viewModelScope)
@@ -255,6 +257,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (indexing != null && !pauseRequested) leftIndex = book
         pauseIndex()
         downloads.pauseForLeaving()
+        pdfText.pause()
     }
 
     internal fun resumeLeftIndex() {

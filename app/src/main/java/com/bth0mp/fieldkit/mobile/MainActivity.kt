@@ -46,6 +46,11 @@ class MainActivity : ComponentActivity() {
     private val maps by viewModels<MapsModel>()
     private val model by viewModels<NotebookModel>()
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        Attention.touched()
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) {
             chat.pauseForLeaving()
@@ -65,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 large = TopoShape, extraLarge = TopoShape)) {
                 Surface(Modifier.fillMaxSize()) {
                     // The screen timeout would stop the app, and a stop pauses downloads and index builds.
-                    KeepScreenOn(chat.working || books.busy || books.downloads.current != null)
+                    KeepScreenOn(chat.working || books.busy || books.downloads.current != null || books.pdfText.current != null)
                     val margin = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 392) 16.dp else 24.dp
                     Column(Modifier.fillMaxSize().topoContours().safeDrawingPadding().imePadding().padding(horizontal = margin)) {
                         val note = model.selected

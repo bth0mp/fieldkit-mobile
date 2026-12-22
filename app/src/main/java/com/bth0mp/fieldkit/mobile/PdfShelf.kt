@@ -11,6 +11,12 @@ internal data class PdfBook(val file: File, val title: String) {
 internal const val PDF_BYTES = 32L * 1024 * 1024
 internal const val PDF_BOOKS = 200
 private val pdfWriter = ReentrantLock()
+// Page text and removals take turns, so no text appears for a copy that is going. A new copy never waits for this.
+private val pdfTextWriter = ReentrantLock()
+internal fun <T> changingPdfText(change: () -> T): T {
+    pdfTextWriter.lock()
+    try { return change() } finally { pdfTextWriter.unlock() }
+}
 internal fun pdfTitle(value: String) = value.isNotBlank() && value.length <= 48 &&
     value.all { it.isLetterOrDigit() || it in " _-.()" }
 
@@ -30,10 +36,24 @@ internal class PdfShelf(private val dir: File, private val limit: Long = PDF_BYT
 
     fun remove(book: PdfBook) {
         require(book in books())
-        check(book.file.delete())
+        changingPdfText {
+            // The searchable text goes first: a copy must never leave its text behind.
+            val text = book.textFile
+            check(!text.exists() || text.delete())
+            check(book.file.delete())
+        }
     }
 
-    private fun discardIncomplete() { if (staging.exists()) check(staging.delete()) }
+    private fun discardIncomplete() {
+        if (staging.exists()) check(staging.delete())
+        // Someone is writing text now, so what is there is not left over.
+        if (!pdfTextWriter.tryLock()) return
+        try {
+            val text = File(dir, PDF_TEXT_STAGING)
+            if (text.exists()) check(text.delete())
+            dir.listFiles { file -> file.extension == PDF_TEXT_FILE }?.forEach { if (!File(dir, it.nameWithoutExtension).exists()) it.delete() }
+        } finally { pdfTextWriter.unlock() }
+    }
 
     // A caller that names the id gets the copy already saved under it, never a second one.
     fun save(title: String, input: InputStream, id: String = UUID.randomUUID().toString(),
