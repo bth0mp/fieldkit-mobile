@@ -197,6 +197,15 @@ private fun root(token: String): String {
     return token
 }
 
+// Words a question and a guide use for one thing. Only pairs that can stand in for each other in any sentence about
+// the subject: "long" is often a time, and "high" is not always a height. Checks of an answer do not use this.
+private val senses = listOf("depth deep deeper", "width wide wider", "thickness thick thicker", "hemorrhage haemorrhage bleed bleeding",
+    "cattle cow cows", "color colour", "mold mould", "fiber fibre", "aluminum aluminium", "gasoline petrol")
+    .map { group -> group.split(' ').map { root(stem(it)) }.distinct() }
+private val senseOf = senses.flatMap { group -> group.map { it to group.first() } }.toMap()
+private val formsOf = senses.associateBy { it.first() }
+private fun sense(word: String) = root(stem(word)).let { senseOf[it] ?: it }
+
 // "What's" is "what is". The letters after the apostrophe are not a word of the question.
 private val irregular = mapOf("can" to "can", "won" to "will", "shan" to "shall")
 private val shortened = Regex("""\b(can|won|shan)['’]t\b|(?<=\p{L})(?:n['’]t|['’](?:s|d|re|ve|ll|m))\b""")
@@ -213,8 +222,8 @@ private val generic = ("make made build built create produce prepare perform get
 private class Terms(val all: Set<String>, val required: Set<String>) {
     // root changes at most the last letter of what it keeps ("dried" is "dry", "smoking" is "smoke"), so a word with
     // this root starts with the rest of it. That is enough to pass over most text without looking at each word.
-    private val starts = required.map { if (it.length > 1) it.dropLast(1) else it }
-    private val initials = all.map { it[0] }.toSet()
+    private val starts = required.flatMap { formsOf[it] ?: listOf(it) }.map { if (it.length > 1) it.dropLast(1) else it }
+    private val initials = all.flatMap { formsOf[it] ?: listOf(it) }.map { it[0] }.toSet()
 
     fun mayStart(c: Char) = c.lowercaseChar() in initials
     fun mayHold(body: String): Boolean {
@@ -224,7 +233,7 @@ private class Terms(val all: Set<String>, val required: Set<String>) {
 }
 
 private fun terms(tokens: Set<String>): Terms {
-    val all = tokens.map(::root).toSet()
+    val all = tokens.map(::sense).toSet()
     return Terms(all, (all - generic).ifEmpty { all })
 }
 
@@ -235,7 +244,7 @@ private fun questionTokens(question: String): Set<String> {
 }
 
 internal fun titleTerms(title: String) = words.findAll(title.substringBefore(" · ").lowercase()).map { it.value }
-    .filterNot { it in filler }.map { root(stem(it)) }.toList()
+    .filterNot { it in filler }.map(::sense).toList()
 
 // Text extracted from HTML may end with lists of related titles or references.
 // They can contain every query word without providing an explanatory passage.
@@ -295,9 +304,9 @@ private fun excerpt(document: Passage, terms: Terms, checkActive: () -> Unit, bu
         // One word to find: its first place is as good as any other.
         if (best >= 0 && terms.all.size == 1) return@forEachWord
         if (!terms.mayStart(body[first])) return@forEachWord
-        found(root(stem(body.substring(first, end).lowercase())), first, end)
+        found(sense(body.substring(first, end).lowercase()), first, end)
         val whole = splitWordEnd(body, end)
-        if (whole > 0) found(root(stem(joinSplitWords(body.substring(first, whole)).lowercase())), first, whole)
+        if (whole > 0) found(sense(joinSplitWords(body.substring(first, whole)).lowercase()), first, whole)
     }
     if (covered == 0 || (budget < 950 && covered < required.size)) return null
     var start = ((from + to - width) / 2).coerceIn(0, (body.length - width).coerceAtLeast(0))
@@ -337,10 +346,10 @@ internal fun sourcePrompt(source: Passage?, question: String): String {
 // The specific words of the question that no passage holds, in any of the forms retrieval accepts.
 // Generic words are reported only when the question has nothing else.
 internal fun missingQuestionWords(question: String, passages: List<String>): List<String> {
-    val present = passages.asSequence().flatMap { indexWords(it) + indexWords(joinSplitWords(it)) }.map(::root).toSet()
+    val present = passages.asSequence().flatMap { indexWords(it) + indexWords(joinSplitWords(it)) }.map(::sense).toSet()
     val asked = plainWords(question).filterNot { it in filler }.distinct()
     val specific = asked.filterNot { root(stem(it)) in generic }.ifEmpty { asked }
-    return specific.filterNot { root(stem(it)) in present }.take(5)
+    return specific.filterNot { sense(it) in present }.take(5)
 }
 
 // Only one word may be dropped: with two gone, the search could lose what the question is about.
@@ -349,9 +358,9 @@ internal fun missingQuestionWords(question: String, passages: List<String>): Lis
 internal fun shorterQuestion(question: String, closest: Passage?): String? {
     // A shorter search would find a contents page again, and that is never evidence.
     if (closest == null || closest.contents || negation.containsMatchIn(question)) return null
-    val present = (indexWords(closest.body) + indexWords(joinSplitWords(closest.body))).map(::root).toSet()
+    val present = (indexWords(closest.body) + indexWords(joinSplitWords(closest.body))).map(::sense).toSet()
     val asked = plainWords(question).filterNot { it in filler || root(stem(it)) in generic }.distinct()
-    val kept = asked.filter { root(stem(it)) in present }
+    val kept = asked.filter { sense(it) in present }
     if (kept.size < 2 || kept.size != asked.size - 1) return null
     val shorter = kept.joinToString(" ")
     val body = ShelfSource(closest.title, text = { closest.body })
@@ -401,7 +410,7 @@ internal fun retrieve(question: String, sources: List<ShelfSource>, checkActive:
     val terms = terms(tokens)
     if (terms.all.isEmpty()) return Evidence(emptyList(), 0, false)
     if (terms.all.size > 32 || terms.all.any { it.length > 128 }) return Evidence(emptyList(), 0, true)
-    val specific = tokens.filterTo(linkedSetOf()) { root(it) in terms.required }
+    val specific = tokens.filterTo(linkedSetOf()) { sense(it) in terms.required }
     val negative = negation.containsMatchIn(question)
     var unavailable = 0
     var limited = false

@@ -40,7 +40,7 @@ class WordScanTest {
 
     @Test fun skippingAPageNeverHidesAMatch() {
         val words = ("dry dried drying dries smoke smoked smoking stop stopped stopping cookie cookies match matches box boxes " +
-            "glass glasses preserve preservation ash ashes water filter pump tan tanned tie tied leaf shred string x 9 ÉTÉ été")
+            "glass glasses preserve preservation ash ashes water filter pump tan tanned tie tied leaf shred string deep deeper depth cow cows cattle bleeding hemorrhage colour color x 9 ÉTÉ été")
             .split(' ')
         val random = Random(11)
         repeat(4000) {
