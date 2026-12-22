@@ -86,6 +86,7 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>?, source:
         TextButton(onClick = { model.message = null }) { Text(message, maxLines = 3) }
     }
     key(page, selected) {
+        val gps = rememberGpsReading()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when {
@@ -196,7 +197,7 @@ internal fun ColumnScope.MapsPanel(model: MapsModel, notes: List<Note>?, source:
                         if (source == "Notes") Text("Link a place · choose a saved waypoint, then a note.")
                         Text("Saved places (${book.places.size}/$MAX_PLACES) · not live")
                         if (model.area == null) Text("No map loaded. Manual measurements work offline.", color = Quiet)
-                        PlaceEntry(model, book)
+                        PlaceEntry(model, book, gps)
                     }
                     itemsIndexed(book.places) { index, saved ->
                         Surface(onClick = { selected = index }, enabled = ready, color = Panel, shape = MaterialTheme.shapes.large) {
@@ -220,7 +221,7 @@ private fun PlaceStamp(place: MapPlace) {
 }
 
 @Composable
-private fun PlaceEntry(model: MapsModel, book: MapJournal) {
+private fun PlaceEntry(model: MapsModel, book: MapJournal, gps: GpsReading) {
     val ready = !model.busy
     val canAdd = model.name.isNotBlank() && book.places.size < MAX_PLACES
     fun add(point: String, time: Long, accuracy: Float?, approximate: Boolean = false) {
@@ -235,7 +236,7 @@ private fun PlaceEntry(model: MapsModel, book: MapJournal) {
             add(model.manual, System.currentTimeMillis(), null)
         }) { Text("Save manual waypoint") }
         Text("Optional: foreground GPS for up to ${GPS_WAIT_MS / 1000} seconds. No tracking.", color = Quiet)
-        MapsLocation(ready, canAdd) { point, time, accuracy, approximate -> add(point, time, accuracy, approximate) }
+        MapsLocation(gps, ready, canAdd) { point, time, accuracy, approximate -> add(point, time, accuracy, approximate) }
         HorizontalDivider()
         Text("Distance from a manual point · true bearings, not magnetic compass readings. No sensor needed.")
         CoordinateField("From latitude, longitude", model.origin, true) { model.origin = it }

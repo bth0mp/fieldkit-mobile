@@ -47,16 +47,22 @@ internal fun saveLabel(approximate: Boolean) =
 private fun Location.usable(): Boolean = hasAccuracy() && time > 0 &&
     readingUsable(accuracy, elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime(), latitude, longitude)
 
+internal class GpsReading {
+    var requested by mutableStateOf(false)
+    var status by mutableStateOf("")
+    var left by mutableIntStateOf(0)
+    var sample by mutableStateOf<Location?>(null)
+    var approximate by mutableStateOf(false)
+    var ask: () -> Unit = {}
+}
+
+// Call this outside the scrolling list: a list item is forgotten once it scrolls off, and the wait and the
+// reading would go with it.
 @Composable
-internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Long, Float, Boolean) -> Unit) {
+internal fun rememberGpsReading(): GpsReading = remember { GpsReading() }.apply {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var requested by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(lifecycle.currentState == Lifecycle.State.RESUMED) }
-    var status by remember { mutableStateOf("") }
-    var left by remember { mutableIntStateOf(0) }
-    var sample by remember { mutableStateOf<Location?>(null) }
-    var approximate by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[ACCESS_COARSE_LOCATION] == true || result[ACCESS_FINE_LOCATION] == true) requested = true
         else status = "Permission denied. Use manual coordinates."
@@ -123,23 +129,30 @@ internal fun MapsLocation(enabled: Boolean, canSave: Boolean, save: (String, Lon
             }
         }
     }
-    OutlinedButton(enabled = enabled || requested, onClick = {
-        if (requested) { requested = false; status = "Stopped" }
-        else {
-            sample = null
-            status = "Waiting for GPS…"
-            if (context.checkSelfPermission(ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) requested = true
-            else try { permission.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)) }
-            catch (_: RuntimeException) { status = "Cannot request location. Use manual coordinates." }
+    ask = {
+        sample = null
+        status = "Waiting for GPS…"
+        if (context.checkSelfPermission(ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) requested = true
+        else try { permission.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)) }
+        catch (_: RuntimeException) { status = "Cannot request location. Use manual coordinates." }
+    }
+}
+
+@Composable
+internal fun MapsLocation(gps: GpsReading, enabled: Boolean, canSave: Boolean,
+                          save: (String, Long, Float, Boolean) -> Unit) {
+    with(gps) {
+        OutlinedButton(enabled = enabled || requested, onClick = {
+            if (requested) { requested = false; status = "Stopped" } else ask()
+        }) { Text(if (requested) "Cancel GPS" else "Get one GPS reading") }
+        if (requested && left > 0) Text("$left s left")
+        if (status.isNotEmpty()) Text(status)
+        sample?.let { fix ->
+            Text("${positionTitle(approximate)}\n${coordinateText(fix.latitude, fix.longitude, approximate)} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
+            Button(enabled = enabled && canSave, onClick = {
+                save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy, approximate)
+            }) { Text(saveLabel(approximate)) }
+            TextButton(onClick = { sample = null }) { Text("Dismiss snapshot") }
         }
-    }) { Text(if (requested) "Cancel GPS" else "Get one GPS reading") }
-    if (requested && left > 0) Text("$left s left")
-    if (status.isNotEmpty()) Text(status)
-    sample?.let { fix ->
-        Text("${positionTitle(approximate)}\n${coordinateText(fix.latitude, fix.longitude, approximate)} · ±${fix.accuracy} m\n${mapTimestamp(fix.time)}")
-        Button(enabled = enabled && canSave, onClick = {
-            save(coordinateText(fix.latitude, fix.longitude, approximate), fix.time, fix.accuracy, approximate)
-        }) { Text(saveLabel(approximate)) }
-        TextButton(onClick = { sample = null }) { Text("Dismiss snapshot") }
     }
 }

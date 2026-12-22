@@ -93,6 +93,12 @@ internal fun setAsideNotebook(database: File, move: (File, File) -> Unit = ::mov
     return setAsideSet(listed.asReversed(), move).asReversed()
 }
 
+// Places and chats remember notes by id. A notebook started after damaged ones were set aside numbers its notes
+// past theirs, so an old link never opens an unrelated new note.
+// ponytail: a million ids per notebook, which one notebook of up to 100 notes does not reach.
+internal fun noteIdFloor(database: File): Long =
+    1_000_000L * database.parentFile?.list().orEmpty().count { it.startsWith(database.name + ".damaged") }
+
 // Android's default handler deletes a corrupt file. This one only closes the handle and keeps every file.
 private object KeepDamaged : DatabaseErrorHandler {
     override fun onCorruption(db: SQLiteDatabase) {
@@ -108,9 +114,10 @@ internal fun vaultSourceNotes(app: Application, offset: Int): List<Note> = Store
     }
 }
 
-private class Store(app: Application) : SQLiteOpenHelper(app, NOTEBOOK_FILE, null, 4, KeepDamaged) {
+private class Store(private val app: Application) : SQLiteOpenHelper(app, NOTEBOOK_FILE, null, 4, KeepDamaged) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
+        db.execSQL("INSERT INTO sqlite_sequence (name, seq) VALUES ('notes', ${noteIdFloor(app.getDatabasePath(NOTEBOOK_FILE))})")
         addHistory(db)
         addPins(db)
         addDraft(db)

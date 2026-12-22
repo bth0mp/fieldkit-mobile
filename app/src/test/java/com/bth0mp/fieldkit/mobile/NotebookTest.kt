@@ -122,6 +122,17 @@ class NotebookTest {
         assertTrue(setAsideNotebook(database).isEmpty())
     }
 
+    @Test fun aNotebookStartedAfterADamagedOneNumbersItsNotesPastTheOldOnes() {
+        val database = File(folder.root, "notebook.db")
+        assertEquals(0L, noteIdFloor(database))
+        for (round in 1L..2L) {
+            database.writeText("damaged")
+            File(folder.root, "notebook.db-wal").writeText("journal")
+            setAsideNotebook(database)
+            assertEquals(round * 1_000_000, noteIdFloor(database))
+        }
+    }
+
     @Test fun journalFilesMoveFirstAndTheDatabaseLastAndOneSuffixIsUsedForTheSet() {
         val database = folder.newFile("notebook.db").apply { writeText("damaged") }
         for (name in listOf("notebook.db-wal", "notebook.db-shm", "notebook.db-journal")) folder.newFile(name).writeText(name)
