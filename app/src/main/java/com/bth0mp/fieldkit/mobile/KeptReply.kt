@@ -21,7 +21,9 @@ internal class IdleRelease(private val idle: Long, private val free: () -> Unit)
 
     @Synchronized fun end() {
         if (busy > 0) busy--
-        if (busy > 0 || !held) return
+        if (busy > 0) return
+        // Asked to let go during this use. The owner may have loaded after that request, so tell it again.
+        if (!held) return free()
         pending?.cancel()
         pending = object : TimerTask() {
             override fun run() = expire(this)

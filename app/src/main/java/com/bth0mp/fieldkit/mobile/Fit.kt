@@ -55,6 +55,9 @@ fun Capacity.recommended(installed: Set<String> = emptySet()) = catalog.lastOrNu
         fit(it, it.sha in installed).status == "Likely fits"
 }
 
+// First-run choices: the pick for this phone first, then the smallest download.
+internal fun firstChoices(pick: LocalModel?) = listOfNotNull(pick) + catalog.sortedBy { it.size }.filter { it != pick }
+
 fun setupOptions(pick: LocalModel?, saved: Set<String>) = (catalog + pictureModel + voiceModel)
     .filterNot { it.sha in saved }.sortedByDescending { it == pick } + listOfNotNull(visionModel.takeUnless { visionReady(saved) })
 

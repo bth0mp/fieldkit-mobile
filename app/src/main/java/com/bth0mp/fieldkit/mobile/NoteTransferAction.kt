@@ -45,7 +45,7 @@ private fun NoteTransferStep.exportsAll() = when (this) {
 @Composable
 internal fun NoteTransferAction(model: NotebookModel) {
     val exporting = model.selected != null
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), model::openTransfer)
+    val open = rememberLauncherForActivityResult(remember { LocalOpen() }, model::openTransfer)
     val create = rememberLauncherForActivityResult(
         LocalDocument("application/octet-stream"), model::writeTransfer
     )

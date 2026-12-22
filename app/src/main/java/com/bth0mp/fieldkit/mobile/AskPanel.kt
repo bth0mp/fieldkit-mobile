@@ -181,14 +181,15 @@ internal fun AskPanel(chat: ChatModel, books: LibraryModel, notes: NotebookModel
                     }
                 }
                 val action = if (choose) "Choose model" else mode.action
+                val canAsk = home.ready && hint == null
                 if (waiting == null) FilledIconButton({ submit() }, Modifier.size(48.dp).semantics { contentDescription = action },
-                    shape = TopoShape, enabled = home.ready && hint == null, colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Violet, disabledContainerColor = Violet.copy(alpha = .72f))) {
+                    shape = TopoShape, enabled = canAsk, colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Violet, disabledContainerColor = Soft)) {
                     Glyph(when (mode) {
                         HomeMode.Chat -> Mark.Up
                         HomeMode.Library -> Mark.Search
                         else -> Mark.Next
-                    }, Ink, 22)
+                    }, if (canAsk) Ink else Quiet, 22)
                 }
             }
             if (waiting != null) WaitingQuestion(home, chat, waiting) {

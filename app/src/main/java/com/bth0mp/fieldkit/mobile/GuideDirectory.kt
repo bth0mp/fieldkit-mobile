@@ -15,6 +15,8 @@ internal data class GuideSite(
         "ZIM" in formats -> "Link a folder in Library"
         "TXT" in formats -> "Import TXT up to 1 MB to search in Fieldkit"
         "ZIP" in formats -> "Extract files before choosing a reader"
+        "EPUB" in formats -> "Open PDFs up to 32 MiB in Library → PDF reader. EPUB needs a separate reader"
+        "PDF" in formats -> "Open PDFs up to 32 MiB in Library → PDF reader"
         else -> "Use a separate reader"
     }
 }

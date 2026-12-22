@@ -15,6 +15,13 @@ class OfflineTest {
         assertEquals(catalog.size, catalog.distinctBy { it.sha }.size)
         assertTrue(catalog.all { (it.isGgufChat() || safeModelPath(it.repo, it.file)) && it.advice() != "Community file • features may vary" })
     }
+    @Test fun firstRunOffersTheRecommendedModelFirst() {
+        val pick = large.recommended()!!
+        assertEquals(pick, firstChoices(pick).first())
+        assertEquals(catalog.toSet(), firstChoices(pick).toSet())
+        assertEquals(catalog.size, firstChoices(pick).size)
+        assertEquals(catalog.sortedBy { it.size }, firstChoices(null))
+    }
     @Test fun queueReservesSpaceAndSkipsExistingFiles() {
         val two = catalog.take(2)
         val bytes = two.sumOf { it.size }

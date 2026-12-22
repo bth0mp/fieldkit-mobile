@@ -167,7 +167,6 @@ fun ToolLink(title: String, hint: String, open: () -> Unit) {
 private fun Radio() {
     var input by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Radio alphabet", style = MaterialTheme.typography.headlineSmall) }
         item { OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("Word or phrase") }) }
         if (input.isNotBlank()) item {

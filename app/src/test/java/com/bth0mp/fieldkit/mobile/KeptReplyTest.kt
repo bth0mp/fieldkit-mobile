@@ -73,8 +73,20 @@ class KeptReplyTest {
         kept.release()
         assertEquals(1, freed.get())
         kept.end()
+        assertEquals(2, freed.get())
         kept.release()
-        assertEquals(1, freed.get())
+        assertEquals(2, freed.get())
+    }
+
+    // The request can arrive after the use began but before the model was loaded.
+    @Test fun aModelLoadedAfterTheRequestIsLetGoWhenTheUseEnds() {
+        var loaded = false
+        val kept = IdleRelease(60_000) { loaded = false }
+        kept.begin()
+        kept.release()
+        loaded = true
+        kept.end()
+        assertFalse(loaded)
     }
 
     @Test fun aModelStaysLoadedOnlyWhenMemoryIsNotShort() {

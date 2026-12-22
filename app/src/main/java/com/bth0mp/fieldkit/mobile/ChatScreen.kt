@@ -128,8 +128,12 @@ fun ColumnScope.Chats(vm: ChatModel, books: LibraryModel, notes: List<Note>?, im
     else if (showMic) DictationDialog(vm) { showMic = false }
     val settings = vm.replyEdit
     // The only way to open the sheet. It creates the holder that the sheet needs.
-    fun openSettings() { vm.replyEdit = vm.replyEdit ?: ReplyEdit(vm.active, vm.options, vm.activePreset); controls = true }
-    if (settings != null && showsReplySettings(controls, settings)) ReplyControls(vm, settings) { controls = false; vm.replyEdit = null }
+    fun openSettings() {
+        vm.replyEdit = vm.replyEdit?.takeIf { it.resumes(vm.active, vm.options, vm.activePreset) }
+            ?: ReplyEdit(vm.active, vm.options, vm.activePreset)
+        controls = true
+    }
+    if (settings != null && showsReplySettings(controls, settings)) ReplyControls(vm, settings, { controls = false }) { controls = false; vm.replyEdit = null }
     val work = vm.work
     var starting by remember(work) { mutableStateOf(false) }
     if (starting) DiscardChatWork("Start a new chat?", "Discard and start", { starting = false }) {

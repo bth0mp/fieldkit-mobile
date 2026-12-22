@@ -59,6 +59,7 @@ class GuideDirectoryTest {
         assertTrue(guideMatches("ZIM", "Repair & radio").isEmpty())
         assertTrue(guideMatches("ZIM").single().readingHint.contains("folder"))
         assertTrue(guideMatches("TXT").single().readingHint.contains("1 MB"))
+        assertTrue(guideSites.filter { it.formats.startsWith("PDF") }.all { it.readingHint.contains("PDF reader") })
         assertTrue(guideMatches("EPUB").any { it.readingHint.contains("separate reader") })
     }
 

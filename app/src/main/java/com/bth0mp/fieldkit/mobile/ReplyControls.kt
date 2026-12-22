@@ -1,6 +1,7 @@
 package com.bth0mp.fieldkit.mobile
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,11 +11,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
 // Unsaved settings and project text. ChatModel holds it, so a rotation keeps what was typed.
-internal class ReplyEdit(val model: LocalModel?, options: ReplyOptions, preset: ModelPreset?) {
+internal class ReplyEdit(val model: LocalModel?, private val options: ReplyOptions, private val saved: ModelPreset?) {
     var draft by mutableStateOf(options)
-    var preset by mutableStateOf(preset)
+    var preset by mutableStateOf(saved)
     var project by mutableStateOf<String?>(null)
     var instruction by mutableStateOf("")
+    val changed get() = draft != options || preset != saved
+    // A swipe closes the sheet without losing the text. What was saved elsewhere since then wins over it.
+    fun resumes(model: LocalModel?, options: ReplyOptions, preset: ModelPreset?) =
+        changed && this.model == model && this.options == options && saved == preset
+}
+
+// The whole row is the switch, so the text can be tapped and TalkBack reads it with the state.
+@Composable
+internal fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, weight: FontWeight? = null, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked, null, Modifier.padding(end = 12.dp), enabled = enabled)
+        Text(label, fontWeight = weight)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -66,11 +82,11 @@ private fun ProjectSettings(vm: ChatModel, edit: ReplyEdit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
+internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, hide: () -> Unit, close: () -> Unit) {
     val model = edit.model
     var preset by edit::preset
     var draft by edit::draft
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
+    ModalBottomSheet(hide, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp)) {
             Text("Reply settings", style = MaterialTheme.typography.headlineSmall)
             if (model != vm.active) Text("The selected model changed. Close and reopen settings.", color = Violet)
@@ -116,14 +132,12 @@ internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
             Text("Short: 128 tokens. Medium: 384. Default: 384 on GGUF, model-defined on LiteRT. A limit can cut off an answer.", color = Quiet, fontSize = 14.sp)
             Choices("Reduce repetition · GGUF chat only", Repetition.entries, draft.repetition) { draft = draft.copy(repetition = it) }
             Text("Mild and Strong discourage repeats in the last 64 generated tokens, Strong more firmly. Both stop a reply that keeps repeating a word, line or sentence, and keep one copy. Choose Off for intended repetition, such as a song or a drill.", color = Quiet, fontSize = 14.sp)
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(draft.keepLoaded, { draft = draft.copy(keepLoaded = it) })
-                Text("Keep the model loaded · GGUF chat only", fontWeight = FontWeight.SemiBold)
+            CheckRow("Keep the model loaded · GGUF chat only", draft.keepLoaded, weight = FontWeight.SemiBold) {
+                draft = draft.copy(keepLoaded = it)
             }
             Text("A follow-up in the same chat starts sooner, because only its new part is read. The model stays in memory for up to two minutes after a reply, only when the phone has room, and is released when you leave the app. Never for a temporary chat. A follow-up can be worded differently than with this off.", color = Quiet, fontSize = 14.sp)
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(draft.reviewEach, { draft = draft.copy(reviewEach = it) })
-                Text("Review each reply before sending", fontWeight = FontWeight.SemiBold)
+            CheckRow("Review each reply before sending", draft.reviewEach, weight = FontWeight.SemiBold) {
+                draft = draft.copy(reviewEach = it)
             }
             Text("On: Send opens Next reply whenever there is something to choose, such as an instruction, an attached passage, earlier exchanges or project facts. With nothing to choose it sends at once. Off: Send sends at once, with your instruction, the attached passages and the earlier exchanges that memory allows, and without project facts. Next reply still opens when an attachment cannot be sent.", color = Quiet, fontSize = 14.sp)
             TextButton({ close(); vm.previewReply() }, enabled = model == vm.active && !vm.busy && vm.draft.isNotBlank() && vm.draft.length <= 1500) {
@@ -136,6 +150,7 @@ internal fun ReplyControls(vm: ChatModel, edit: ReplyEdit, close: () -> Unit) {
                 isError = draft.instructions.length > 500,
                 supportingText = { Text("${draft.instructions.length} / 500 · Stored locally") })
             TextButton({ draft = ReplyOptions() }) { Text("Reset defaults") }
+            if (edit.changed) Text("Changes not saved yet", color = Violet)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(close) { Text("Cancel") }
                 Button({ if (vm.configure(draft, model, preset)) close() },

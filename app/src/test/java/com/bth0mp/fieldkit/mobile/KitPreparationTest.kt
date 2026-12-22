@@ -27,6 +27,15 @@ class KitPreparationTest {
         assertEquals(listOf(b), queue.models())
     }
 
+    @Test fun aRemovedFileLeavesNoRequestThatBlocksALaterEdition() {
+        queue.index("copy:wiki.zim", "old")
+        queue.forgetRemoved("copy:wiki.zim")
+        queue.index("copy:wiki.zim", "new")
+        assertEquals("new", queue.indexes()["copy:wiki.zim"])
+        java.io.File(root, "preparation-v1").writeText("damaged")
+        queue.forgetRemoved("copy:wiki.zim") // does not block the removal
+    }
+
     @Test fun interruptedWriteAndInvalidInputPreservePriorQueue() {
         val a = ggufChat.first()
         queue.enqueue(listOf(a))

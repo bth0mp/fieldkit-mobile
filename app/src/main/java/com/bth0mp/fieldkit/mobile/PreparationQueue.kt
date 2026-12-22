@@ -89,4 +89,7 @@ internal class PreparationQueue(root: File) {
         copy(indexes = indexes + (identity to stamp))
     }
     fun forgetIndex(identity: String) = edit { copy(indexes = indexes - identity) }
+    // The file left the library, so its unfinished request must not block a later file of the same name.
+    // An unreadable queue does not block the removal.
+    fun forgetRemoved(identity: String) { runCatching { if (identity in indexes()) forgetIndex(identity) } }
 }

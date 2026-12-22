@@ -128,7 +128,10 @@ fun ColumnScope.ModelBrowser(vm: ChatModel, images: () -> Unit, chat: () -> Unit
         Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
         placeholder = { Text("Search ${tab.name.lowercase()} models", fontSize = 15.sp) },
         shape = TopoShape, colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Rule, unfocusedContainerColor = Panel),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find() }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = {
+            // An empty field goes online only through Browse online.
+            if (query.isEmpty()) focus.clearFocus() else find()
+        }),
         trailingIcon = { Action(Mark.Search, "Search Hugging Face", query.isNotEmpty() && !vm.searching) { find() } })
     if (repo == null) {
         DiscoveryControls(tab, ranking, filter, live || vm.searching, {

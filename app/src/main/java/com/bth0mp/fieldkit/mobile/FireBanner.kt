@@ -20,7 +20,7 @@ internal fun FireBanner(paused: Boolean, reduced: Boolean, model: String?, stack
     }
     val date = remember(day) { day.format(DateTimeFormatter.ofPattern("EEE d MMM")).uppercase() }
     val label = TopoLabel.copy(fontSize = 11.5.sp, letterSpacing = .7.sp)
-    val modelLabel = model?.let { "CHAT MODEL · ${it.substringBefore(" · ").uppercase()}" } ?: "CHOOSE MODEL"
+    val modelLabel = model?.let { "CHAT MODEL · ${it.substringBefore(" · ").uppercase()}" } ?: "NO CHAT MODEL YET"
     @Composable fun SearchButton() {
         Box(Modifier.border(1.dp, AskBorder, TopoShape)) { Action(Mark.Search, "Search library", act = search) }
     }

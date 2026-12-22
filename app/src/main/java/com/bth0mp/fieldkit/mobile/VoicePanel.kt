@@ -178,7 +178,7 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 })
                 if (run.status.isNotBlank()) Text(run.status)
                 if (idle) {
-                    VoiceChoice("Detect the spoken language", vm.detectSpeech, true, vm::detectSpeech)
+                    CheckRow("Detect the spoken language", vm.detectSpeech, change = vm::detectSpeech)
                     Text(if (vm.detectSpeech) "Any language the speech model knows. Transcribing takes about twice as long."
                         else "Expects ${java.util.Locale.getDefault().displayLanguage}, this phone’s language, or detects the language when the speech model does not know that one. Turn on to speak another language.")
                 }
@@ -189,11 +189,11 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                         Text("Review before sending to this chat. Audio stays in memory.")
                         Text(run.engine?.let { "${it.disclosure} Read aloud shares each reply with one of the listed engines. Enable only if you trust them all. Offline voices only." }
                             ?: "No Android engine selected. Replies are text only.")
-                        VoiceChoice("Read replies aloud", run.aloud, run.engine != null) {
+                        CheckRow("Read replies aloud", run.aloud, run.engine != null) {
                             run.aloud = it
                             if (!it) turns.automatic = false
                         }
-                        VoiceChoice("Hands-free for this session", turns.automatic, run.aloud) { turns.automatic = it }
+                        CheckRow("Hands-free for this session", turns.automatic, run.aloud) { turns.automatic = it }
                         Text("Hands-free needs read aloud. It sends after a pause with at least two words, then listens again after playback. It stops after three turns in a row. A clip that reaches 30 seconds is shown for review.")
                     }
                 }
@@ -215,13 +215,5 @@ internal fun VoicePanel(vm: ChatModel, dismiss: () -> Unit) {
                 if (run.answer.isNotEmpty()) Text(run.answer)
             }
         }
-    }
-}
-
-@Composable
-private fun VoiceChoice(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, change, enabled = enabled)
-        Text(label)
     }
 }

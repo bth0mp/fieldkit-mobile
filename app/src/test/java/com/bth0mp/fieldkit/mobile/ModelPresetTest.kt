@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelPresetTest {
+    @Test fun aSwipedSheetKeepsUnsavedChangesUnlessTheSettingsMovedOn() {
+        val model = catalog.first()
+        val saved = ReplyOptions()
+        val edit = ReplyEdit(model, saved, null)
+        assertFalse(edit.resumes(model, saved, null)) // nothing typed, start fresh
+        edit.draft = saved.copy(instructions = "Use metric units.")
+        assertTrue(edit.resumes(model, saved, null))
+        assertFalse(edit.resumes(catalog.last(), saved, null))
+        assertFalse(edit.resumes(model, saved.copy(battery = BatteryMode.On), null))
+        assertFalse(edit.resumes(model, saved, ModelPreset.quick))
+    }
+
     private val model = catalog.first { it.isGgufChat() }
     private val second = catalog.last { it.isGgufChat() }
     private val custom = ModelPreset(Recall.Longer, Style.Creative, Length.Medium)

@@ -30,6 +30,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val root = File(app.noBackupFilesDir, "library")
     private val indexes = File(app.noBackupFilesDir, "article-search")
     private fun index(key: String) = ArticleIndex(indexes, key)
+    // Declared before init, which may already drop folder entries.
+    internal val preparation = PreparationQueue(app.noBackupFilesDir)
     private val resolver = app.contentResolver
     private val links = app.getSharedPreferences("linked-zims", 0)
     var linked by mutableStateOf(listLinks())
@@ -61,12 +63,17 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     private var preview by mutableStateOf<Passage?>(null)
     val passage: Passage? get() = reading?.document ?: preview
+    // Kept here because another tab removes the reader from the screen. A newly opened guide starts at the top.
+    // Numbers only: a list state would hold on to the closed screen.
+    internal var guideRow = 0
+    internal var guideOffset = 0
     var fullGuide by mutableStateOf(false)
         private set
 
     fun openGuide(guide: Passage) {
         fullGuide = true
         reading = null
+        guideRow = 0; guideOffset = 0
         preview = guide
     }
     var error by mutableStateOf<String?>(null)
@@ -148,7 +155,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val key = tree.toString()
         val previous = children.getStringSet(key, emptySet()).orEmpty()
         val current = trackedZims(previous, visible, truncated)
-        for (old in previous - current) index(old).remove()
+        for (old in previous - current) {
+            index(old).remove()
+            preparation.forgetRemoved("link:$old")
+        }
         children.edit { if (current.isEmpty()) remove(key) else putStringSet(key, current) }
     }
 
@@ -201,6 +211,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun unlink(book: LinkedBook) = load("Couldn’t remove the link.", {
         require(book.folder == null && book in linked)
         index(book.uri.toString()).remove()
+        preparation.forgetRemoved("link:${book.uri}")
         try { resolver.releasePersistableUriPermission(book.uri, FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Already revoked. */ }
         links.edit { remove(book.uri.toString()) }
@@ -221,6 +232,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal fun open(hit: ShelfHit) = load("Couldn’t read this passage. Check file access and archive format.", hit.read) {
         fullGuide = false
         reading = null
+        guideRow = 0; guideOffset = 0
         preview = it
     }
 
@@ -252,7 +264,6 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     internal fun dismissLeftIndex() { leftIndex = null }
 
     internal val kitConversation = KitConversation()
-    internal val preparation = PreparationQueue(app.noBackupFilesDir)
     private var reviewedStamp: String? = null
 
     internal fun updateIndex(remove: Boolean) {
@@ -402,8 +413,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun remove(file: File) = load("Could not remove this copy.", {
         require(file in files)
-        if (file.extension.equals("zim", true)) index(file.name).remove()
+        val zim = file.extension.equals("zim", true)
+        if (zim) index(file.name).remove()
         require(file.delete())
+        if (zim) preparation.forgetRemoved("copy:${file.name}")
         // Title words kept for Ask library belong to the files that were present.
         TitleTerms.clear()
         listFiles()

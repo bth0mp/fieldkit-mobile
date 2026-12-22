@@ -139,6 +139,21 @@ private fun ArticleLinks(vm: LibraryModel, page: ArticlePage, rememberPlace: () 
 }
 
 @Composable
+private fun LinkRow(vm: LibraryModel, link: LinkedBook, unlink: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(link) }, verticalAlignment = Alignment.CenterVertically) {
+        Glyph(Mark.Book, Violet)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val code = remember(link.uri) { fingerprint("link:${link.uri}").take(8) }
+            Text("${link.folder ?: "Linked file"} · $code", color = Violet, fontSize = 13.sp)
+            link.reason?.let { Text(it, color = Violet, fontSize = 13.sp) }
+        }
+        if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink() }
+    }
+    HorizontalDivider(color = Rule)
+}
+
+@Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun attachToChat(excerpt: Passage): String? {
@@ -172,7 +187,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
     vm.guidePack?.let { GuidePackDialog(it, vm.busy, vm::dismissGuides, vm::importGuides) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::addFile) }
+    val picker = rememberLauncherForActivityResult(remember { LocalOpen() }) { it?.let(vm::addFile) }
     val linker = rememberLauncherForActivityResult(remember { LocalFolder() }) { it?.let(vm::linkFolder) }
     var detach by remember { mutableStateOf<ZimFolder?>(null) }
     var unlink by remember { mutableStateOf<LinkedBook?>(null) }
@@ -200,6 +215,24 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
     val article = vm.reading
     val articleList = article?.let {
         androidx.compose.runtime.saveable.rememberSaveable(it, saver = LazyListState.Saver) { LazyListState(it.row, it.offset) }
+    }
+    // Another tab, such as Chats after Ask, removes the reader from the screen.
+    if (article != null && articleList != null) DisposableEffect(articleList) {
+        onDispose {
+            article.row = articleList.firstVisibleItemIndex
+            article.offset = articleList.firstVisibleItemScrollOffset
+        }
+    }
+    val guideList = if (current == null || article != null) null
+        else remember(current) { LazyListState(vm.guideRow, vm.guideOffset) }
+    if (guideList != null) DisposableEffect(guideList) {
+        onDispose {
+            // Another guide may already be open. It starts at the top.
+            if (vm.passage === current) {
+                vm.guideRow = guideList.firstVisibleItemIndex
+                vm.guideOffset = guideList.firstVisibleItemScrollOffset
+            }
+        }
     }
     var term by androidx.compose.runtime.saveable.rememberSaveable(article, current) { mutableStateOf(article?.filter.orEmpty()) }
     if (current != null || archive != null) {
@@ -237,7 +270,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
             return
         }
         val chunks = remember(current) { current.body.readerRanges() }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = articleList ?: rememberLazyListState()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = articleList ?: guideList ?: rememberLazyListState()) {
             items(chunks.size) { i ->
                 val range = chunks[i]
                 val item = current.slice("${current.title} · ${i+1}", range.first, range.last + 1)
@@ -334,6 +367,49 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                     }
                 }
             }
+            if (searching) {
+                item {
+                    when {
+                        q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
+                        load != null -> {
+                            Text("Search covers approved scans, text, titles and indexed articles", color = Quiet, fontSize = 13.sp)
+                            ShelfControls(load, !vm.busy)
+                        }
+                    }
+                }
+                if (result != null) {
+                    items(result.hits) { hit ->
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                            val scan = scans.entries.firstOrNull { it.source.identity == hit.source.identity }
+                            if (scan != null) scans.open(scan, q) else vm.open(hit)
+                        }.padding(vertical = 8.dp)) {
+                            Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text("${hit.book} · ${hit.source.shelfLabel}", color = Violet, fontSize = 13.sp)
+                            hit.preview?.let { Text(it, color = Quiet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                        }
+                        val id = hit.source.identity
+                        if (sources.size > 1 && scope.choices[id]?.size == 1) {
+                            TextButton({ vm.searchFiles = setOf(id) }, enabled = !vm.busy) { Text("Only this file") }
+                        }
+                        HorizontalDivider(color = Rule)
+                    }
+                }
+            }
+            // Your own files come before the ways to add more. Archives of a linked folder stay under that folder.
+            val (inFolder, single) = linked.partition { it.folder != null && q.isEmpty() }
+            items(single) { link -> LinkRow(vm, link) { unlink = link } }
+            items(docs) { file ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(file) }, verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Mark.Book, Violet)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val code = remember(file) { fingerprint("copy:${file.name}").take(8) }
+                        Text("Copy · $code", color = Violet, fontSize = 13.sp)
+                    }
+                    Action(Mark.Close, "Remove ${file.name}", !vm.busy) { remove = file }
+                }
+                HorizontalDivider(color = Rule)
+            }
             if (q.isEmpty()) item {
                 Surface(shape = TopoShape, color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -413,59 +489,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                     }
                 }
             }
-            if (searching) {
-                item {
-                    when {
-                        q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
-                        load != null -> {
-                            Text("Search covers approved scans, text, titles and indexed articles", color = Quiet, fontSize = 13.sp)
-                            ShelfControls(load, !vm.busy)
-                        }
-                    }
-                }
-                if (result != null) {
-                    items(result.hits) { hit ->
-                        Column(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
-                            val scan = scans.entries.firstOrNull { it.source.identity == hit.source.identity }
-                            if (scan != null) scans.open(scan, q) else vm.open(hit)
-                        }.padding(vertical = 8.dp)) {
-                            Text(hit.label, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text("${hit.book} · ${hit.source.shelfLabel}", color = Violet, fontSize = 13.sp)
-                            hit.preview?.let { Text(it, color = Quiet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                        }
-                        val id = hit.source.identity
-                        if (sources.size > 1 && scope.choices[id]?.size == 1) {
-                            TextButton({ vm.searchFiles = setOf(id) }, enabled = !vm.busy) { Text("Only this file") }
-                        }
-                        HorizontalDivider(color = Rule)
-                    }
-                }
-            }
-            items(linked) { link ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(link) }, verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Mark.Book, Violet)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text(link.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val code = remember(link.uri) { fingerprint("link:${link.uri}").take(8) }
-                        Text("${link.folder ?: "Linked file"} · $code", color = Violet, fontSize = 13.sp)
-                        link.reason?.let { Text(it, color = Violet, fontSize = 13.sp) }
-                    }
-                    if (link.folder == null) Action(Mark.Close, "Unlink ${link.name}", !vm.busy) { unlink = link }
-                }
-                HorizontalDivider(color = Rule)
-            }
-            items(docs) { file ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { vm.open(file) }, verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Mark.Book, Violet)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val code = remember(file) { fingerprint("copy:${file.name}").take(8) }
-                        Text("Copy · $code", color = Violet, fontSize = 13.sp)
-                    }
-                    Action(Mark.Close, "Remove copy", !vm.busy) { remove = file }
-                }
-                HorizontalDivider(color = Rule)
-            }
+            items(inFolder) { link -> LinkRow(vm, link) { unlink = link } }
             if (!vm.attaching && (q.isEmpty() || count > 0 || notes == null)) item { ToolLink("Notes", notesToolHint(notes, count)) {
                 vm.shortcutFrom = Page.Library
                 vm.page = Page.Notes
@@ -485,7 +509,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
         text = { Text("${link.name} will stay in its original location. Its search index will be removed.") },
         confirmButton = { TextButton({ vm.unlink(link); unlink = null }) { Text("Unlink") } },
         dismissButton = { TextButton({ unlink = null }) { Text("Cancel") } }) }
-    remove?.let { file -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this copy?") },
+    remove?.let { file -> AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${file.name}?") },
         text = { Text("Its search index will also be removed. The original file won’t change.") }, confirmButton = { TextButton(onClick = { vm.remove(file); remove = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } }) }
 }

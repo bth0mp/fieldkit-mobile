@@ -21,9 +21,10 @@ internal fun FirstQuestion(home: HomeComposer, chat: ChatModel, initial: LocalMo
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Your question stays here until you send it. Keep Fieldkit open. Closing the app can lose this draft.")
                     if (model == null) {
-                        catalog.sortedBy { it.size }.forEach { option ->
+                        val pick = remember { chat.capacity.recommended(chat.savedHashes) }
+                        firstChoices(pick).forEach { option ->
                             OutlinedButton({ choice = option }, Modifier.fillMaxWidth()) {
-                                Text("${option.name} · ${option.label}\n${chat.fit(option).status} · ${option.advice()}")
+                                Text((if (option == pick) "Recommended for this phone\n" else "") + "${option.name} · ${option.label}\n${chat.fit(option).status} · ${option.advice()}")
                             }
                         }
                     } else {
