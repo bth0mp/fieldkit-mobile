@@ -5,10 +5,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideDirectoryTest {
-    @Test fun libraryOffersSitesNotIndividualDownloadsAndRetainsImports() {
+    @Test fun libraryOffersSitesBesideGuideDownloadsAndRetainsImports() {
         val screen = File("src/main/java/com/bth0mp/fieldkit/mobile/LibraryScreen.kt").readText()
         assertTrue("Missing guide resources", screen.contains("Guide resources"))
-        assertFalse(screen.contains("DownloadGuidesSheet"))
+        assertTrue(screen.contains("Get guides"))
         assertTrue(screen.contains("Import guide pack"))
         assertTrue(screen.contains("Link ZIM folder"))
     }

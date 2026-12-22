@@ -3,6 +3,7 @@ package com.bth0mp.fieldkit.mobile
 import kotlin.math.*
 
 private const val EARTH_KM = 6371.0088
+private const val KM_PER_MILE = 1.609344
 internal const val POINT_LIMIT = 48
 private val decimal = Regex("[+-]?[0-9]{1,3}(?:\\.[0-9]{1,10})?")
 
@@ -49,7 +50,7 @@ internal data class FieldDistance(val km: Double, val trueDegrees: Double?) {
         km == 0.0 -> "0 m"
         km < 0.001 -> "<1 m"
         km < 1.0 -> "${(km * 1000).roundToInt()} m"
-        else -> String.format(java.util.Locale.US, "%.2f km · %.2f mi", km, km / FieldUnit.Mile.scale.toDouble())
+        else -> String.format(java.util.Locale.US, "%.2f km · %.2f mi", km, km / KM_PER_MILE)
     }
     val bearingLabel: String get() = when {
         trueDegrees != null -> "${trueDegrees.roundToInt() % 360}° true"

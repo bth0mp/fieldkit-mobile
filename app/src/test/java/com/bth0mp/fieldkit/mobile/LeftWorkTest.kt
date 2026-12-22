@@ -23,6 +23,12 @@ class LeftWorkTest {
         assertEquals(leftLines("SmolLM2 360M", null).last(), lines[2])
     }
 
+    @Test fun aPausedGuideDownloadIsNamedToo() {
+        val lines = leftLines(null, null, "Emergency Water")
+        assertEquals("Download paused: Emergency Water. The part already saved is kept.", lines[0])
+        assertEquals(leftLines("SmolLM2 360M", null).last(), lines[1])
+    }
+
     // The page and a panel on it can both ask for the screen to stay on. It is released by the last one only.
     @Test fun theScreenIsReleasedWhenTheLastHolderLetsGo() {
         val holds = ScreenHolds<String>()

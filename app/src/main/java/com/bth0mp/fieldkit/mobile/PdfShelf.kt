@@ -9,7 +9,7 @@ internal data class PdfBook(val file: File, val title: String) {
 }
 
 internal const val PDF_BYTES = 32L * 1024 * 1024
-internal const val PDF_BOOKS = 16
+internal const val PDF_BOOKS = 200
 private val pdfWriter = ReentrantLock()
 internal fun pdfTitle(value: String) = value.isNotBlank() && value.length <= 48 &&
     value.all { it.isLetterOrDigit() || it in " _-.()" }
@@ -35,13 +35,17 @@ internal class PdfShelf(private val dir: File, private val limit: Long = PDF_BYT
 
     private fun discardIncomplete() { if (staging.exists()) check(staging.delete()) }
 
-    fun save(title: String, input: InputStream, checkpoint: () -> Unit): PdfBook {
-        require(pdfTitle(title))
+    // A caller that names the id gets the copy already saved under it, never a second one.
+    fun save(title: String, input: InputStream, id: String = UUID.randomUUID().toString(),
+             checkpoint: () -> Unit): PdfBook {
+        require(pdfTitle(title) && UUID.fromString(id).toString() == id)
         check(!pdfWriter.isHeldByCurrentThread && pdfWriter.tryLock())
         try {
-            check(books().size < PDF_BOOKS)
+            val shelved = books()
+            shelved.firstOrNull { it.file.name.startsWith("$id-") }?.let { return it }
+            check(shelved.size < PDF_BOOKS)
             discardIncomplete()
-            val target = File(dir, "${UUID.randomUUID()}-$title.pdf")
+            val target = File(dir, "$id-$title.pdf")
             val buffer = ByteArray(32 * 1024)
             var total = 0L
             staging.outputStream().use { out ->

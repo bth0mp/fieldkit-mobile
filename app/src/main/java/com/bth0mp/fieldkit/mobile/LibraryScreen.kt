@@ -156,6 +156,10 @@ private fun LinkRow(vm: LibraryModel, link: LinkedBook, unlink: () -> Unit) {
 @Composable
 fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatModel) {
     var pdf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var getting by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var guideQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var guideCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val guidePlace = rememberLazyListState()
     fun attachToChat(excerpt: Passage): String? {
         if (chat.reviewing || chat.temporary) return "Finish the chat preview or end temporary chat first."
         if (chat.thread.project.isNotBlank()) return "Use Project files in Chats to search this project, or start a new chat first."
@@ -182,7 +186,12 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
     }
     if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
-        PdfReader(vm.pdf, vm.comparison, ::attachToChat) { pdf = false }
+        PdfReader(vm.pdf, vm.comparison, ::attachToChat, backCloses = getting) { pdf = false }
+        return
+    }
+    if (getting && !vm.attaching) {
+        GuideShelf(vm.downloads, guideQuery, { guideQuery = it }, guideCategory, { guideCategory = it }, guidePlace,
+            { vm.pdf.open(it); pdf = true }) { getting = false }
         return
     }
     val packPicker = rememberLauncherForActivityResult(remember { LocalGuides() }, vm::reviewGuides)
@@ -413,13 +422,29 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
             if (q.isEmpty()) item {
                 Surface(shape = TopoShape, color = Panel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        if (!vm.attaching) {
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) { getting = true }
+                                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(Mark.Download, Violet)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text("Get guides", fontWeight = FontWeight.SemiBold)
+                                    val running = vm.downloads.current
+                                    Text(if (running == null) "${vm.downloads.guides.size} free guides to download · read offline"
+                                        else "Downloading ${running.title} · " +
+                                            transferStatus(vm.downloads.percent, vm.downloads.pausing),
+                                        color = Quiet, fontSize = 13.sp)
+                                }
+                                Glyph(Mark.Next, Violet)
+                            }
+                            HorizontalDivider(color = Rule)
+                        }
                         Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
                             help = ResourcePage.Guides
                         }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(Mark.Book, Violet)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text("Guide resources", fontWeight = FontWeight.SemiBold)
-                                Text("${guideSites.size} sites · Manuals, maps, health and more", color = Quiet, fontSize = 13.sp)
+                                Text("${guideSites.size} websites to browse yourself · Manuals, maps, health and more", color = Quiet, fontSize = 13.sp)
                             }
                             Glyph(Mark.Next, Violet)
                         }
@@ -461,10 +486,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                             Glyph(Mark.Plus, Violet)
                         }
                         HorizontalDivider(color = Rule)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton({ help = ResourcePage.Kiwix }, Modifier.weight(1f)) { Text("Get ZIM files") }
-                            TextButton({ help = ResourcePage.Apps }, Modifier.weight(1f)) { Text("Offline apps") }
-                        }
+                        TextButton({ help = ResourcePage.Kiwix }, Modifier.fillMaxWidth()) { Text("Get ZIM files") }
                     }
                 }
             }

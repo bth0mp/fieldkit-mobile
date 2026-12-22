@@ -71,6 +71,7 @@ internal fun ColumnScope.ScanScreen(session: ScanSession, attaching: Boolean, as
     }
     val scope = rememberCoroutineScope()
     var number by rememberSaveable { mutableStateOf("1") }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     var capture by rememberSaveable { mutableStateOf<Uri?>(null) }
     val photo = rememberLauncherForActivityResult(LocalPhoto) { session.photo(it) }
     val pdf = rememberLauncherForActivityResult(LocalPhoto) { uri ->
@@ -116,9 +117,12 @@ internal fun ColumnScope.ScanScreen(session: ScanSession, attaching: Boolean, as
                 OutlinedTextField(number, { if (it.length <= 9 && it.all(Char::isDigit)) number = it }, Modifier.fillMaxWidth(),
                     label = { Text("PDF page number") }, singleLine = true)
                 OutlinedButton({ pick(true) }, Modifier.fillMaxWidth(), enabled = pageNo > 0) { Text("Choose PDF · snapshot one page") }
-                if (session.books.isNotEmpty()) Text("Or use this page number in a Library PDF:", color = Quiet)
+                // Up to $PDF_BOOKS copies, so they stay closed: an open list would bury the saved scans.
+                if (session.books.isNotEmpty()) TextButton({ choosing = !choosing }) {
+                    Text(if (choosing) "Hide Library PDFs" else "Use this page number in a Library PDF (${session.books.size})")
+                }
             }
-            items(session.books) { book -> TextButton({ session.pdf(pageNo, book) }, enabled = pageNo > 0) { Text(book.label) } }
+            if (choosing) items(session.books) { book -> TextButton({ session.pdf(pageNo, book) }, enabled = pageNo > 0) { Text(book.label) } }
         }
         item {
             HorizontalDivider(color = Rule)

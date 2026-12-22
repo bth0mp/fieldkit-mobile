@@ -69,18 +69,31 @@ data class LocalModel(val name: String, val repo: String, val revision: String, 
                                progress: (Long) -> Unit) = coroutineScope {
         check(!location(root).exists() || location(root).length() != size)
         pinTransfer(root)
-        val connection = open(url)
-        connection.connectTimeout = 20000
-        connection.readTimeout = 30000
-        connection.setRequestProperty("Accept-Encoding", "identity")
+        fun prepare(target: URL) = open(target).apply {
+            connectTimeout = 20000
+            readTimeout = 30000
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        var connection = prepare(url)
         // Cancelling closes the socket, so a read blocked on a stalled server ends at once.
         val stopper = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try { awaitCancellation() } finally { connection.disconnect() }
         }
         try {
             transfer(root, progress) { range ->
-                if (range != null) connection.setRequestProperty("Range", range)
-                val code = connection.responseCode
+                var hops = 0
+                var code: Int
+                while (true) {
+                    if (range != null) connection.setRequestProperty("Range", range)
+                    code = connection.responseCode
+                    if (connection.instanceFollowRedirects || code !in setOf(301, 302, 303, 307, 308)) break
+                    // An opener that turns redirects off has them followed here, and only on the same site.
+                    val next = URL(connection.url, checkNotNull(connection.getHeaderField("Location")))
+                    check(next.host == url.host && ++hops <= 3)
+                    connection.disconnect()
+                    connection = prepare(next)
+                    ensureActive()
+                }
                 check(code == 200 || code == 206)
                 val length = connection.contentLengthLong
                 val encoding = connection.contentEncoding

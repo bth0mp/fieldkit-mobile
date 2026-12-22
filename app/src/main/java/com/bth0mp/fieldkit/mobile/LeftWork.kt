@@ -20,8 +20,9 @@ import androidx.compose.ui.unit.dp
 // The rest of a download batch, the interrupted file first.
 internal data class LeftDownload(val files: List<LocalModel>, val activate: Boolean)
 
-internal fun leftLines(download: String?, index: String?): List<String> = buildList {
+internal fun leftLines(download: String?, index: String?, guide: String? = null): List<String> = buildList {
     if (download != null) add("Download paused: $download. The part already saved is kept.")
+    if (guide != null) add("Download paused: $guide. The part already saved is kept.")
     if (index != null) add("Index build paused: $index. The articles already indexed are kept.")
     if (isNotEmpty()) add("Downloads and index builds run only while Fieldkit is on screen. The screen stays on " +
         "while one runs. Leaving the app or locking the phone pauses it.")
@@ -60,10 +61,12 @@ internal fun KeepScreenOn(active: Boolean) {
 internal fun LeftWorkNotice(chat: ChatModel, books: LibraryModel) {
     val download = chat.leftDownload
     val index = books.leftIndex
-    val lines = leftLines(download?.files?.firstOrNull()?.name, index)
+    val guide = books.downloads.left
+    val lines = leftLines(download?.files?.firstOrNull()?.name, index, guide?.title)
     if (lines.isEmpty()) return
-    val ready = (download == null || chat.transferIdle) && (index == null || books.canResumeIndex)
-    fun close() { chat.dismissLeft(); books.dismissLeftIndex() }
+    val ready = (download == null || chat.transferIdle) && (index == null || books.canResumeIndex) &&
+        (guide == null || books.downloads.current == null)
+    fun close() { chat.dismissLeft(); books.dismissLeftIndex(); books.downloads.dismissLeft() }
     AlertDialog(onDismissRequest = ::close, title = { Text("Paused while the app was off screen") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,7 +75,7 @@ internal fun LeftWorkNotice(chat: ChatModel, books: LibraryModel) {
             }
         },
         confirmButton = {
-            TextButton({ chat.resumeLeft(); books.resumeLeftIndex() }, enabled = ready) { Text("Resume") }
+            TextButton({ chat.resumeLeft(); books.resumeLeftIndex(); books.downloads.resumeLeft() }, enabled = ready) { Text("Resume") }
         },
         dismissButton = { TextButton(::close) { Text("Not now") } })
 }

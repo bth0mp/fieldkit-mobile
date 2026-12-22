@@ -25,7 +25,7 @@ internal fun DistancePanel() {
             Text(result.distanceLabel, style = MaterialTheme.typography.headlineSmall, color = Violet)
             Text("Initial bearing: ${result.bearingLabel}", style = MaterialTheme.typography.titleMedium)
         }
-        Text("Approximate shortest distance on a sphere, not a trail route. Bearing starts clockwise from true north, not the magnetic north shown by the compass. Direction can change along the way.", color = Quiet)
+        Text("Approximate shortest distance on a sphere, not a trail route. Bearing starts clockwise from true north, not magnetic north. Direction can change along the way.", color = Quiet)
         Text("No GPS needed. Leaving this tool clears the points.", color = Quiet)
     }
 }

@@ -119,8 +119,10 @@ internal class PdfReaderState(private val request: suspend (PdfBook, Int, String
     }
 }
 
+// backCloses: opened at one document from another page, so Back returns there and not to this reader's list.
 @Composable
-internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageComparison, attach: (Passage) -> String?, close: () -> Unit) {
+internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageComparison, attach: (Passage) -> String?,
+                                   backCloses: Boolean = false, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val root = remember { File(context.noBackupFilesDir, "pdf-v1") }
     val shelf = remember { PdfShelf(root) }
@@ -149,7 +151,7 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
     fun back() {
         val wasOpen = state.book != null
         state.open(null)
-        if (!wasOpen) close()
+        if (!wasOpen || backCloses) close()
     }
     BackHandler { back() }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,7 +200,7 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
     }
     remove?.let { target ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove private copy?") },
-            text = { Text("${target.label}\nThe original file will not change.") },
+            text = { Text("${target.label}\nThe original file will not change. A downloaded guide can be downloaded again.") },
             dismissButton = { TextButton({ remove = null }) { Text("Cancel") } },
             confirmButton = { TextButton({ remove = null; change { shelf.remove(target) } }) { Text("Remove copy") } })
     }

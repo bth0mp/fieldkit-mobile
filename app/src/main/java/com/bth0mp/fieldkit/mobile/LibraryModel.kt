@@ -38,6 +38,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val scans = ScanSession(app, viewModelScope)
     internal val pdf = PdfReaderState(app, viewModelScope)
+    internal val downloads = GuideDownloads(app, viewModelScope)
     internal val home = HomeComposer()
     internal val comparison = PassageComparison()
     internal val recovery = DraftRecovery(home, DraftFile(File(app.noBackupFilesDir, DRAFTS_FILE)), viewModelScope)
@@ -249,10 +250,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     internal val canResumeIndex get() = !busy && archive != null && status.stage == IndexStage.Paused
 
-    // The app left the screen. An index build runs only in the visible app. A pause the user asked for is not reported.
+    // The app left the screen. An index build or guide download runs only in the visible app. A pause the user asked for is not reported.
     internal fun pauseForLeaving() {
         if (indexing != null && !pauseRequested) leftIndex = book
         pauseIndex()
+        downloads.pauseForLeaving()
     }
 
     internal fun resumeLeftIndex() {

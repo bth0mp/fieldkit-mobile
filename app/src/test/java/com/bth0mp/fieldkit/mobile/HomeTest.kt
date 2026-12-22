@@ -23,7 +23,7 @@ class HomeTest {
         }
         assertEquals(Page.Library, Page.Notes.backTo(Page.Library))
         assertEquals(Page.Chats, Page.Images.backTo(Page.Chats))
-        assertEquals(Page.Tools, Page.Signal.backTo(Page.Home))
+        assertEquals(Page.Tools, Page.Distance.backTo(Page.Home))
     }
 
     @Test fun homeModesKeepIndependentDraftsAndSources() {

@@ -35,7 +35,7 @@ Turn a spare Android phone into a local assistant and a searchable library. Pick
 
 **Prefer to speak?** Download Whisper Tiny in **Models → Voice**. Tap the microphone in **Chats** to dictate up to 30 seconds. Edit the draft before sending. [See the offline voice and chat guide](docs/android.md#offline-voice-and-gguf-chat).
 
-**What stays on the phone?** Chat runs locally, and searching your saved files needs no connection. Online model searches and downloads contact Hugging Face. Guide links open external sites. If you use **Read aloud**, the installed Android voice engine receives the answer.
+**What stays on the phone?** Chat runs locally, and searching your saved files needs no connection. Online model searches and downloads contact Hugging Face. A guide download contacts only the site named on that guide (a government site, the Internet Archive or another site that keeps a copy), and only after you tap Download. Guide links open external sites. If you use **Read aloud**, the installed Android voice engine receives the answer.
 
 ## Explore further
 

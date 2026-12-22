@@ -1,3 +1,16 @@
+# Get guides
+
+In **Library** (clear the search box), choose **Get guides**. Search by title, publisher or subject, or pick a category, then tap **Download** on a guide. Each row shows the publisher, year, pages, size and the site the file comes from. Nothing is contacted until you tap Download. After that only the site named on the row is contacted, and it sees your phone's internet address. Some files are copies kept by the Internet Archive (web.archive.org).
+
+- One guide downloads at a time, and only while Fieldkit is on screen. **Pause**, leaving the app or locking the phone keeps the part already saved: tap **Resume**, or **Discard** it. A metered connection asks first.
+- The file's size and SHA-256 checksum are checked before it is added. A file that does not match is not kept.
+- **Open** shows the guide in the PDF reader. It is stored with your private PDF copies, so you can remove it there and download it again later.
+- Guides marked **Scanned pages, text can't be searched** are pictures of pages. They have no text for the PDF reader to show. To get text from one, go to **Library → Scan or import**, enter the page number, tap **Use this page number in a Library PDF** and pick the guide, then tap **Recognize English offline** and check the text against the page. The first time, tap **Download English** there to get the 4 MB language file.
+- Library search and Ask library do not cover any PDF. On Android 15 or newer you can read a page's text in the PDF reader and attach it to a chat, if the guide is not a scan.
+- Old editions may be out of date. Medical guides do not replace professional care.
+
+The list is part of the app and changes only with an app update. It holds PDFs of at most 32 MiB that are public domain, mostly as works of the US government. [guide-sources.json](guide-sources.json) records, guide by guide, the address, the checksum and the reason it is treated as public domain. Some of those reasons rest on who wrote the document, not on a statement printed in it.
+
 # Guide resources
 
 Clear the Library search box and choose **Guide resources**. Filter by topic or type a few words like `radio PDF` or `water hygiene`. This searches the directory on your phone, not the contents of websites. Open a site to choose your files. The site sees your visit, not your Fieldkit search, notes or chats. Some sites require verification, charge for certain formats or change their links.
