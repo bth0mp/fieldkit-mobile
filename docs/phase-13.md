@@ -10,7 +10,7 @@ Use Models → Offline setup for optional downloads and to review interrupted re
 
 Other work you started can continue. Examples include a regular chat reply, importing a model or an offline map, copying a file into the Library, creating an image and recognizing text on a scanned page. Saving a PDF copy can also continue if the reader stays open. Closing the reader can interrupt that copy. No service keeps this work alive. If Android ends the app before a chat reply finishes, the reply is lost. With draft recovery on, the question can return in the message field at the next start, except in a temporary chat.
 
-**Screen timeout.** Fieldkit keeps the screen on during a download, an index build, a reply, a check or a voice session. A reply waiting for your choice after Stop or a failed save does not keep the screen on.
+**Screen timeout.** Fieldkit keeps the screen on during a download, an index build, a reply, a check, a voice session or reading an answer aloud. A reply waiting for your choice after Stop or a failed save does not keep the screen on.
 
 **Resuming setup.** Model downloads and index builds require your approval. There is no background scheduler or automatic network retry. Remaining bytes count a shared file once. Resume checks the pinned source, revision, size and hash identity; servers may restart at zero. Publication requires the whole-file SHA-256. Discard unrecognized partials in Models. Free space or restore access before retrying. Discard an incompatible index in Library before approving a rebuild.
 

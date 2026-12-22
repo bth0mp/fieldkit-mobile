@@ -21,6 +21,12 @@ class SpeechTest {
         assertTrue(speechChunks(" \n", 4).none())
     }
 
+    @Test fun everyChunkGetsMoreTimeThanSlowSpeechNeeds() {
+        val chunks = speechChunks("word ".repeat(3000), 4000).toList()
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { speechAllowance(it.length) > it.length * 1000L / 5 })
+    }
+
     @Test fun onlyMatchingCompletionAdvancesAndStopInvalidatesCallbacks() {
         val playback = SpeechPlayback(sequenceOf("first", "second", "third"))
         assertEquals("first", playback.next(null))

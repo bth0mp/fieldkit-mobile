@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -26,10 +27,15 @@ internal suspend fun speakOffline(context: Context, confirmed: SpeechRecipients?
     if (confirmed == null || confirmed != speechEngine(context)) return "Voice engines changed. Review them again or continue with text."
     val result = CompletableDeferred<String?>()
     val owner = currentCoroutineContext().job
-    val reader = SpeechSession(text, confirmed, { speechEngine(context) }, { owner.isActive && foreground() }) { result.complete(it) }
+    // Restarted at each utterance, so a long answer is never cut off, only an engine that stopped responding.
+    var deadline = SystemClock.elapsedRealtime() + speechAllowance(0)
+    val reader = SpeechSession(text, confirmed, { speechEngine(context) }, { owner.isActive && foreground() },
+        { deadline = SystemClock.elapsedRealtime() + speechAllowance(it) }) { result.complete(it) }
     try {
         reader.start(context)
-        if (withTimeoutOrNull(180_000L) { result.join(); true } != true) return "Voice timed out. Continue with text."
+        while (withTimeoutOrNull(1_000L) { result.join(); true } != true) {
+            if (SystemClock.elapsedRealtime() > deadline) return "Voice timed out. Continue with text."
+        }
         return result.await()
     } finally { reader.stop() }
 }
@@ -37,6 +43,7 @@ internal suspend fun speakOffline(context: Context, confirmed: SpeechRecipients?
 // A single confirmed answer. Serialize engine callbacks with Stop and lifecycle events.
 private class SpeechSession(answer: String, private val confirmed: SpeechRecipients,
                             private val currentRecipients: () -> SpeechRecipients?, private val foreground: () -> Boolean,
+                            private val speaking: (Int) -> Unit,
                             private val finished: (String?) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val playback = SpeechPlayback(speechChunks(answer, TextToSpeech.getMaxSpeechInputLength()))
@@ -83,6 +90,7 @@ private class SpeechSession(answer: String, private val confirmed: SpeechRecipie
             val offline = android.os.Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_FEATURE_EMBEDDED_SYNTHESIS, "true")
             }
+            speaking(text.length)
             if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, offline, playback.id) != TextToSpeech.SUCCESS) {
                 finish(unavailable)
             }

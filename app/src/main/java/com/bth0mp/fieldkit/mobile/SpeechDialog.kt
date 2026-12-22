@@ -28,6 +28,8 @@ internal fun SpeechDialog(answer: String, test: Boolean, dismiss: () -> Unit) {
         },
         confirmButton = {
             val foreground = voiceForeground { if (job != null) stop() }
+            // The screen timeout would pause the app, and that stops the reading. Held on this dialog's own window.
+            KeepScreenOn(job != null)
             if (job == null && engine != null) TextButton({
                 if (job != null || !foreground()) return@TextButton
                 val focus = VoiceFocus(context, ::stop)

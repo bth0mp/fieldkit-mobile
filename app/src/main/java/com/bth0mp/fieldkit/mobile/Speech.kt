@@ -30,6 +30,9 @@ internal data class SpeechVoice(val locale: Locale, val network: Boolean) {
             availability in TextToSpeech.LANG_AVAILABLE..TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
 }
 
+// How long one utterance may take before the engine counts as stuck. Slow speech is about five characters a second.
+internal fun speechAllowance(characters: Int): Long = 60_000L + characters * 250L
+
 internal fun speechChunks(answer: String, engineLimit: Int): Sequence<String> = sequence {
     val limit = minOf(3000, engineLimit)
     require(limit >= 2)
