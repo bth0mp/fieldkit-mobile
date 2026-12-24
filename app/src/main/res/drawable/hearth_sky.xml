@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0 0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="49" android:gradientRadius="41">
+                <item android:offset="0" android:color="#75303A" />
+                <item android:offset="0.53" android:color="#322038" />
+                <item android:offset="1" android:color="@color/hearth_background" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The stationary contour lines sit behind the moving adaptive layer. -->
+    <path android:strokeColor="#C6B4FF" android:strokeAlpha="0.13" android:strokeWidth="0.8"
+        android:pathData="M0 42 C23 47 41 6 65 19 S87 35 108 17 M0 49 C25 53 40 13 64 25 S89 41 108 24 M0 56 C29 59 41 20 62 31 S87 47 108 31 M0 63 C32 66 42 26 60 37 S88 53 108 38 M0 70 C34 72 42 33 58 43 S89 60 108 45 M0 77 C35 78 43 40 57 49 S90 67 108 52" />
+    <path android:strokeColor="#C6B4FF" android:strokeAlpha="0.1" android:strokeWidth="0.8"
+        android:pathData="M0 85 C19 68 44 93 63 77 S94 67 108 74 M0 92 C19 75 44 100 64 83 S94 74 108 81 M0 99 C20 82 44 107 65 89 S94 81 108 88" />
+</vector>
