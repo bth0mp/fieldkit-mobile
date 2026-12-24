@@ -538,7 +538,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readChat(f: File): ThreadLog = try {
-        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
+        val rows = JSONArray(decodeSavedChat(AtomicFile(f).readFully()))
         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
             val row = rows.getJSONObject(i)
             Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),

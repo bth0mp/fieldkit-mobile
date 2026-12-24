@@ -8,6 +8,13 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.CancellationException
 
+// Organizing a chat saves every turn again, so never substitute text for malformed bytes.
+internal fun decodeSavedChat(bytes: ByteArray): String = try {
+    bytes.decodeToString(throwOnInvalidSequence = true)
+} catch (e: java.nio.charset.CharacterCodingException) {
+    throw IllegalArgumentException("Invalid saved chat UTF-8.", e)
+}
+
 // damaged: a format error, so the file is damaged. unreadable: any other failure. Neither file is moved.
 internal data class ShelfRead<T>(val chats: List<T>, val damaged: List<File>, val unreadable: List<File>) {
     val failed get() = unreadable.isNotEmpty()
