@@ -24,6 +24,55 @@ class PdfTextPrepTest {
     private suspend fun answer(book: PdfBook, page: Int, count: Int = 30) =
         PdfTextBatch(count, pdfRange(page, count).map { PdfPageText(612, 792, "${book.title} text on page $it") })
 
+    private val pair = listOf(PdfPageText(612, 792, "Solar beacon on the ridge."),
+        PdfPageText(612, 792, "The river runs east."))
+
+    @Test fun healthyTextIncludingAnUnreadPageSurvivesReload() {
+        val book = book("Ridge")
+        PdfTextStore(dir).save(book, pair.map { it.copy(unread = true) })
+        val ready = prep()
+        assertEquals(PdfTextState(2, 2, 2), ready.states[book])
+        val result = retrieve("Solar beacon", ready.sources)
+        assertEquals(1, result.matches.single().links.single().pdfPage)
+        assertEquals(0, result.unavailable)
+        assertTrue(result.limited)
+        ready.start()
+        assertTrue(asked.isEmpty())
+    }
+
+    private fun damaged(keep: (Int) -> Int) {
+        val book = book("Ridge")
+        val original = book.file.readBytes()
+        PdfTextStore(dir).save(book, pair)
+        val whole = book.textFile.readBytes()
+        val listed = prep()
+        val sources = listed.sources
+        assertEquals(1, sources.size)
+        book.textFile.writeBytes(whole.copyOf(keep(whole.size)))
+        val result = retrieve("Solar beacon", sources)
+        assertEquals(1, result.unavailable)
+        assertTrue(result.matches.isEmpty() && result.suggestions.isEmpty())
+        val search = searchShelf(sources, "Solar beacon")
+        assertTrue(search.hits.isEmpty())
+        assertEquals(1, search.unavailable.size)
+        listed.refresh()
+        assertEquals(listOf(book), listed.waiting)
+        val reopened = prep { _, _ -> PdfTextBatch(2, pair) }
+        assertNull(reopened.states[book])
+        assertTrue(reopened.sources.isEmpty())
+        assertEquals(listOf(book), reopened.waiting)
+        reopened.start()
+        assertEquals(listOf("Ridge" to 1), asked)
+        assertArrayEquals(original, book.file.readBytes())
+        assertArrayEquals(whole, book.textFile.readBytes())
+        assertEquals(1, retrieve("Solar beacon", prep().sources).matches.size)
+    }
+
+    @Test fun shortHeaderNeedsPreparation() = damaged { 23 }
+    @Test fun headerAloneNeedsPreparation() = damaged { 24 }
+    @Test fun cutFirstPageNeedsPreparation() = damaged { 36 }
+    @Test fun missingLastByteInvalidatesTheFirstPageToo() = damaged { it - 1 }
+
     @Test fun readsEveryPageOfEveryCopyOnce() {
         val book = book("Ponds")
         val prep = prep()
@@ -53,6 +102,32 @@ class PdfTextPrepTest {
         prep.start()
         assertTrue(prep.failed.isEmpty() && prep.waiting.isEmpty())
         assertEquals(2, prep.sources.size)
+    }
+
+    @Test fun excessivePageCountStopsBeforeRequestingAnotherBatch() {
+        val bad = book("TooMany")
+        val prep = prep { _, page ->
+            if (page != 1) throw IOException()
+            PdfTextBatch(Int.MAX_VALUE, listOf(PdfPageText(612, 792, "")))
+        }
+        prep.start()
+        assertEquals(listOf("TooMany" to 1), asked)
+        assertEquals(setOf(bad), prep.failed)
+        assertFalse(bad.textFile.exists())
+    }
+
+    @Test fun aBadReplacementDoesNotLoopOrBlockTheNextBook() {
+        val bad = book("Bad")
+        val good = book("Good")
+        val prep = prep { book, _ ->
+            if (asked.size > 2) throw IOException()
+            PdfTextBatch(1, listOf(PdfPageText(if (book == bad) 0 else 612, 792, "page")))
+        }
+        prep.start()
+        assertEquals(2, asked.size)
+        assertEquals(setOf(bad), prep.failed)
+        assertEquals(listOf(bad), prep.waiting)
+        assertEquals(good.label, prep.sources.single().name)
     }
 
     @Test fun aRequestThatTimesOutCountsAsUnreadable() {

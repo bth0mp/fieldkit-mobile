@@ -14,6 +14,8 @@ internal const val PDF_TEXT_FILE = "text"
 internal const val PDF_TEXT_STAGING = ".text-incoming"
 // About 8 MB of text. Longer than any guide in the list by far.
 internal const val PDF_TEXT_TOTAL = 8_000_000
+// Even an empty page takes a record and an entry in a search snapshot.
+private const val PDF_TEXT_PAGES = 100_000
 private const val PDF_TEXT_FORMAT = 0x464b5432
 
 internal val PdfBook.textFile get() = File(file.path + ".$PDF_TEXT_FILE")
@@ -23,15 +25,33 @@ internal class PdfTextBatch(val count: Int, val pages: List<PdfPageText>)
 internal data class PdfTextState(val pages: Int, val withText: Int, val unread: Int = 0)
 
 internal class PdfTextStore(private val dir: File) {
-    private fun DataInputStream.header(book: PdfBook): PdfTextState {
-        check(readInt() == PDF_TEXT_FORMAT && readLong() == book.file.length())
-        return PdfTextState(readInt(), readInt(), readInt()).also { check(it.pages > 0 && it.withText in 0..it.pages && it.unread in 0..it.pages) }
-    }
-
-    private fun open(book: PdfBook) = DataInputStream(book.textFile.inputStream().buffered())
+    // Listing discards each record. Search keeps one bounded snapshot, never reopening a path
+    // that could have been replaced between validation and the first result.
+    private fun verify(book: PdfBook, snapshot: MutableList<PdfPageText>? = null): PdfTextState =
+        DataInputStream(book.textFile.inputStream().buffered()).use { input ->
+            check(input.readInt() == PDF_TEXT_FORMAT && book.file.isFile && input.readLong() == book.file.length())
+            val state = PdfTextState(input.readInt(), input.readInt(), input.readInt())
+            check(state.pages in 1..PDF_TEXT_PAGES && state.withText in 0..state.pages && state.unread in 0..state.pages)
+            // A page cut short can count as both readable and unread. Only the totals are stored.
+            check(state.unread == 0 || state.withText > 0)
+            var total = 0
+            var withText = 0
+            repeat(state.pages) {
+                val page = PdfPageText(input.readInt(), input.readInt(), input.readUTF())
+                check(page.width > 0 && page.height > 0 && page.text.length <= PDF_TEXT)
+                total += page.text.length
+                check(total <= PDF_TEXT_TOTAL)
+                if (page.text.isNotBlank()) withText++
+                snapshot?.add(page)
+            }
+            check(withText == state.withText && input.read() == -1)
+            state
+        }
 
     // Null when there is no text for this copy yet, or it cannot be used and has to be made again.
-    fun state(book: PdfBook): PdfTextState? = try { open(book).use { it.header(book) } } catch (_: Exception) { null }
+    fun state(book: PdfBook): PdfTextState? = try { verify(book) }
+    catch (e: CancellationException) { throw e }
+    catch (_: Exception) { null }
 
     fun save(book: PdfBook, pages: List<PdfPageText>) = changingPdfText {
         // The copy may have been removed while its text was being read.
@@ -60,11 +80,11 @@ internal class PdfTextStore(private val dir: File) {
         } finally { staging.delete() }
     }
 
-    fun read(book: PdfBook, wanted: (String) -> Boolean = { true }, each: (Passage) -> Unit) = open(book).use { input ->
-        val state = input.header(book)
-        for (number in 1..state.pages) {
-            val page = PdfPageText(input.readInt(), input.readInt(), input.readUTF())
-            if (wanted(page.text)) pdfDocument(book, number, state.pages, page)?.let(each)
+    fun read(book: PdfBook, wanted: (String) -> Boolean = { true }, each: (Passage) -> Unit) {
+        val pages = mutableListOf<PdfPageText>()
+        verify(book, pages)
+        pages.forEachIndexed { index, page ->
+            if (wanted(page.text)) pdfDocument(book, index + 1, pages.size, page)?.let(each)
         }
     }
 }
@@ -125,9 +145,18 @@ internal class PdfTextPrep(
     fun refresh() = scope.launch { look() }
 
     // One look at a time, so an older one never replaces what a newer one found.
-    private suspend fun look() = looking.withLock {
-        val seen = try { withContext(io) { shelf.books().associateWith(store::state) } }
-        catch (e: CancellationException) { throw e }
+    private suspend fun look(changed: PdfBook? = null) = looking.withLock {
+        // A refresh checks everything. Between batches of books, check only the replacement
+        // and new arrivals, not every page of every book already checked in this run.
+        val known = states
+        val seen = try {
+            withContext(io) {
+                shelf.books().associateWith { book ->
+                    ensureActive()
+                    if (changed != null && book != changed && book in known) known[book] else store.state(book)
+                }
+            }
+        } catch (e: CancellationException) { throw e }
         catch (_: Exception) { return@withLock }
         states = seen
         failed = failed intersect seen.keys
@@ -143,11 +172,15 @@ internal class PdfTextPrep(
             // A paused run may still be closing its file.
             previous?.join()
             try {
+                var changed: PdfBook? = null
                 while (true) {
                     again = false
-                    look()
+                    look(changed)
+                    // A replacement that still cannot be read must wait for a manual retry.
+                    if (changed != null && changed in states && states[changed] == null) failed = failed + changed
                     val book = states.entries.firstOrNull { it.value == null && it.key !in failed }?.key
                     if (book == null) { if (again) continue else break }
+                    changed = book
                     percent = 0
                     current = book
                     try { withContext(io) { store.save(book, pages(book)) } }
@@ -166,7 +199,7 @@ internal class PdfTextPrep(
         do {
             currentCoroutineContext().ensureActive()
             val batch = request(book, pages.size + 1)
-            check(batch.pages.isNotEmpty() && pages.size + batch.pages.size <= batch.count)
+            check(batch.count in 1..PDF_TEXT_PAGES && batch.pages.isNotEmpty() && batch.pages.size <= batch.count - pages.size)
             pages += batch.pages
             total += batch.pages.sumOf { it.text.length }
             check(total <= PDF_TEXT_TOTAL)

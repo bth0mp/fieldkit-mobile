@@ -103,6 +103,77 @@ class PdfTextTest {
         assertNull(store.state(book))
     }
 
+    private fun refused(book: PdfBook) {
+        val result = retrieve("Contents", listOf(store.source(book)))
+        assertEquals(1, result.unavailable)
+        assertTrue(result.matches.isEmpty() && result.suggestions.isEmpty())
+        assertNull(PdfTextStore(dir).state(book))
+    }
+
+    @Test fun extraBytesAreNotAnotherPage() {
+        val book = book()
+        store.save(book, pages)
+        book.textFile.appendBytes(byteArrayOf(0))
+        refused(book)
+    }
+
+    @Test fun headerCountsMustAgreeWithTheRecords() {
+        val book = book()
+        store.save(book, pages)
+        val whole = book.textFile.readBytes()
+        for ((offset, count) in listOf(12 to Int.MAX_VALUE, 16 to 1, 20 to 4)) {
+            book.textFile.writeBytes(java.nio.ByteBuffer.wrap(whole.clone()).putInt(offset, count).array())
+            refused(book)
+        }
+    }
+
+    @Test fun invalidLastRecordCannotExposeEarlierText() {
+        val book = book()
+        for (bad in listOf(pages.last().copy(width = 0), pages.last().copy(height = -1),
+            pages.last().copy(text = "x".repeat(PDF_TEXT + 1)))) {
+            store.save(book, pages + bad)
+            refused(book)
+        }
+    }
+
+    @Test fun totalTextLimitAppliesAcrossRecords() {
+        val book = book()
+        val full = PdfPageText(612, 792, "x".repeat(PDF_TEXT))
+        val tail = full.copy(text = "x".repeat(PDF_TEXT_TOTAL % PDF_TEXT))
+        val limit = List(PDF_TEXT_TOTAL / PDF_TEXT) { full } + tail
+        store.save(book, limit)
+        assertEquals(PdfTextState(limit.size, limit.size), store.state(book))
+        store.save(book, limit + pages.first())
+        refused(book)
+    }
+
+    @Test fun aReadUsesOneCompleteSnapshotAndTheNextReadChecksAgain() {
+        val book = book()
+        val long = pages.last().copy(text = "x".repeat(PDF_TEXT))
+        store.save(book, pages + long)
+        val numbers = mutableListOf<Int?>()
+        store.read(book) {
+            numbers += it.links.single().pdfPage
+            if (numbers.size == 1) book.textFile.writeBytes(byteArrayOf())
+        }
+        assertEquals(listOf(1, 3, 4), numbers)
+        refused(book)
+    }
+
+    @Test fun cancellationIsNotAnUnavailableBook() {
+        val book = book()
+        store.save(book, pages)
+        val stop = java.util.concurrent.CancellationException()
+        var checked = 0
+        assertSame(stop, assertThrows(java.util.concurrent.CancellationException::class.java) {
+            retrieve("Contents", listOf(store.source(book))) { if (++checked == 2) throw stop }
+        })
+        assertSame(stop, assertThrows(java.util.concurrent.CancellationException::class.java) {
+            store.read(book) { throw stop }
+        })
+        assertEquals(PdfTextState(3, 2), store.state(book))
+    }
+
     @Test fun textLeftByAnInterruptedSaveIsCleared() {
         val book = book()
         File(dir, ".text-incoming").writeText("half a page")
