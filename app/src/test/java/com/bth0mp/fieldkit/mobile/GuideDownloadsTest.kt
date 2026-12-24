@@ -243,4 +243,123 @@ class GuideDownloadsTest {
         assertTrue(downloads.saved.isEmpty())
         assertNull(downloads.problem)
     }
+
+    // Three guides with their own files. `answers` overrides what one of them gets.
+    private val shelfOfThree = listOf("a", "b", "c").map { id ->
+        val body = "%PDF-1.7 $id".toByteArray()
+        guide.copy(id = id, title = "Guide $id", bytes = body.size.toLong(), url = "https://$id.example.org/$id.pdf",
+            sha = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) })
+    }
+    private fun batch(metered: () -> Boolean = { false }, limit: Long = PDF_BYTES, answer: (URL) -> Connection = ::served) =
+        GuideDownloads(PdfShelf(shelfFolder, limit), staging, { shelfOfThree }, CoroutineScope(Dispatchers.Unconfined),
+            { metered() }, { url -> tried += url; answer(url).also(requests::add) }, Dispatchers.Unconfined)
+    private val tried = mutableListOf<URL>()
+    private fun served(url: URL) = Connection(url, 200, "%PDF-1.7 ${url.path.trim('/').removeSuffix(".pdf")}".byteInputStream())
+    // The downloader reads the network on a thread of its own. Here the next guide also starts there, so `current` is
+    // empty for a moment between two guides. In the app both happen in one step on the main thread.
+    private fun GuideDownloads.settle() = runBlocking {
+        withTimeout(10_000) { while (current != null || (batch > 0 && ask == null)) delay(2) }
+    }
+    private fun asked() = requests.map { it.url.path }
+
+    @Test fun aBatchFetchesEachGuideThatIsNotOnThePhone() {
+        val downloads = batch()
+        downloads.start(shelfOfThree[1])
+        downloads.settle()
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertEquals(downloads.problem?.text + tried, listOf("/b.pdf", "/a.pdf", "/c.pdf"), asked())
+        assertEquals(setOf("a", "b", "c"), downloads.onPhone.keys)
+        assertTrue(downloads.current == null && downloads.queue.isEmpty() && downloads.problem == null)
+        assertNull("nothing left to fetch", downloads.startAll(shelfOfThree))
+    }
+
+    @Test fun oneFailureDoesNotEndTheBatchAndIsNamedAtTheEnd() {
+        val downloads = batch { url -> if ("b.pdf" in url.path) Connection(url, 503, "".byteInputStream()) else served(url) }
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertEquals(setOf("a", "c"), downloads.onPhone.keys)
+        assertNull(downloads.problem!!.id)
+        assertTrue(downloads.problem!!.text, "1 guide was not downloaded: Guide b" in downloads.problem!!.text)
+        // A damaged saved part fails again on every try, whatever the connection.
+        assertTrue(downloads.problem!!.text, "discard its saved part" in downloads.problem!!.text)
+    }
+
+    @Test fun aLostConnectionEndsTheBatch() {
+        val many = List(8) { shelfOfThree[0].copy(id = "x$it", title = "Guide $it", sha = "$it".repeat(64)) }
+        val downloads = batch { throw IOException("offline") }
+        downloads.startAll(many)
+        downloads.settle()
+        assertEquals("three failures in a row are enough", 3, tried.size)
+        assertTrue(downloads.queue.isEmpty())
+        assertTrue(downloads.problem!!.text, "8 guides were not downloaded" in downloads.problem!!.text)
+    }
+
+    @Test fun aFullShelfEndsTheBatch() {
+        repeat(PDF_BOOKS) { File(shelfFolder.apply { mkdirs() }, "${java.util.UUID.randomUUID()}-Copy.pdf").writeText("x") }
+        val downloads = batch()
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertTrue(requests.isEmpty() && downloads.queue.isEmpty())
+        assertTrue(downloads.problem!!.text, "shelf is full" in downloads.problem!!.text)
+    }
+
+    @Test fun mobileDataIsAskedAboutOnceForTheWholeBatch() {
+        val downloads = batch(metered = { true })
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertEquals(shelfOfThree[0], downloads.ask)
+        assertEquals(2, downloads.queue.size)
+        assertTrue(requests.isEmpty())
+        downloads.cancelMetered()
+        assertTrue(downloads.queue.isEmpty() && downloads.ask == null)
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        downloads.allowMetered()
+        downloads.settle()
+        assertEquals(3, downloads.onPhone.size)
+    }
+
+    @Test fun losingWifiDuringABatchAsksBeforeUsingMobileData() {
+        val downloads = batch(metered = { requests.isNotEmpty() })
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertEquals(1, requests.size)
+        assertEquals("b", downloads.ask?.id)
+        downloads.allowMetered()
+        downloads.settle()
+        assertEquals(3, downloads.onPhone.size)
+    }
+
+    @Test fun leavingJustAsAGuideFinishesKeepsTheRestForResume() {
+        lateinit var downloads: GuideDownloads
+        var leave = true
+        downloads = GuideDownloads(PdfShelf(shelfFolder), staging, { shelfOfThree }, CoroutineScope(Dispatchers.Unconfined),
+            { false }, { url -> served(url).also(requests::add) }, Dispatchers.Unconfined, added = { if (leave) { leave = false; downloads.pauseForLeaving() } })
+        downloads.startAll(shelfOfThree)
+        downloads.settle()
+        assertEquals(setOf("a"), downloads.onPhone.keys)
+        assertEquals("b", downloads.left?.id)
+        downloads.resumeLeft()
+        downloads.settle()
+        assertEquals(3, downloads.onPhone.size)
+    }
+
+    @Test fun pausingEndsTheBatchAndLeavingTheAppKeepsItForResume() {
+        for (leaving in listOf(false, true)) {
+            requests.clear(); shelfFolder.deleteRecursively(); staging.deleteRecursively()
+            var act: (() -> Unit)? = null
+            val downloads = batch { url -> act?.invoke(); act = null; served(url) }
+            act = { if (leaving) downloads.pauseForLeaving() else downloads.pause() }
+            downloads.startAll(shelfOfThree)
+            downloads.settle()
+            assertEquals(1, requests.size)
+            assertNull(downloads.current)
+            assertTrue(downloads.queue.isEmpty())
+            assertEquals(if (leaving) "a" else null, downloads.left?.id)
+            downloads.resumeLeft()
+            downloads.settle()
+            assertEquals(if (leaving) 3 else 0, downloads.onPhone.size)
+        }
+    }
 }

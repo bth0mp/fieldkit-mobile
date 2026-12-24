@@ -26,7 +26,7 @@ internal class ShelfScope(files: List<ShelfSource>, private val picks: Set<Strin
 }
 
 internal val ShelfSource.shelfLabel: String get() {
-    val kind = if (identity.startsWith("link:")) "Linked" else "Copy"
+    val kind = if (identity.startsWith("link:")) "Linked" else if (identity.startsWith("pdf:")) "PDF" else "Copy"
     return "$kind · ${projectKey.take(8)}"
 }
 

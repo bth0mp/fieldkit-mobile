@@ -5,12 +5,20 @@ import java.util.concurrent.CancellationException
 internal data class BodyMatches(val articles: List<Archive.Article>, val limited: Boolean)
 internal class ShelfSource(val name: String, val text: (() -> String)? = null, val archive: (() -> Archive)? = null,
                            val findBodies: ((Archive, Set<String>) -> BodyMatches?)? = null, val identity: String = "copy:$name",
-                           val phrase: ((Archive, List<String>, Int) -> PhrasePage?)? = null)
+                           val phrase: ((Archive, List<String>, Int) -> PhrasePage?)? = null,
+                           // Reads a PDF as one document per page, in order, without holding them all. The first
+                           // function sees the text of a page and says whether the page is wanted.
+                           val pages: (((String) -> Boolean, (Passage) -> Unit) -> Unit)? = null,
+                           // Pages of that PDF whose text could not be read, so no search can be complete.
+                           val unread: Int = 0)
 internal class ShelfHit(val source: ShelfSource, val label: String, val preview: String? = null, val read: () -> Passage) {
     val book get() = source.name
 }
 // Articles read per archive for one page of results. Each one is opened and checked against the original.
 internal const val PHRASE_BATCH = 12
+// Matching pages listed for one PDF.
+private const val PDF_PAGE_HITS = 12
+internal fun pageCount(count: Int) = if (count == 1) "1 page" else "$count pages"
 internal data class PhrasePage(val articles: List<Archive.Article>, val after: Int?, val skipped: Int)
 internal fun phrasePage(rows: List<Pair<Int, Archive.Article>>, skipped: Int) = PhrasePage(
     rows.take(PHRASE_BATCH).map { it.second },
@@ -64,7 +72,7 @@ internal fun guideMatch(document: Passage, term: String, source: ShelfSource, wh
     if (body[stop - 1].isHighSurrogate()) stop--
     val title = if (body.length <= 950) book else "$book · from character ${start + 1}"
     // Archive reads already carry their edition and article coordinates.
-    val excerpt = (if (source.archive == null) source.document(book, body) else document).slice(title, start, stop)
+    val excerpt = (if (source.archive == null && source.pages == null) source.document(book, body) else document).slice(title, start, stop)
     // Prefer the matching line; trim long context at spaces, not mid-word.
     val end = at + term.length
     val before = body.substring(maxOf(0, at - 56), at).substringAfterLast('\n')
@@ -92,11 +100,28 @@ internal fun shelfPage(sources: List<ShelfSource>, query: String, cursor: ShelfC
         val source = sources[i]
         val book = source.name
         val file = "${i + 1}. $book"
-        if (i - cursor.file >= 32 || hits.size > 60 - (if (source.archive == null) 1 else 24)) {
+        if (i - cursor.file >= 32 || hits.size > 60 - (if (source.pages != null) PDF_PAGE_HITS else if (source.archive == null) 1 else 24)) {
             next = ShelfCursor(i)
             break
         }
         try {
+            if (source.pages != null) {
+                var matched = 0
+                val found = mutableListOf<ShelfHit>()
+                val contents = mutableListOf<ShelfHit>()
+                source.pages.invoke({ body -> checkActive(); body.contains(term, ignoreCase = true) }) { page ->
+                    val hit = guideMatch(page, term, source) ?: return@invoke
+                    matched++
+                    // A contents page only points to the others, so it comes after them.
+                    val group = if (listing(page.body)) contents else found
+                    if (group.size < PDF_PAGE_HITS) group.add(ShelfHit(source, "Page ${page.links.single().pdfPage}", hit.label, hit.read))
+                }
+                hits.addAll((found + contents).take(PDF_PAGE_HITS))
+                if (source.unread > 0) gaps.add("$file · ${pageCount(source.unread)} could not be read in full")
+                val more = matched - PDF_PAGE_HITS
+                if (more > 0) gaps.add("$file · ${if (more == 1) "1 more page matches" else "$more more pages match"}; use a longer phrase")
+                continue
+            }
             val archive = source.archive?.invoke()
             if (archive == null) {
                 guideMatch(Passage(book, requireNotNull(source.text).invoke()), term, source)?.let(hits::add)

@@ -28,6 +28,14 @@ class PdfReaderTest {
         assertFalse(pdfStillOnShelf(copy, listOf(PdfBook(File("b.pdf"), "Map"))))
     }
 
+    @Test fun aSearchResultOpensTheReaderAtItsPage() {
+        val state = PdfReaderState({ _, _, _ -> error("not asked") }, unconfined())
+        state.open(copy, 36)
+        assertEquals(36, state.start)
+        state.open(copy)
+        assertEquals(1, state.start)
+    }
+
     @Test fun zoomRendersAgainAtTheScanEdgeAndFitStaysAtTheReaderSize() {
         assertEquals(PDF_EDGE, pdfEdge(false))
         assertEquals(SCAN_EDGE, pdfEdge(true))

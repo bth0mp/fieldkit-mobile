@@ -2,24 +2,31 @@ package com.bth0mp.fieldkit.mobile
 
 import kotlinx.coroutines.*
 
-private fun PdfBook.sourceKey() = fingerprint("pdf:${file.name}")
+internal fun PdfBook.sourceKey() = fingerprint("pdf:${file.name}")
 // Citations saved by this build use the page text and page size, so a renderer update does not change them.
-private fun PdfResult.stamp(number: Int) = fingerprint("text:$number:$count:$pageWidth:$pageHeight:$text")
+private fun pdfStamp(number: Int, count: Int, page: PdfPageText) =
+    fingerprint("text:$number:$count:${page.width}:${page.height}:${page.text}")
+private fun PdfResult.stamp(number: Int) = pdfStamp(number, count, PdfPageText(pageWidth, pageHeight, text))
 // Citations saved by earlier builds were stamped with the rendered pixels. They are still checked that way.
 private fun PdfResult.renderStamp(number: Int) = fingerprint("$number:$count:$renderHash:$text")
 
-internal fun pdfPassages(book: PdfBook, number: Int, page: PdfResult, query: String): List<Passage> {
+// One page as a document whose passages can be cited and reopened. Null when the page has no usable text.
+internal fun pdfDocument(book: PdfBook, number: Int, count: Int, page: PdfPageText): Passage? {
     val text = page.text
-    if (number !in 1..page.count || page.renderHash.isEmpty() || text.length > PDF_TEXT || text.isBlank() ||
-        text.toByteArray().decodeToString() != text) return emptyList()
-    val label = "${book.label} · page $number"
-    val link = SourceLink(book.sourceKey(), page.stamp(number), 0, text.length, pdfPage = number)
-    val document = Passage(label, text, links = listOf(link))
+    if (number !in 1..count || text.length > PDF_TEXT || text.isBlank() || text.toByteArray().decodeToString() != text) return null
+    val link = SourceLink(book.sourceKey(), pdfStamp(number, count, page), 0, text.length, pdfPage = number)
+    return Passage("${book.label} · page $number", text, links = listOf(link))
+}
+
+internal fun pdfPassages(book: PdfBook, number: Int, page: PdfResult, query: String): List<Passage> {
+    if (page.renderHash.isEmpty()) return emptyList()
+    val document = pdfDocument(book, number, page.count, PdfPageText(page.pageWidth, page.pageHeight, page.text)) ?: return emptyList()
+    val label = document.title
     if (query.isNotBlank()) {
         val hits = findGuide(document, query.trim())
         return if (hits.count == 0) emptyList() else listOf(hits.at(0).passage)
     }
-    return text.readerRanges().map { range ->
+    return document.body.readerRanges().map { range ->
         document.slice("$label · from character ${range.first + 1}", range.first, range.last + 1)
     }.filter { it.body.isNotBlank() }
 }

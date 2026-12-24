@@ -13,7 +13,8 @@ private fun numbers(text: String): Map<String, List<IntRange>> {
 
 internal class NumberMatch(val value: String, val locations: Map<Int, List<IntRange>>)
 
-internal class AnswerPart(val text: String, private val savedNumbers: List<Map<String, List<IntRange>>>) {
+internal class AnswerPart(val text: String, private val savedNumbers: List<Map<String, List<IntRange>>>,
+                          passages: List<String> = emptyList()) {
     private val plain = bracketNumber.replace(text, " ")
     private val values = literal.findAll(plain).map { it.value }.toSet()
     private val markers = bracketNumber.findAll(text).map { it.groupValues[1] }.toSet()
@@ -27,6 +28,9 @@ internal class AnswerPart(val text: String, private val savedNumbers: List<Map<S
         if (found.isEmpty()) null else NumberMatch(value, found.toMap())
     }.sortedBy { it.locations.size == cited.size }
     val hasPartial = matches.any { it.locations.size < cited.size }
+    // Where to look when the model gave no number. Shared wording is not proof either.
+    val sameWording = if (markers.isNotEmpty()) emptySet() else passages.indices.filter { sameWording(plain, passages[it]) }
+        .map { it + 1 }.toSet()
     fun missingFrom(number: Int) = values - savedNumbers[number - 1].keys
 }
 
@@ -42,5 +46,5 @@ internal fun Turn.claimCheck(): ClaimCheck? {
     val parts = boundary.splitToSequence(answer).map { it.trim() }.filter { it.isNotEmpty() }
         .take(65).toList()
     if (parts.size !in 1..64) return null
-    return ClaimCheck(passages, parts.map { AnswerPart(it, savedNumbers) }, missingQuestionWords(question, passages))
+    return ClaimCheck(passages, parts.map { AnswerPart(it, savedNumbers, passages) }, missingQuestionWords(question, passages))
 }

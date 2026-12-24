@@ -211,7 +211,9 @@ private fun AnswerComparison(check: ClaimCheck, turn: Turn) {
             Text("Unverified model commentary · citation numbers aren’t proof", color = Violet)
             SelectionContainer { Text(part.text) }
             if (part.badMarker) Text("Unclear brackets or unavailable source number. Check the reference.")
-            if (part.cited.isEmpty()) Text("No valid citation in this part. Don’t assume it came from the library.")
+            if (part.sameWording.isNotEmpty()) Text("No citation in this part, but its main words are in one sentence of " +
+                "${part.sameWording.joinToString { "[$it]" }}. Read that sentence below to confirm.")
+            else if (part.cited.isEmpty()) Text("No valid citation in this part. Don’t assume it came from the library.")
             if (part.absent.isNotEmpty()) Text("Not found in any cited passage: ${part.absent.joinToString()}")
             Text("Split by punctuation and line breaks. Only literal numbers are compared. Check units, meaning and possible disagreements yourself.", color = Quiet)
             var focus by remember(part) { mutableIntStateOf(0) }

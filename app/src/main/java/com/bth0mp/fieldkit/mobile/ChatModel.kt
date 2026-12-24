@@ -27,7 +27,9 @@ data class Turn(val question: String, val answer: String, val model: String, val
 data class ThreadLog(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(),
     val title: String = "", val pinned: Boolean = false, val project: String = "", val temporary: Boolean = false)
 data class Passage(val title: String, val body: String, val sourceCount: Int = 1, val links: List<SourceLink> = emptyList(),
-    val partialSearch: Boolean = false, val suggestionOnly: Boolean = false)
+    val partialSearch: Boolean = false, val suggestionOnly: Boolean = false,
+    // From a contents page or list of figures: it names the subject and explains nothing.
+    val contents: Boolean = false)
 
 class ChatModel(app: Application) : AndroidViewModel(app) {
     private val root = app.noBackupFilesDir
@@ -536,7 +538,7 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readChat(f: File): ThreadLog = try {
-        val rows = JSONArray(AtomicFile(f).readFully().decodeToString())
+        val rows = JSONArray(decodeSavedChat(AtomicFile(f).readFully()))
         ThreadLog(f.nameWithoutExtension, List(rows.length()) { i ->
             val row = rows.getJSONObject(i)
             Turn(question = row.getString("q"), answer = row.getString("a"), model = row.getString("m"),
@@ -1054,9 +1056,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             error = "Finish the current chat action or clear its draft before saving a new chat."
             return false
         }
-        val log = ThreadLog(turns = listOf(turn))
-        if (!open(log)) return false
-        writeEvidence(log) { log }
+        // Never let a later reply inherit an unverified passage. Keep the empty chat’s
+        // ID separate too: the write may have finished even if read-back failed.
+        val pendingChat = ThreadLog()
+        if (!open(pendingChat)) return false
+        writeEvidence(pendingChat) { ThreadLog(turns = listOf(turn)) }
         return true
     }
 

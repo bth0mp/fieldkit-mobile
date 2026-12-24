@@ -23,6 +23,18 @@ import androidx.compose.ui.unit.dp
 internal fun runFire(visible: Boolean, foreground: Boolean, reduced: Boolean, battery: Boolean, scale: Float) =
     visible && foreground && !reduced && !battery && scale > 0f
 
+// Home and empty Chats share this window's last interaction, even across rotation.
+// The idle clock includes time out of focus and time asleep; the animation clock does not.
+internal class FireAttention(private val now: () -> Long = android.os.SystemClock::elapsedRealtimeNanos) :
+    androidx.lifecycle.ViewModel() {
+    var lastTouch by mutableLongStateOf(now())
+        private set
+    fun touched() { lastTouch = now() }
+    fun rested() = fireResting(now() - lastTouch)
+}
+
+internal val LocalFireAttention = staticCompositionLocalOf<FireAttention> { error("Missing fire clock") }
+
 @Composable
 fun Campfire(paused: Boolean, reduced: Boolean = false) {
     val pit = ImageBitmap.imageResource(R.drawable.hearth_pit)
@@ -33,12 +45,16 @@ fun Campfire(paused: Boolean, reduced: Boolean = false) {
     val foreground = lifecycle == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val clock = remember { mutableLongStateOf(0L) }
-    if (runFire(visible, foreground, reduced, paused, scale)) LaunchedEffect(scale) {
+    val attention = LocalFireAttention.current
+    if (runFire(visible, foreground, reduced, paused, scale)) LaunchedEffect(scale, attention.lastTouch) {
+        if (attention.rested()) return@LaunchedEffect
         // Sample elapsed time, not frame count. Skip missed deadlines instead of catching up.
         val start = withFrameNanos { it }
         val phase = clock.longValue
         while (true) {
             val elapsed = withFrameNanos { it } - start
+            // The flame stays as it is until the next touch starts it again from this phase.
+            if (attention.rested()) break
             clock.longValue = (phase + (elapsed / 1_000_000.0 / scale).toLong()) % Hearth.PERIOD_MS
             delay(fireDelayMillis(elapsed))
         }

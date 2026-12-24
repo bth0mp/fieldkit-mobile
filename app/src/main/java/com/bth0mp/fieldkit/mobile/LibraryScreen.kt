@@ -186,7 +186,7 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
     }
     if (!vm.attaching) ComparisonBar(vm.comparison, ::attachToChat)
     if (pdf && !vm.attaching) {
-        PdfReader(vm.pdf, vm.comparison, ::attachToChat, backCloses = getting) { pdf = false }
+        PdfReader(vm.pdf, vm.comparison, ::attachToChat, vm.pdfText, backCloses = getting || vm.passage != null) { pdf = false }
         return
     }
     if (getting && !vm.attaching) {
@@ -278,6 +278,13 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
             key(current, term) { GuideResults(vm, current, term, label, enabled, ask) }
             return
         }
+        // The text of a PDF page leaves out its drawings and tables, so the page itself is one tap away.
+        val page = current.links.singleOrNull()?.pdfPage
+        val book = if (page == null || vm.attaching) null
+            else vm.pdfText.states.keys.firstOrNull { it.sourceKey() == current.links.single().key }
+        if (page != null && book != null) OutlinedButton({ vm.pdf.open(book, page); pdf = true }, Modifier.heightIn(min = 48.dp)) {
+            Text("Show page $page")
+        }
         val chunks = remember(current) { current.body.readerRanges() }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = articleList ?: guideList ?: rememberLazyListState()) {
             items(chunks.size) { i ->
@@ -294,7 +301,8 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
     } else {
         Heading("Library") { Action(Mark.Plus, "Add file", !vm.busy) { picker.launch(arrayOf("*/*")) } }
         val picks = vm.searchFiles
-        val all = remember(vm.files, vm.linked, scans.entries) { vm.sources() + scans.entries.map { it.source } }
+        val pdfs = vm.pdfText.sources
+        val all = remember(vm.files, vm.linked, scans.entries, pdfs) { vm.sources() + scans.entries.map { it.source } + pdfs }
         val scope = remember(all, picks) { ShelfScope(all, picks) }
         val prompt = when {
             picks != null -> "Search selected files"
@@ -376,12 +384,16 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                     }
                 }
             }
+            // Also when nothing else can be searched: "No matches" alone would hide that these were left out.
+            if (q.isNotEmpty() && picks == null) unsearchedNotice(vm.pdfText.supported, vm.pdfText.unsearched)?.let { notice ->
+                item { Text(notice, color = Violet, fontSize = 13.sp) }
+            }
             if (searching) {
                 item {
                     when {
                         q.length > 950 -> Text("Use 950 characters or fewer to search inside files.", color = Quiet)
                         load != null -> {
-                            Text("Search covers approved scans, text, titles and indexed articles", color = Quiet, fontSize = 13.sp)
+                            Text("Search covers approved scans, text, searchable PDFs, titles and indexed articles", color = Quiet, fontSize = 13.sp)
                             ShelfControls(load, !vm.busy)
                         }
                     }
@@ -455,7 +467,9 @@ fun ColumnScope.LibraryScreen(vm: LibraryModel, notes: List<Note>?, chat: ChatMo
                                 Glyph(Mark.Book, Violet)
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text("PDF reader", fontWeight = FontWeight.SemiBold)
-                                    Text("Private copies · open by page", color = Quiet, fontSize = 13.sp)
+                                    Text(pdfTextStatus(vm.pdfText.supported, pdfs.size, vm.pdfText.states.size - pdfs.size - vm.pdfText.scans, vm.pdfText.scans,
+                                        vm.pdfText.unread)
+                                        ?: "Private copies · open by page", color = Quiet, fontSize = 13.sp)
                                 }
                                 Glyph(Mark.Next, Violet)
                             }

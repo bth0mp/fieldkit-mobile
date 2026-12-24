@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
     private val books by viewModels<LibraryModel>()
     private val maps by viewModels<MapsModel>()
     private val model by viewModels<NotebookModel>()
+    private val fire by viewModels<FireAttention>()
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        fire.touched()
+    }
 
     override fun onStop() {
         if (!isChangingConfigurations) {
@@ -65,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 large = TopoShape, extraLarge = TopoShape)) {
                 Surface(Modifier.fillMaxSize()) {
                     // The screen timeout would stop the app, and a stop pauses downloads and index builds.
-                    KeepScreenOn(chat.working || books.busy || books.downloads.current != null)
+                    KeepScreenOn(chat.working || books.busy || books.downloads.current != null || books.pdfText.current != null)
                     val margin = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 392) 16.dp else 24.dp
                     Column(Modifier.fillMaxSize().topoContours().safeDrawingPadding().imePadding().padding(horizontal = margin)) {
                         val note = model.selected
@@ -74,7 +80,9 @@ class MainActivity : ComponentActivity() {
                             draft != null -> Editor(model, draft, chat)
                             note != null -> Reader(model, note)
                             // Always shown: a notebook problem is reported in Notes, not in place of the app.
-                            else -> Dashboard(model, model.notes, chat, books, maps)
+                            else -> CompositionLocalProvider(LocalFireAttention provides fire) {
+                                Dashboard(model, model.notes, chat, books, maps)
+                            }
                         }
                     }
                     ChatSheets(chat, books)

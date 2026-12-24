@@ -12,6 +12,10 @@ internal fun fireDelayMillis(elapsedNanos: Long): Long {
     return ((deadline - elapsedNanos) / 1_000_000 - 5).coerceAtLeast(1)
 }
 
+// The fire rests this long after the last touch. A screen nobody is using should not keep a processor core busy.
+internal const val FIRE_REST_NANOS = 20_000_000_000L
+internal fun fireResting(sinceTouchNanos: Long) = sinceTouchNanos >= FIRE_REST_NANOS
+
 /** Coordinates in a 128-unit square. Each layer starts with a move, then cubic segments. */
 internal class Hearth {
     companion object { const val PERIOD_MS = 4000L }

@@ -68,8 +68,13 @@ internal class PdfReaderState(private val request: suspend (PdfBook, Int, String
     private var job by mutableStateOf<Job?>(null)
     val searching get() = job != null
 
-    fun open(next: PdfBook?) {
+    // The page to show first.
+    var start = 1
+        private set
+
+    fun open(next: PdfBook?, page: Int = 1) {
         cancel()
+        start = page
         book = next
         query = ""; cursor = 1; found = null; failed = false
     }
@@ -122,7 +127,7 @@ internal class PdfReaderState(private val request: suspend (PdfBook, Int, String
 // backCloses: opened at one document from another page, so Back returns there and not to this reader's list.
 @Composable
 internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageComparison, attach: (Passage) -> String?,
-                                   backCloses: Boolean = false, close: () -> Unit) {
+                                   text: PdfTextPrep, backCloses: Boolean = false, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val root = remember { File(context.noBackupFilesDir, "pdf-v1") }
     val shelf = remember { PdfShelf(root) }
@@ -170,12 +175,13 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
             try { withContext(Dispatchers.IO, action) }
             catch (_: CancellationException) { message = "Stopped. Check the list for any completed copy." }
             catch (_: Exception) { message = "Could not finish. Check access, storage, file type and size, then try again." }
-            finally { work = null; refresh++ }
+            finally { work = null; refresh++; text.refresh() }
         }
     }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text("Up to $PDF_BOOKS private copies · 32 MiB each. Use Library → Scan or import to review and index a page. Password-protected or damaged files may not open.", color = Quiet)
+            Text("Up to $PDF_BOOKS private copies · 32 MiB each. Password-protected or damaged files may not open.", color = Quiet)
+            PdfTextRow(text)
             if (message.isNotEmpty()) Text(message)
             if (work != null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -222,6 +228,7 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
                         checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                             shelf.save(title, input) { ensureActive() }
                         }
+                        withContext(Dispatchers.Main) { text.start() }
                     }
                 }, enabled = pdfTitle(name)) { Text("Save copy") }
             })
@@ -231,7 +238,7 @@ internal fun ColumnScope.PdfReader(state: PdfReaderState, comparison: PassageCom
 @Composable
 private fun ColumnScope.PdfPages(state: PdfReaderState, book: PdfBook, comparison: PassageComparison, attach: (Passage) -> String?) {
     val context = LocalContext.current.applicationContext
-    var number by rememberSaveable { mutableIntStateOf(1) }
+    var number by rememberSaveable { mutableIntStateOf(state.start) }
     var retry by remember { mutableIntStateOf(0) }
     var enlarged by rememberSaveable { mutableStateOf(false) }
     var pages by remember { mutableIntStateOf(0) }

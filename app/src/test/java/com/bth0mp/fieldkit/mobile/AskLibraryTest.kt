@@ -36,6 +36,13 @@ class AskLibraryTest {
         assertTrue(found("How do I make it?", "To make it, mix the two parts."))
     }
 
+    @Test fun howMuchAndHowManyAreNotWordsToLookFor() {
+        val stock = "Beef cattle drink 12 to 15 gallons of water a day."
+        assertTrue(found("How much water do cattle drink?", stock))
+        assertTrue(found("How many gallons do cattle drink a day?", stock))
+        assertEquals(listOf("sheep"), missingQuestionWords("How much water do sheep drink?", listOf(stock)))
+    }
+
     @Test fun verbEndingsMatchTheirBaseForm() {
         assertTrue(found("How do I preserve meat?", "Meat is preserved by salting."))
         assertTrue(found("How do I preserve meat?", "Preserving meat needs salt."))

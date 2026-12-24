@@ -1,10 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54 24 C56 36 41 39 44 49 C41 48 39 45 39 42 C32 53 39 60 46 62 L54 66 L62 62 C72 58 75 47 64 37 C65 42 63 45 61 46 C64 36 59 28 54 24 Z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M27 55 C36 57 45 63 52 69 L52 80 C44 74 36 71 27 70 Z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M81 55 C72 57 63 63 56 69 L56 80 C64 74 72 71 81 70 Z" />
+    <!-- Knock out the spark so it survives the launcher's single tint. -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M54 62 C43 62 36 55 37 46 C37.3 43 38.6 40 41 37 C41 41 42.2 43.5 44.2 45 C43.2 35 55 32 53 23 C61 27 65 34 62.7 42 C65 41 67.3 38.2 67.6 35 C76.2 46.2 70.6 62 54 62 Z M54 40 C55.6 47 57 48.5 63.5 50 C57 51.5 55.6 53 54 60 C52.4 53 51 51.5 44.5 50 C51 48.5 52.4 47 54 40 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38 29 C42.5 29.5 44.5 32 43 35.6 C39.5 35.2 38 32.5 38 29 Z M73 47 C73.3 43.4 75.6 41 79 41 C79 44.7 76.5 47 73 47 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M26 53 Q39 54 52.5 65.5 L52.5 79 Q44 71 28.5 69 Z M82 53 Q69 54 55.5 65.5 L55.5 79 Q64 71 79.5 69 Z" />
 </vector>

@@ -149,6 +149,7 @@ private val small = listOf("zero", "one", "two", "three", "four", "five", "six",
     "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 private val tens = listOf("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 private val large = mapOf("hundred" to 100, "thousand" to 1000)
+internal fun isNumberWord(word: String) = word in small || word in tens || word in large
 
 // A spelled number and the words it counts: at most three, and only up to the next connecting word, number
 // or punctuation. "One hour each day" counts hours, not days, and "no one should" counts nothing.
@@ -179,7 +180,7 @@ private fun counts(text: String): List<Count> {
         var next = i
         while (units.size < 3 && joined(next)) {
             val following = word(next++)
-            if (following in unlabelled || following in small || following in tens || following in large) break
+            if (following in unlabelled || isNumberWord(following)) break
             units += unit(following)
         }
         found += Count(value, text.substring(tokens[first].range.first, tokens[i - 1].range.last + 1), units)
