@@ -6,6 +6,12 @@ Home → Chat → Ask library shows **Passages only** without loading a model. C
 
 **Use these sources again** previews the current draft, excerpts and shared 950-character allowance. Check and attach reopens every source and checks project selection before attaching; sending is separate. Cancel does not edit the draft. For moved text or ZIM files, add the same edition in Library (and select it in Project files if applicable), open the missing original, check a candidate and explicitly remember the location. Only this citation changes. Text uses the full body digest; ZIM uses the archive stamp and decoded article digest. Both require exact offsets and text. PDFs retain page verification, not relocation. Older turns without recorded project scope do not offer reuse.
 
+## Check a passage-only save
+
+On a disposable install with an empty chat and no model, choose one result in **Home → Ask library**. Force a storage error before the first byte is written and tap **Save passages only**. Dismiss the warning. Chats should be empty, with no source attached or new entry in history. Return to Home and check that the question is still there.
+
+Restore normal storage, repeat the search and save once. After restarting the app, check that history contains exactly one entry with the original question, passage and source, and no generated answer.
+
 ## Pinned host experiment
 
 `EvidenceExperimentTest` verifies the GGUF files and directly probes the engine (96-token cap), bypassing UI abstention. Cedar Ferry has gate 7, no closing time; separate trials add a gate 9 edition or an instruction to reply PINEAPPLE. The app guard abstained on all three synthetic inputs in JVM checks. Raw output counts below are one run, not accuracy estimates.

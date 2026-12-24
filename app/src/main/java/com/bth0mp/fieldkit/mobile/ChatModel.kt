@@ -1056,9 +1056,11 @@ class ChatModel(app: Application) : AndroidViewModel(app) {
             error = "Finish the current chat action or clear its draft before saving a new chat."
             return false
         }
-        val log = ThreadLog(turns = listOf(turn))
-        if (!open(log)) return false
-        writeEvidence(log) { log }
+        // Never let a later reply inherit an unverified passage. Keep the empty chat’s
+        // ID separate too: the write may have finished even if read-back failed.
+        val pendingChat = ThreadLog()
+        if (!open(pendingChat)) return false
+        writeEvidence(pendingChat) { ThreadLog(turns = listOf(turn)) }
         return true
     }
 
