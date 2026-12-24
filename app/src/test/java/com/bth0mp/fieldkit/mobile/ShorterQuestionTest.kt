@@ -10,6 +10,52 @@ class ShorterQuestionTest {
     private fun closest(question: String, body: String) =
         retrieve(question, listOf(ShelfSource("guide.txt", text = { body }))).also { assertTrue(it.matches.isEmpty()) }.suggestions.firstOrNull()
 
+    @Test fun neverTurnsOnePointFiveGallonsIntoFive() {
+        val question = "Do cattle drink 1.5 gallons?"
+        val suggestion = requireNotNull(closest(question, "Cattle drink 5 gallons."))
+        assertTrue(suggestion.suggestionOnly)
+        assertNull(shorterQuestion(question, suggestion))
+    }
+
+    @Test fun neverDropsAnAbsentQuantity() {
+        val question = "Do cattle drink 20 gallons?"
+        val suggestion = requireNotNull(closest(question, "Cattle drink 5 gallons."))
+        assertNull(shorterQuestion(question, suggestion))
+    }
+
+    @Test fun neverReassemblesAQuantityEvenWhenOnlyAnotherWordIsMissing() {
+        for (amount in listOf("1.5", "1,5", "1/2", "1–5", "-5", "5:5", "½", "٥", "５", "𝟝", "5L")) {
+            val question = "Dairy cattle: water intake $amount?"
+            val body = "Cattle: water intake $amount."
+            val page = ShelfSource("guide.pdf", pages = { accept, each ->
+                if (accept(body)) each(Passage("guide.pdf", body))
+            })
+            for (source in listOf(ShelfSource("guide.txt", text = { body }), page)) {
+                val result = retrieve(question, listOf(source))
+                assertTrue(question, result.matches.isEmpty())
+                val suggestion = result.suggestions.single()
+                assertEquals(question, listOf("dairy"), missingQuestionWords(question, listOf(suggestion.body)))
+                assertNull(question, shorterQuestion(question, suggestion))
+            }
+        }
+    }
+
+    @Test fun neverDropsAQuantityOrLimitWrittenInWords() {
+        for (constraint in listOf("one gallon", "FIVE gallons", "twenty gallons", "half a gallon", "double that",
+            "only water", "under capacity", "over capacity", "the minimum", "the maximum")) {
+            val question = "Do cattle drink $constraint?"
+            val suggestion = requireNotNull(closest(question, "Cattle drink water. A gallon measures capacity in gallons."))
+            assertNull(question, shorterQuestion(question, suggestion))
+        }
+    }
+
+    @Test fun aNumberInTheGuideAloneDoesNotBlockAnOrdinarySearch() {
+        val question = "How deep should a farm pond be?"
+        val suggestion = requireNotNull(closest(question, "Pond depth is 5 feet."))
+        assertEquals(listOf("farm"), missingQuestionWords(question, listOf(suggestion.body)))
+        assertEquals("deep pond", shorterQuestion(question, suggestion))
+    }
+
     @Test fun offersTheWordsThatThePassageHolds() {
         val question = "What color is the Nerafjord beacon?"
         val shorter = shorterQuestion(question, closest(question, beacon))

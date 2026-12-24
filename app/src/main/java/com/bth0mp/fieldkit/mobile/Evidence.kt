@@ -352,14 +352,21 @@ internal fun missingQuestionWords(question: String, passages: List<String>): Lis
     return specific.filterNot { sense(it) in present }.take(5)
 }
 
+// Rebuilding a query from words loses signs, separators and repeated digits, even if every digit matched.
+private val numeral = Regex("""\p{N}""")
+private val quantityLimits = ("half halves quarter quarters dozen twice double triple million billion " +
+    "only exactly minimum maximum least most under over above below less fewer more than between").split(' ').toSet()
+
 // Only one word may be dropped: with two gone, the search could lose what the question is about.
 // The words of a missed question that the closest passage does hold, as a search the user can choose to run.
 // Null unless that search is certain to make the passage selectable. The dropped words stay reported as missing.
 internal fun shorterQuestion(question: String, closest: Passage?): String? {
     // A shorter search would find a contents page again, and that is never evidence.
-    if (closest == null || closest.contents || negation.containsMatchIn(question)) return null
+    if (closest == null || closest.contents || negation.containsMatchIn(question) || numeral.containsMatchIn(question)) return null
+    val raw = plainWords(question)
+    if (raw.any { isNumberWord(it) || it in quantityLimits }) return null
     val present = (indexWords(closest.body) + indexWords(joinSplitWords(closest.body))).map(::sense).toSet()
-    val asked = plainWords(question).filterNot { it in filler || root(stem(it)) in generic }.distinct()
+    val asked = raw.filterNot { it in filler || root(stem(it)) in generic }.distinct()
     val kept = asked.filter { sense(it) in present }
     if (kept.size < 2 || kept.size != asked.size - 1) return null
     val shorter = kept.joinToString(" ")
