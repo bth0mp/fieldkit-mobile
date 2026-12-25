@@ -2,10 +2,14 @@
   <img src="docs/images/fieldkit.gif" width="1040" alt="Fieldkit AI — Ask your library in airplane mode">
 </h1>
 <p align="center">
+  <strong><a href="https://github.com/bth0mp/fieldkit-mobile/releases/latest/download/Fieldkit-AI-arm64.apk">Download Fieldkit AI for Android (APK)</a></strong><br>
+  Android 8.0 or newer · ARM64 · <a href="https://github.com/bth0mp/fieldkit-mobile/releases/latest">Release notes</a> · <a href="https://github.com/bth0mp/fieldkit-mobile/releases/latest/download/Fieldkit-AI-arm64.apk.sha256">SHA-256 checksum</a>
+</p>
+
+<p align="center">
   <a href="#see-it-in-action">Videos</a> ·
   <a href="#take-it-offline">Quick start</a> ·
   <a href="docs/guides.md">Guide resources</a> ·
-  <a href="docs/android.md#android-review-build">Build for Android</a> ·
   <a href="docs/coverage.md">What works today</a>
 </p>
 
@@ -20,15 +24,15 @@ Fieldkit AI turns a spare Android phone into a searchable offline library. Load 
 | [![Open Models, browse the Library and guide catalog, then visit Tools and return Home](docs/images/tour.gif)](docs/media/tour.mp4) | [![Ask where the cedar lookout is, select Ridgewalk.txt and save its exact words in Chats](docs/images/library.gif)](docs/media/library.mp4) |
 | Compare models and find guides to download. | Save a source passage without generating an answer. |
 
-These recordings and screenshots show the [Android review build](https://github.com/bth0mp/fieldkit-mobile/commit/f579f4c85744d8ef2958f3905c4bc68d630dbf85) on an Android 16 emulator with a sample trail guide. The clips have captions and tap markers. Select a preview to open the full-size MP4.
+These recordings and screenshots show [Fieldkit AI](https://github.com/bth0mp/fieldkit-mobile/commit/f579f4c85744d8ef2958f3905c4bc68d630dbf85) on an Android 16 emulator with a sample trail guide. The clips have captions and tap markers. Select a preview to open the full-size MP4.
 
 ## Take it offline
 
 <img align="right" width="88" src="docs/images/fieldkit.png" alt="Fieldkit launcher icon: a campfire above an open field guide">
 
-**Android 8+ · ARM64 · Development build**
+**[Download the latest signed APK](https://github.com/bth0mp/fieldkit-mobile/releases/latest/download/Fieldkit-AI-arm64.apk)** on your phone. Open `Fieldkit-AI-arm64.apk` and tap **Install**. If Android asks, allow installs from your browser or file manager, then turn that permission off again. For updates, install the new APK without uninstalling Fieldkit first.
 
-[Build the review APK](docs/android.md#android-review-build) to try it. No subscription or paid features.
+You don’t need a GitHub account. Fieldkit has no subscription or paid features. The APK doesn’t include guides or models, so download the ones you want over Wi-Fi.
 
 1. **Add a guide.** In **Library**, import a text or Markdown file, download a PDF from **Get guides**, or use **Link ZIM folder** for [Kiwix archives](https://library.kiwix.org/). On Android 15+, prepare PDF text before searching inside pages. Index ZIM articles while the phone is plugged in.
 2. **Try a question.** In **Home → Chat**, enter a question about your guide and tap **Ask library**. Select a passage and check the excerpt. **Save passages only** keeps the question and the original words together in Chats.
@@ -56,7 +60,7 @@ These examples show an earlier layout, not recordings of the current app: [choos
 
 ## Credits
 
-[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run local chat. SmolVLM uses llama.cpp’s vision support. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles dictation. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See [libraries and licenses](docs/android.md#build-inputs) for the full build list.
+[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run local chat. SmolVLM uses llama.cpp’s vision support. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles dictation. [Hugging Face](https://huggingface.co/) hosts the models. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) and [ggml](https://github.com/ggml-org/ggml) power optional image generation. See the [full list of libraries and licenses](docs/android.md#build-inputs).
 
 <p align="center">
   <strong>Built by PowerWaifuTechSolutions</strong><br><br>
